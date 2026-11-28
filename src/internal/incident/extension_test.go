@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Faults in an extra content root load next to the in-repo ones; the
@@ -105,39 +106,42 @@ func TestPreflight_ScenarioPrerequisite(t *testing.T) {
 	}
 }
 
-// A random pick from a tag or a list never leaves the set, composes with
-// exclude, and a set with nothing eligible is an error that says so.
-func TestPickRandom_NamedSet(t *testing.T) {
-	all := []string{"fault-a", "fault-b", "fault-c", "fault-d"}
+// A random pick from a list never leaves the list, works with every other
+// filter, and a list with nothing eligible is an error that says so.
+func TestPickRandom_From(t *testing.T) {
 	tests := []struct {
 		name    string
 		in      PickInput
-		want    []string
-		wantErr string // from ParsePick or PickRandom
+		recent  []string // injected 10 minutes ago
+		want    []string // the faults seeds 1 to 50 pick between them
+		wantErr string   // from ParsePick or PickRandom
 	}{
-		{name: "tag keeps only tagged faults", in: PickInput{Tag: "ingress-503"}, want: []string{"fault-a", "fault-b"}},
-		{name: "from keeps only the listed faults", in: PickInput{From: []string{"fault-c,fault-d"}}, want: []string{"fault-c", "fault-d"}},
-		{name: "tag and from together keep the overlap", in: PickInput{Tag: "ingress-503", From: []string{"fault-b", "fault-c"}}, want: []string{"fault-b"}},
-		{name: "exclude applies inside the set", in: PickInput{Tag: "ingress-503", Exclude: []string{"fault-a"}}, want: []string{"fault-b"}},
-		{name: "an unknown name in from fails before the pick", in: PickInput{From: []string{"fault-a,ghost"}}, wantErr: `--from fault "ghost" does not exist`},
-		{name: "a tag no fault has fails before the pick", in: PickInput{Tag: "nope"}, wantErr: `no fault has tag "nope"`},
-		{name: "a set emptied by exclude says so", in: PickInput{From: []string{"fault-c"}, Exclude: []string{"fault-c"}}, wantErr: "after applying filters"},
+		{name: "one value lists several faults", in: PickInput{From: []string{"fault-c,fault-d"}}, want: []string{"fault-c", "fault-d"}},
+		{name: "repeated values are trimmed and joined", in: PickInput{From: []string{" fault-a ", "fault-b,", "fault-a"}}, want: []string{"fault-a", "fault-b"}},
+		{name: "a single name is always the pick", in: PickInput{From: []string{"fault-d"}}, want: []string{"fault-d"}},
+		{name: "exclude applies inside the list", in: PickInput{From: []string{"fault-a,fault-b"}, Exclude: []string{"fault-a"}}, want: []string{"fault-b"}},
+		{name: "category applies inside the list", in: PickInput{From: []string{"fault-a,fault-d"}, Category: "network"}, want: []string{"fault-d"}},
+		{name: "not-since applies inside the list", in: PickInput{From: []string{"fault-a,fault-b"}, NotSince: "1h"}, recent: []string{"fault-a"}, want: []string{"fault-b"}},
+		{name: "an empty value is no list", in: PickInput{From: []string{",", ""}}, want: []string{"fault-a", "fault-b", "fault-c", "fault-d"}},
+		{name: "an unknown name fails before the pick", in: PickInput{From: []string{"fault-a,ghost"}}, wantErr: `--from fault "ghost" does not exist`},
+		{name: "a list emptied by exclude says so", in: PickInput{From: []string{"fault-c"}, Exclude: []string{"fault-c"}}, wantErr: "after applying filters"},
+		{name: "a list emptied by category says so", in: PickInput{From: []string{"fault-a"}, Category: "network"}, wantErr: "after applying filters"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, root := testEngine(t)
-			for _, f := range all {
+			for _, f := range []string{"fault-a", "fault-b", "fault-c", "fault-d"} {
 				writeFault(t, root, f)
 			}
-			for _, f := range []string{"fault-a", "fault-b"} {
-				file := filepath.Join(root, "incidents", f, "fault.yaml")
-				data, _ := os.ReadFile(file)
-				data = []byte(strings.Replace(string(data), "severity: medium\n", "severity: medium\ntags: [ingress-503, network]\n", 1))
-				if err := os.WriteFile(file, data, 0o644); err != nil {
-					t.Fatal(err)
-				}
+			file := filepath.Join(root, "incidents", "fault-d", "fault.yaml")
+			data, _ := os.ReadFile(file)
+			if err := os.WriteFile(file, []byte(strings.Replace(string(data), "category: workload", "category: network", 1)), 0o644); err != nil {
+				t.Fatal(err)
 			}
 			e := NewEngine(root, "k3d.local")
+			for _, f := range tt.recent {
+				writeHistoryRecord(t, e, f, 10*time.Minute)
+			}
 
 			p, err := e.ParsePick(tt.in)
 			if err == nil {
@@ -174,7 +178,7 @@ func pickMany(e *Engine, p Pick) (map[string]bool, error) {
 }
 
 // The same seed and set pick the same fault every time.
-func TestPickRandom_NamedSetIsRepeatable(t *testing.T) {
+func TestPickRandom_FromIsRepeatable(t *testing.T) {
 	e, _ := testEngine(t, "fault-a", "fault-b", "fault-c")
 	p := Pick{Seed: 7, From: []string{"fault-a", "fault-c"}}
 	first, err := e.PickRandom(p)
@@ -188,15 +192,15 @@ func TestPickRandom_NamedSetIsRepeatable(t *testing.T) {
 	}
 }
 
-// Tags and prerequisite scenarios must be names.
-func TestValidate_TagsAndScenarios(t *testing.T) {
+// Prerequisite scenarios must be names.
+func TestValidate_PrerequisiteScenarios(t *testing.T) {
 	tests := []struct {
 		name    string
 		mutate  func(*Fault)
 		wantErr string
 	}{
-		{name: "valid tags and scenario", mutate: func(f *Fault) { f.Tags = []string{"ingress-503"}; f.Prerequisites.Scenarios = []string{"gitops-cicd"} }},
-		{name: "a tag with capitals", mutate: func(f *Fault) { f.Tags = []string{"Ingress"} }, wantErr: `tag "Ingress" must be lowercase`},
+		{name: "a scenario name", mutate: func(f *Fault) { f.Prerequisites.Scenarios = []string{"gitops-cicd"} }},
+		{name: "a scenario with capitals", mutate: func(f *Fault) { f.Prerequisites.Scenarios = []string{"GitOps"} }, wantErr: `prerequisite scenario "GitOps" is not a scenario name`},
 		{name: "a scenario that is not a name", mutate: func(f *Fault) { f.Prerequisites.Scenarios = []string{"../x"} }, wantErr: `prerequisite scenario "../x" is not a scenario name`},
 	}
 	for _, tt := range tests {

@@ -5,6 +5,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -156,42 +157,53 @@ func TestIncident_InjectNeedsTheScenario(t *testing.T) {
 	}
 }
 
-// A random pick from a tag or a list only ever injects a fault from that set.
-func TestIncident_RandomInjectFromANamedSet(t *testing.T) {
+// A random pick with --from only ever injects a listed fault, however the
+// list is written and whatever else narrows the pick.
+func TestIncident_RandomInjectFrom(t *testing.T) {
 	tests := []struct {
-		name   string
-		args   []string
-		marker string
+		name  string
+		args  []string
+		allow []string // faults the pick may land on
 	}{
-		{name: "by tag", args: []string{"--tag", "ingress-503"}, marker: "incidents/tagged-fault/BROKEN"},
-		{name: "by list", args: []string{"--from", "listed-fault"}, marker: "incidents/listed-fault/BROKEN"},
+		{name: "a comma-separated list", args: []string{"--from", "a-fault,b-fault"}, allow: []string{"a-fault", "b-fault"}},
+		{name: "the flag repeated", args: []string{"--from", "a-fault", "--from", "b-fault"}, allow: []string{"a-fault", "b-fault"}},
+		{name: "with --exclude inside the list", args: []string{"--from", "a-fault,b-fault", "--exclude", "a-fault"}, allow: []string{"b-fault"}},
+		{name: "with --silent", args: []string{"--from", "a-fault,b-fault", "--silent"}, allow: []string{"a-fault", "b-fault"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			for _, seed := range []string{"1", "2", "3", "4"} {
 				l := newTerminal(t)
-				writeExtraFault(t, l, "tagged-fault", "tags: [ingress-503]\n", "")
-				writeExtraFault(t, l, "listed-fault", "", "")
+				writeExtraFault(t, l, "a-fault", "", "")
+				writeExtraFault(t, l, "b-fault", "", "")
 				args := append([]string{"incident", "inject", "--random", "--seed", seed}, tt.args...)
-				l.mustRun(args...)
-				if !l.exists(tt.marker) {
-					t.Fatalf("labctl %s injected a fault outside the set", strings.Join(args, " "))
+				r := l.mustRun(args...)
+				var hit []string
+				for _, f := range []string{labtest.Fault, "a-fault", "b-fault"} {
+					if l.exists("incidents/" + f + "/BROKEN") {
+						hit = append(hit, f)
+					}
+				}
+				if len(hit) != 1 || !slices.Contains(tt.allow, hit[0]) {
+					t.Fatalf("labctl %s injected %v, want one of %v", strings.Join(args, " "), hit, tt.allow)
+				}
+				if slices.Contains(tt.args, "--silent") && strings.Contains(r.stdout+r.stderr, hit[0]) {
+					t.Errorf("--silent printed the picked fault %s:\n%s%s", hit[0], r.stdout, r.stderr)
 				}
 			}
 		})
 	}
 }
 
-func TestIncident_NamedSetFailures(t *testing.T) {
+func TestIncident_RandomInjectFromFailures(t *testing.T) {
 	tests := []struct {
 		name    string
 		args    []string
 		wantErr string
 	}{
-		{"--tag without --random", []string{"incident", "inject", labtest.Fault, "--tag", "x"}, "--tag, --from, --not-since and --exclude require --random"},
-		{"--from without --random", []string{"incident", "inject", labtest.Fault, "--from", labtest.Fault}, "require --random"},
-		{"--from with a typo", []string{"incident", "inject", "--random", "--from", "ghost"}, `--from fault "ghost" does not exist`},
-		{"a tag no fault has", []string{"incident", "inject", "--random", "--tag", "nope"}, `no fault has tag "nope"`},
+		{"--from without --random", []string{"incident", "inject", labtest.Fault, "--from", labtest.Fault}, "--from, --not-since and --exclude require --random"},
+		{"--from with a typo", []string{"incident", "inject", "--random", "--from", labtest.Fault + ",ghost"}, `--from fault "ghost" does not exist`},
+		{"--from emptied by --exclude", []string{"incident", "inject", "--random", "--from", labtest.Fault, "--exclude", labtest.Fault}, "after applying filters"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

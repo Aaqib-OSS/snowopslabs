@@ -87,9 +87,9 @@ func TestCatalogRoutes_ContentPath(t *testing.T) {
 	}
 }
 
-// A random inject from a tag or a list only picks inside the set; a bad set
-// is a 400 before anything is picked.
-func TestHandleIncidentInjectRandom_NamedSet(t *testing.T) {
+// A random inject with from only picks inside the list; a bad list is a 400
+// and an empty one a 409, both before anything is injected.
+func TestHandleIncidentInjectRandom_From(t *testing.T) {
 	tests := []struct {
 		name    string
 		query   string
@@ -97,16 +97,18 @@ func TestHandleIncidentInjectRandom_NamedSet(t *testing.T) {
 		problem string
 		want    string
 	}{
-		{"from picks inside the list", "&seed=3&from=other-fault", http.StatusOK, "", `"name":"other-fault"`},
-		{"tag picks inside the tag", "&seed=3&tag=ingress-503", http.StatusOK, "", `"name":"other-fault"`},
+		// Seed 3 picks demo-fault from the whole pool.
+		{"from changes the pick", "&seed=3&from=other-fault", http.StatusOK, "", `"name":"other-fault"`},
+		{"an unknown fault in a repeated from", "&seed=3&from=ghost-free&from=other-fault", http.StatusBadRequest, "invalid_input", `--from fault \"ghost-free\" does not exist`},
+		{"repeated from values are joined", "&seed=3&from=" + labFault + "&from=other-fault&exclude=" + labFault, http.StatusOK, "", `"name":"other-fault"`},
 		{"an unknown fault in from", "&from=ghost", http.StatusBadRequest, "invalid_input", `--from fault \"ghost\" does not exist`},
-		{"a tag no fault has", "&tag=nope", http.StatusBadRequest, "invalid_input", `no fault has tag \"nope\"`},
+		{"from emptied by exclude", "&from=other-fault&exclude=other-fault", http.StatusConflict, "no_eligible_fault", "after applying filters"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			lab := labtest.New(t)
 			fault := strings.ReplaceAll(readLabFile(t, lab, "incidents/"+labFault+"/fault.yaml"), labFault, "other-fault")
-			lab.Write(t, "incidents/other-fault/fault.yaml", strings.Replace(fault, "severity: low\n", "severity: low\ntags: [ingress-503]\n", 1))
+			lab.Write(t, "incidents/other-fault/fault.yaml", fault)
 			for _, f := range []string{"inject.sh", "resolve.sh", "checks/resolved.sh", "hints.md", "solution.md"} {
 				lab.Write(t, "incidents/other-fault/"+f, readLabFile(t, lab, "incidents/"+labFault+"/"+f))
 			}

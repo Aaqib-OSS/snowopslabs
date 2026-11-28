@@ -59,12 +59,9 @@ type Fault struct {
 	Description string `yaml:"description" json:"description"`
 	// Verified marks a fault that has been tested end to end on a fresh
 	// cluster.
-	Verified bool   `yaml:"verified,omitempty" json:"verified"`
-	Category string `yaml:"category" json:"category"` // workload | network | resources | storage | config
-	Severity string `yaml:"severity" json:"severity"` // low | medium | high
-	// Tags group faults into named sets, so a random pick can draw from one
-	// set (`incident inject --random --tag`).
-	Tags          []string `yaml:"tags,omitempty" json:"tags,omitempty"`
+	Verified      bool   `yaml:"verified,omitempty" json:"verified"`
+	Category      string `yaml:"category" json:"category"` // workload | network | resources | storage | config
+	Severity      string `yaml:"severity" json:"severity"` // low | medium | high
 	scenario.Meta `yaml:",inline"`
 	// Needs lists the targets the fault requires; see scenario.Needs.
 	scenario.Needs `yaml:",inline"`
@@ -117,7 +114,7 @@ type Prerequisites struct {
 	Scenarios []string `yaml:"scenarios,omitempty" json:"scenarios,omitempty"`
 }
 
-// validName is the form of a fault, tag or scenario name.
+// validName is the form of a scenario name.
 var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 var validCategories = map[string]bool{
@@ -149,11 +146,6 @@ func (f *Fault) Validate() error {
 	}
 	if !validSeverities[f.Severity] {
 		add("unknown severity %q (expected low | medium | high)", f.Severity)
-	}
-	for _, tag := range f.Tags {
-		if !validName.MatchString(tag) {
-			add("tag %q must be lowercase letters, digits and dashes", tag)
-		}
 	}
 	for _, sc := range f.Prerequisites.Scenarios {
 		if !validName.MatchString(sc) {
@@ -674,8 +666,6 @@ type Pick struct {
 	// Zero means a new pick each time.
 	Seed     int64
 	Category string
-	// Tag keeps only faults with this tag.
-	Tag string
 	// From keeps only these faults, by name.
 	From []string
 	// Exclude skips these faults, by name.
@@ -720,11 +710,10 @@ func (e *Engine) PickRandom(p Pick) (*Fault, error) {
 	}
 	pool = slices.DeleteFunc(pool, func(f *Fault) bool {
 		return skip[f.Name] ||
-			(p.Tag != "" && !slices.Contains(f.Tags, p.Tag)) ||
 			(len(p.From) > 0 && !slices.Contains(p.From, f.Name))
 	})
 	if len(pool) == 0 {
-		return nil, fmt.Errorf("no eligible faults%s after applying filters - check that the faults in the set are eligible (see 'labctl incident list'), or loosen --tag, --from, --not-since or --exclude", catSuffix(p.Category))
+		return nil, fmt.Errorf("no eligible faults%s after applying filters - check that the faults in the set are eligible (see 'labctl incident list'), or loosen --from, --not-since or --exclude", catSuffix(p.Category))
 	}
 	seed := p.Seed
 	if seed == 0 {
@@ -742,7 +731,6 @@ func (e *Engine) PickRandom(p Pick) (*Fault, error) {
 type PickInput struct {
 	Seed     int64
 	Category string
-	Tag      string
 	NotSince string
 	// From and Exclude values may each name several faults separated by
 	// commas.
@@ -751,10 +739,10 @@ type PickInput struct {
 }
 
 // ParsePick checks a random pick's inputs and returns the Pick they ask for.
-// Every name in From and Exclude must exist and the tag must be on at least
-// one fault, so a typo fails before anything touches the cluster.
+// Every name in From and Exclude must exist, so a typo fails before anything
+// touches the cluster.
 func (e *Engine) ParsePick(in PickInput) (Pick, error) {
-	p := Pick{Seed: in.Seed, Category: in.Category, Tag: strings.TrimSpace(in.Tag)}
+	p := Pick{Seed: in.Seed, Category: in.Category}
 	if in.NotSince != "" {
 		d, err := time.ParseDuration(in.NotSince)
 		if err != nil {
@@ -771,9 +759,6 @@ func (e *Engine) ParsePick(in PickInput) (Pick, error) {
 	}
 	if p.From, err = e.faultNames("--from", in.From); err != nil {
 		return Pick{}, err
-	}
-	if p.Tag != "" && !e.tagExists(p.Tag) {
-		return Pick{}, fmt.Errorf("no fault has tag %q (see 'labctl incident list -o json' for each fault's tags)", p.Tag)
 	}
 	return p, nil
 }
@@ -795,15 +780,6 @@ func (e *Engine) faultNames(what string, values []string) ([]string, error) {
 		}
 	}
 	return names, nil
-}
-
-func (e *Engine) tagExists(tag string) bool {
-	for _, f := range e.faults {
-		if slices.Contains(f.Tags, tag) {
-			return true
-		}
-	}
-	return false
 }
 
 func catSuffix(category string) string {

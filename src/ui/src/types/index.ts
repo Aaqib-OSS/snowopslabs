@@ -554,8 +554,6 @@ export interface Fault extends CatalogMeta {
   category: string          // workload | network | resources | storage | config
   severity: string          // low | medium | high
   expectAlert?: string
-  /** Named sets the fault belongs to, for a random pick from one set. */
-  tags?: string[]
   /** scenarios must be active before the fault can be injected. */
   prerequisites?: { platform?: string[]; apps?: string[]; capabilities?: string[]; scenarios?: string[] }
   references?: ContentReference[]

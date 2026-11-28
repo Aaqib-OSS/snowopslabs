@@ -20,7 +20,6 @@
       "enum": ["workload", "network", "resources", "storage", "config"]
     },
     "severity": { "type": "string", "enum": ["low", "medium", "high"] },
-    "tags": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" }, "description": "Named sets the fault belongs to, for `incident inject --random --tag`." },
     "track": { "type": "string", "enum": ["kubernetes", "cicd", "iac"], "description": "Area of platform work. Absent means kubernetes." },
     "level": { "type": "string", "enum": ["beginner", "intermediate", "advanced"], "description": "Difficulty. Absent means intermediate." },
     "minutes": { "type": "integer", "minimum": 0, "description": "Expected time in minutes. 0 means not stated." },

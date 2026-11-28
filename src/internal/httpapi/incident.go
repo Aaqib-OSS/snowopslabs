@@ -92,7 +92,7 @@ func (s *Server) handleIncidentInjectRandom(w http.ResponseWriter, r *http.Reque
 	q := r.URL.Query()
 	seed, _ := strconv.ParseInt(q.Get("seed"), 10, 64)
 	pick, err := s.incidents.ParsePick(incident.PickInput{
-		Seed: seed, Category: q.Get("category"), Tag: q.Get("tag"),
+		Seed: seed, Category: q.Get("category"),
 		NotSince: q.Get("not-since"), From: q["from"], Exclude: q["exclude"],
 	})
 	if err != nil {

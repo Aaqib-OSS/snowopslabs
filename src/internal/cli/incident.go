@@ -30,7 +30,6 @@ var (
 	injectCategory      string
 	injectNotSince      string
 	injectExclude       []string
-	injectTag           string
 	injectFrom          []string
 )
 
@@ -123,8 +122,8 @@ var incidentInjectCmd = &cobra.Command{
 	Short: "Inject a fault (or --random for a surprise)",
 	Long: `Breaks the lab on purpose. With --random the engine picks an eligible
 fault; add --silent to hide which one (real game-day mode) and --seed N for
-a reproducible pick across a team. Use --tag or --from with --random to pick
-from a named set, and --not-since and --exclude to skip recently used or
+a reproducible pick across a team. Use --from with --random to pick only from
+the faults named, and --not-since and --exclude to skip recently used or
 explicitly named faults.`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -140,11 +139,11 @@ explicitly named faults.`,
 				return err
 			}
 		}
-		if !injectRandom && (injectNotSince != "" || len(injectExclude) > 0 || injectTag != "" || len(injectFrom) > 0) {
-			return errors.New("--tag, --from, --not-since and --exclude require --random")
+		if !injectRandom && (injectNotSince != "" || len(injectExclude) > 0 || len(injectFrom) > 0) {
+			return errors.New("--from, --not-since and --exclude require --random")
 		}
 		pick, err := incEng.ParsePick(incident.PickInput{
-			Seed: injectSeed, Category: injectCategory, Tag: injectTag,
+			Seed: injectSeed, Category: injectCategory,
 			NotSince: injectNotSince, From: injectFrom, Exclude: injectExclude,
 		})
 		if err != nil {
@@ -481,7 +480,6 @@ func init() {
 	incidentInjectCmd.Flags().StringVar(&injectCategory, "category", "", "restrict --random to a category (workload|network|resources|storage|config)")
 	incidentInjectCmd.Flags().StringVar(&injectNotSince, "not-since", "", "with --random, skip faults injected within this duration (e.g. 1h, 24h)")
 	incidentInjectCmd.Flags().StringSliceVar(&injectExclude, "exclude", nil, "with --random, skip these faults by name (comma-separated, repeatable)")
-	incidentInjectCmd.Flags().StringVar(&injectTag, "tag", "", "with --random, pick only faults with this tag")
 	incidentInjectCmd.Flags().StringSliceVar(&injectFrom, "from", nil, "with --random, pick only from these faults (comma-separated, repeatable)")
 
 	incidentCmd.AddCommand(incidentListCmd())
