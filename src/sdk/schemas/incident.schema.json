@@ -40,7 +40,8 @@
       "additionalProperties": false,
       "properties": {
         "platform": { "type": "array", "items": { "type": "string" }, "description": "Platform components that must be installed first (e.g. \"ingress\" when detection calls the app through the ingress). Not auto-installed." },
-        "apps": { "type": "array", "items": { "type": "string" } }
+        "apps": { "type": "array", "items": { "type": "string" } },
+        "scenarios": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" }, "description": "Scenarios that must be active before the fault can be injected. Never activated for the learner." }
       }
     },
     "detection": { "$ref": "check.schema.json" },
