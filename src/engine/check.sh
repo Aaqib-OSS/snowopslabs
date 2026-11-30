@@ -3,9 +3,9 @@ set -euo pipefail
 
 # Encapsulate all kubectl/helm/docker checks.
 # Usage:
-#   engine/check.sh tools
-#   engine/check.sh cluster
-#   engine/check.sh ingress
+#   src/engine/check.sh tools
+#   src/engine/check.sh cluster
+#   src/engine/check.sh ingress
 
 _OS="$(uname -s)" # Darwin | Linux
 

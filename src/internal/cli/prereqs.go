@@ -34,7 +34,7 @@ func withClusterAdvice(err error) error {
 }
 
 // appNamespace returns the namespace an app deploys into: its app.env NAMESPACE,
-// or the app name by default (matching engine/deploy.sh).
+// or the app name by default (matching src/engine/deploy.sh).
 func appNamespace(app string) string {
 	if ac, err := config.LoadAppConfig(cfg.ProjectRoot, app); err == nil && ac.Namespace != "" {
 		return ac.Namespace

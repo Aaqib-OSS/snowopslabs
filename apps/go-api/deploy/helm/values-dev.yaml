@@ -14,7 +14,7 @@ image:
   repository: go-api
   tag: v1.2.0
   pullPolicy: IfNotPresent
-  # Set by engine/deploy/helm.sh from the local image; makes a rebuild under an
+  # Set by src/engine/deploy/helm.sh from the local image; makes a rebuild under an
   # unchanged tag produce a new pod template so it actually rolls out.
   id: ""
 

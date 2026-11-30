@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Wrapper for build strategies.  Loads the app's configuration and dispatches
-# to the appropriate strategy script in engine/build/<strategy>.sh.
+# to the appropriate strategy script in src/engine/build/<strategy>.sh.
 # Usage: build.sh <app-name> [options passed to strategy script]
 
 set -euo pipefail

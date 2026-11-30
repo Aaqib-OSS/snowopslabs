@@ -9,7 +9,7 @@ scenarios.
 ## Background
 
 The lab uses a Helm-based deploy strategy. `labctl app deploy` calls
-`engine/helm/deploy.sh`, which runs `helm upgrade --install` in the app's
+`src/engine/deploy/helm.sh`, which runs `helm upgrade --install` in the app's
 namespace. The app's container image is built locally via Docker buildx
 and loaded directly into the cluster.
 
