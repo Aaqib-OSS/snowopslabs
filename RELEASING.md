@@ -128,21 +128,9 @@ sha256sum -c checksums.txt   # (shasum -a 256 -c on macOS)
 
 ## The website
 
-labs.snowops.net is built from the private snowopslabs-web repository. It
-publishes the docs, the catalog and the release notes from `stable`, so what
-the site says always matches the release people install.
-
-Nothing in this repository drives it. The website's own sync workflow checks
-the `stable` commit once a day (06:07 UTC) and, when it has moved, pulls the
-docs and catalog, builds the site and deploys it. To publish sooner, run it by
-hand after the release:
-
-```bash
-gh workflow run sync.yml -R snowopscloud/snowopslabs-web
-```
-
-or use Run workflow on the "Sync content from snowopslabs" workflow in the
-snowopslabs-web Actions tab.
+labs.snowops.net publishes the docs, the catalog and the release notes from
+`stable`, and picks up a published release within a day. Nothing in this
+repository drives it.
 
 ## Not yet automated
 

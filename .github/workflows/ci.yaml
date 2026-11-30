@@ -262,15 +262,13 @@ jobs:
 
   # Documentation is the source of truth (docs/AGENT-CONTEXT.md), so it is gated
   # like code. docs-links catches a relative link or cited path that no longer
-  # resolves; docs-manifest catches a doc the website publishes that a rename
-  # here deleted - that one self-skips, since the site is not checked out in CI;
-  # docs-dashes keeps em dashes out of every tracked text file.
+  # resolves; docs-dashes keeps em dashes out of every tracked text file.
   docs:
     name: Documentation
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Links resolve, published paths exist, no em dashes
+      - name: Links resolve, no em dashes
         run: make docs-check
 
   # ── Content and packaging ──────────────────────────────────────────────────
