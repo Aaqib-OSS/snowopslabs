@@ -1,0 +1,29 @@
+# Sends every pod created in ${TARGET_NAMESPACE} to the pod policy service,
+# and refuses the pod when the service cannot be asked (failurePolicy: Fail).
+# Applied by inject.sh, which fills in the placeholders.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: pod-policy
+webhooks:
+  - name: require-labels.pod-policy.svc
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Fail
+    timeoutSeconds: 5
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: ${TARGET_NAMESPACE}
+    rules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+        scope: Namespaced
+    clientConfig:
+      service:
+        name: pod-policy-webhook
+        namespace: ${WEBHOOK_NAMESPACE}
+        path: /validate
+        port: 443
+      caBundle: ${CA_BUNDLE}

@@ -1,0 +1,37 @@
+name: webhook-cert-expired
+displayName: "Admission webhook with an expired certificate"
+description: "A routine release of {{.WorkloadName}} is stuck. The old pod keeps serving and nothing crashes, but no new pod ever appears: there is no pod to describe and no log to read. Scaling up, a restart or a node drain would leave the app with fewer pods, not more."
+category: config
+severity: high
+track: kubernetes
+level: intermediate
+minutes: 20
+target:
+  namespace: "{{.WorkloadNamespace}}"
+  workload: "{{.WorkloadName}}"
+prerequisites:
+  apps:
+    - "{{.WorkloadName}}"
+detection:
+  name: pods-admitted-and-policy-enforced
+  type: script
+  script: checks/resolved.sh
+  timeoutSeconds: 30
+expectAlert: LabFaultReplicaFailure
+
+references:
+  - label: "Kubernetes - Dynamic admission control"
+    url: "https://kubernetes.io/docs/reference/access-authn-authz/extensible-admission-controllers/"
+    note: "What a ValidatingWebhookConfiguration sends to its backend, and when."
+  - label: "Kubernetes - Webhook failure policy"
+    url: "https://kubernetes.io/docs/reference/access-authn-authz/extensible-admission-controllers/#failure-policy"
+    note: "With Fail, a webhook that cannot be called refuses the request; with Ignore, the request goes through unchecked."
+  - label: "Kubernetes - Contacting the webhook"
+    url: "https://kubernetes.io/docs/reference/access-authn-authz/extensible-admission-controllers/#contacting-the-webhook"
+    note: "The API server checks the backend's certificate against the caBundle in the configuration."
+  - label: "Kubernetes - Deployment status: failed deployment"
+    url: "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#failed-deployment"
+    note: "ReplicaFailure and how a stalled rollout shows up in the Deployment's conditions."
+  - label: "cert-manager - CA injector"
+    url: "https://cert-manager.io/docs/concepts/ca-injector/"
+    note: "How real clusters keep a webhook's caBundle and serving certificate renewed, so this does not happen."

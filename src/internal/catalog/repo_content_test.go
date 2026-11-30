@@ -98,6 +98,7 @@ func TestVerifiedContentSet(t *testing.T) {
 	// here until its review passes.
 	unverifiedIncidents := map[string]bool{
 		"stray-pod-behind-service": true,
+		"webhook-cert-expired":     true,
 	}
 	verifiedIncidents := 0
 	for _, f := range c.Incidents() {

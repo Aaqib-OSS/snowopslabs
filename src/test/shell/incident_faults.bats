@@ -95,7 +95,7 @@ case "$*" in
   *"get deploy"*"resources.limits.cpu}"*) printf '%s' "${CPU_LIMIT-200m}" ;;
   *"get deploy"*"jsonpath={.spec.replicas}"*) printf '%s' "${REPLICAS-1}" ;;
   *"get deploy"*'go-template={{with index (index .spec.template.spec.containers 0).ports 0}}'*) printf '%s' "${PORT_SPEC-http 8080}" ;;
-  *"get deploy"*"go-template"*) printf 'app.kubernetes.io/name=cart,' ;;
+  *"get deploy"*"go-template"*) printf '%s' "${SELECTOR_KEYS-app.kubernetes.io/name=cart,}" ;;
   *"get hpa"*) [ -z "${HPA_TARGET-}" ] || printf '%s\n' "$HPA_TARGET" ;;
   *"get nodes"*"allocatable.cpu"*) printf '%s' "${NODE_ALLOCATABLE-4 3800m }" ;;
   *"get pods"*"spec.nodeName="*) [ -z "${UNSCHEDULED_PODS-}" ] || printf '%s\n' "$UNSCHEDULED_PODS" ;;
@@ -133,6 +133,20 @@ case "$*" in
     ;;
   *"get networkpolicy default-deny-egress"*) [ -n "${EGRESS_POLICY-}" ] || exit 1 ;;
   *"get deploy"*'env[?(@.name=="UPSTREAM_URL")].value}'*) printf '%s' "${UPSTREAM_NOW-}" ;;
+
+  # webhook-cert-expired: VWC_SERVICE is the Service the pod-policy webhook
+  # calls, if there is one; the serving certificate is kept as tls.crt
+  *"get validatingwebhookconfiguration pod-policy"*)
+    [ -n "${VWC_SERVICE-}" ] || exit 1
+    printf '%s' "$VWC_SERVICE"
+    ;;
+  *"get namespace pod-policy -o jsonpath"*) printf '%s' "${POLICY_NS_PHASE-}" ;;
+  *"get namespace pod-policy"*) [ -n "${POLICY_NS_PHASE-}" ] && [ -z "${POLICY_NS_GONE-}" ] || exit 1 ;;
+  *"create secret tls"*)
+    for arg in "$@"; do
+      case "$arg" in --cert=*) cp "${arg#--cert=}" "$STUB_DIR/tls.crt" ;; esac
+    done
+    ;;
 
   # stray-pod-behind-service
   *"get pod cart-debug"*) if [ -n "${STRAY_POD-}" ]; then echo "pod/cart-debug"; else exit 1; fi ;;
@@ -172,6 +186,7 @@ probe-misconfigured|readinessProbe/httpGet/path
 missing-secret-key|patch secret cart-secret --type=json
 cpu-throttling|set resources deploy/cart --limits=cpu=
 dns-egress-blocked|apply -n shop -f -
+webhook-cert-expired|-n shop rollout restart deploy/cart
 stray-pod-behind-service|run cart-debug
 EOF
 }
@@ -1282,4 +1297,147 @@ cart-abc " inject dns-egress-blocked
 @test "dns-egress-blocked: resolve stops the traffic inject started" {
   resolve dns-egress-blocked
   assert_called kubectl "delete job traffic-k6"
+}
+
+# ── webhook-cert-expired ──────────────────────────────────────────────────────
+
+@test "webhook-cert-expired: inject points a fail-closed webhook at the workload's namespace only" {
+  inject webhook-cert-expired
+  [ "$status" -eq 0 ]
+  config="$(awk '/^kind: ValidatingWebhookConfiguration/,0' "$STUB_DIR/applied.yaml")"
+  [[ "$config" == *"failurePolicy: Fail"* ]] || false
+  [[ "$config" == *"kubernetes.io/metadata.name: shop"* ]] || false
+  [[ "$config" == *'resources: ["pods"]'* ]] || false
+  [[ "$config" == *"caBundle: LS0t"* ]] || false
+  [[ "$config" != *'${'* ]] || false
+}
+
+@test "webhook-cert-expired: inject asks for a label the workload's pods already carry, and records it" {
+  inject webhook-cert-expired
+  grep -q 'value: "app.kubernetes.io/name"' "$STUB_DIR/applied.yaml"
+  assert_called kubectl "labfault-webhook-cert-expired --from-literal=webhook=pod-policy --from-literal=namespace=pod-policy --from-literal=label=app.kubernetes.io/name"
+}
+
+@test "webhook-cert-expired: inject falls back to the selector's first key when it has no app.kubernetes.io/name" {
+  SELECTOR_KEYS='app=cart,tier=web,' inject webhook-cert-expired
+  [ "$status" -eq 0 ]
+  assert_called kubectl "--from-literal=label=app"
+  grep -q 'value: "app"' "$STUB_DIR/applied.yaml"
+}
+
+@test "webhook-cert-expired: inject waits for the webhook to answer with its certificate before the release" {
+  FAULT_WAIT_SECONDS=4 inject webhook-cert-expired
+  [ "$status" -eq 0 ]
+  probe="$(line_of "-n shop run cart-admission --image=registry.k8s.io/pause:3.10 --restart=Never --dry-run=server")"
+  release="$(line_of "-n shop rollout restart deploy/cart")"
+  [ -n "$probe" ] && [ "$probe" -lt "$release" ]
+}
+
+@test "webhook-cert-expired: inject serves a certificate for the Service that ran out, signed by a CA that did not" {
+  inject webhook-cert-expired
+  [ "$status" -eq 0 ]
+  awk '/caBundle:/ { print $2 }' "$STUB_DIR/applied.yaml" | openssl base64 -d -A >"$STUB_DIR/ca.crt"
+  openssl x509 -in "$STUB_DIR/ca.crt" -noout -checkend 86400
+  run openssl x509 -in "$STUB_DIR/tls.crt" -noout -checkend 0
+  [ "$status" -ne 0 ]
+  openssl x509 -in "$STUB_DIR/tls.crt" -noout -text | grep -q 'DNS:pod-policy-webhook.pod-policy.svc'
+  run openssl verify -CAfile "$STUB_DIR/ca.crt" "$STUB_DIR/tls.crt"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"expired"* ]] || false
+}
+
+# day_number <"Mon DD HH:MM:SS YYYY GMT" | "YYYY MM DD"> - days since a fixed
+# origin, so two dates can be subtracted.
+day_number() {
+  printf '%s\n' "$1" | awk '{
+    if ($1 ~ /^[0-9]+$/) { y = $1 + 0; m = $2 + 0; d = $3 + 0 }
+    else { m = (index("JanFebMarAprMayJunJulAugSepOctNovDec", $1) + 2) / 3; d = $2 + 0; y = $4 + 0 }
+    y -= (m <= 2); era = int(y / 400); yoe = y - era * 400
+    doy = int((153 * ((m + 9) % 12) + 2) / 5) + d - 1
+    print era * 146097 + yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy
+  }'
+}
+
+@test "webhook-cert-expired: the certificate ran out a day ago, after 90 days" {
+  inject webhook-cert-expired
+  [ "$status" -eq 0 ]
+  end="$(day_number "$(openssl x509 -in "$STUB_DIR/tls.crt" -noout -enddate | cut -d= -f2)")"
+  start="$(day_number "$(openssl x509 -in "$STUB_DIR/tls.crt" -noout -startdate | cut -d= -f2)")"
+  today="$(day_number "$(date -u '+%Y %m %d')")"
+  [ "$((today - end))" -eq 1 ] || { echo "ended $((today - end)) days ago"; return 1; }
+  [ "$((end - start))" -eq 90 ] || { echo "valid for $((end - start)) days"; return 1; }
+}
+
+@test "webhook-cert-expired: inject changes nothing when openssl cannot issue the certificate" {
+  stub_script openssl <<'STUB'
+echo "unable to load config" >&2
+exit 1
+STUB
+  inject webhook-cert-expired
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"could not issue the webhook's certificate"* ]] || false
+  refute_called kubectl "create configmap"
+  refute_called kubectl "apply"
+}
+
+@test "webhook-cert-expired: a second inject changes nothing" {
+  VWC_SERVICE=pod-policy-webhook RECORD_webhook=pod-policy inject webhook-cert-expired
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  refute_called kubectl "apply"
+  refute_called kubectl "rollout restart"
+}
+
+@test "webhook-cert-expired: inject refuses a pod-policy webhook it did not create" {
+  VWC_SERVICE=pod-policy-webhook inject webhook-cert-expired
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"already exists and would be overwritten"* ]] || false
+  refute_called kubectl "apply"
+}
+
+@test "webhook-cert-expired: inject refuses a pod-policy namespace that is not the lab's" {
+  POLICY_NS_PHASE=Active inject webhook-cert-expired
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"namespace named pod-policy already exists"* ]] || false
+  refute_called kubectl "apply"
+}
+
+# resolve deletes the namespace without waiting: an inject right after it
+# would apply the backend into a namespace that then takes it away.
+@test "webhook-cert-expired: inject waits for the last run's namespace to finish deleting" {
+  POLICY_NS_PHASE=Terminating POLICY_NS_GONE=1 inject webhook-cert-expired
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Waiting for the previous run to finish cleaning up"* ]] || false
+  assert_called kubectl "-n shop rollout restart deploy/cart"
+}
+
+@test "webhook-cert-expired: inject stops when the last run's namespace never finishes deleting" {
+  POLICY_NS_PHASE=Terminating inject webhook-cert-expired
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"still being deleted"* ]] || false
+  refute_called kubectl "apply"
+}
+
+@test "webhook-cert-expired: inject re-arms after the learner deleted the webhook" {
+  POLICY_NS_PHASE=Active RECORD_webhook=pod-policy RECORD_namespace=pod-policy inject webhook-cert-expired
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop rollout restart deploy/cart"
+}
+
+@test "webhook-cert-expired: resolve removes the webhook before its backend, fixed or not" {
+  RECORD_webhook=pod-policy RECORD_namespace=pod-policy resolve webhook-cert-expired
+  [ "$status" -eq 0 ]
+  config="$(line_of "delete validatingwebhookconfiguration pod-policy --ignore-not-found")"
+  backend="$(line_of "delete namespace pod-policy --ignore-not-found --wait=false")"
+  [ -n "$config" ] && [ -n "$backend" ] || { calls_for kubectl; return 1; }
+  [ "$config" -lt "$backend" ]
+  assert_called kubectl "-n shop rollout status deploy/cart"
+}
+
+@test "webhook-cert-expired: resolve leaves a pod-policy webhook it has no record of creating" {
+  VWC_SERVICE=pod-policy-webhook resolve webhook-cert-expired
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"leaving it in place"* ]] || false
+  refute_called kubectl "delete validatingwebhookconfiguration"
+  refute_called kubectl "delete namespace"
 }
