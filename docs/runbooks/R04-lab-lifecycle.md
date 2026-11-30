@@ -1,6 +1,6 @@
 # R04: Lab lifecycle reliability
 
-**Wave:** W3 (reliability-first slice) · **Time:** ~20 minutes · **Cluster needed:** yes (k3d)
+**Time:** ~20 minutes · **Cluster needed:** yes (k3d)
 
 Before first delivery, the one thing a reviewer must be able to trust is the
 core loop: bring a lab up, and tear it down cleanly (repeatedly, and after an

@@ -1,6 +1,6 @@
 # R14: Fresh-machine onboarding
 
-**Wave:** W8 · **Time:** ~45 minutes per OS · **Cluster needed:** created by the runbook
+**Time:** ~45 minutes per OS · **Cluster needed:** created by the runbook
 
 The `onboarding` CI job proves the install-and-init path on a fresh Linux
 runner. GitHub has no runner that can start colima or run WSL with Docker, so

@@ -2,7 +2,6 @@
 
 **Status:** Accepted
 **Date:** 2026-09-04
-**Wave:** W4
 
 ## Context
 

@@ -1,6 +1,6 @@
 # R00: Environment & Build
 
-**Wave:** W0 · **Time:** ~20 minutes · **Cluster needed:** no
+**Time:** ~20 minutes · **Cluster needed:** no
 
 Proves that a person who has never seen this repository can clone it, build it,
 and run every quality gate - on their own machine, not just in CI. If this

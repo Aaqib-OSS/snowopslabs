@@ -1,6 +1,6 @@
 # R03: Content authoring & validation
 
-**Wave:** W2 · **Time:** ~15 minutes · **Cluster needed:** no
+**Time:** ~15 minutes · **Cluster needed:** no
 
 `labctl validate` is the gate that keeps every scenario, incident, learning path
 and challenge honest: required fields present, cross-references resolvable,

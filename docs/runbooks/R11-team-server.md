@@ -1,6 +1,6 @@
 # R11: Team server
 
-**Wave:** W8 · **Time:** ~20 minutes · **Cluster needed:** a running k3d lab
+**Time:** ~20 minutes · **Cluster needed:** a running k3d lab
 
 Proves that a person who has not seen the project can bring up the shared
 server from [Running a shared team server](../reference/cli/server.md#running-a-shared-team-server)

@@ -1,6 +1,6 @@
 # R07: Game day
 
-**Wave:** W4 · **Time:** ~60 minutes · **Cluster needed:** a running k3d lab
+**Time:** ~60 minutes · **Cluster needed:** a running k3d lab
 and the [R11](R11-team-server.md) team server
 
 Proves that [Running a game day](../game-day.md) runs as written: silent rounds

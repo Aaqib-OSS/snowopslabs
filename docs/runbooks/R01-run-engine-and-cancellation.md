@@ -1,6 +1,6 @@
 # R01: Run Engine & Cancellation
 
-**Wave:** W1 · **Time:** ~30 minutes · **Cluster needed:** no (a real cluster makes step 5 more convincing)
+**Time:** ~30 minutes · **Cluster needed:** no (a real cluster makes step 5 more convincing)
 
 This runbook proves the four properties Wave 1 exists for. Each was broken in
 v1, and each is the kind of thing that only really convinces on real hardware:

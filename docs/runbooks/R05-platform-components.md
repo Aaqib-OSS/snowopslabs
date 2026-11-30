@@ -1,6 +1,6 @@
 # R05: Platform components
 
-**Wave:** W3 · **Time:** ~15 minutes · **Cluster needed:** yes (k3d), for §2–4
+**Time:** ~15 minutes · **Cluster needed:** yes (k3d), for §2–4
 
 Platform components (ingress, monitoring, mesh, …) are the layers a scenario
 builds on. This runbook proves that installing, uninstalling, and checking a
