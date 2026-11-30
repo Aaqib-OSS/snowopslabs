@@ -34,7 +34,7 @@ export interface ClusterInfo {
   error?: string
 }
 
-export interface PlatformComponent {
+interface PlatformComponent {
   provider: string
   active: boolean
 }
@@ -182,12 +182,12 @@ export interface ScenarioPrerequisites {
   capabilities?: string[]
 }
 
-export interface ExploreURL {
+interface ExploreURL {
   label: string
   url: string
 }
 
-export interface ExploreCommand {
+interface ExploreCommand {
   label: string
   command: string
 }
@@ -337,7 +337,7 @@ export interface JobInfo {
 
 export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'timed_out'
 
-export interface RunRecovery {
+interface RunRecovery {
   ownerId?: string
   recoveryState?: 'none' | 'required' | 'released'
   recoveryReason?: string
@@ -447,7 +447,7 @@ export interface LearnPathSummary extends CatalogMeta {
   completedCount: number
 }
 
-export interface LearnModuleAction {
+interface LearnModuleAction {
   type: string
   ref: string
 }

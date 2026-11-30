@@ -13,7 +13,7 @@ import { http, HttpResponse } from 'msw'
 /** Base path the UI client uses. Kept here so handlers and client stay aligned. */
 export const API = '/api/v2'
 
-export const handlers = [
+const handlers = [
   http.get(`${API}/auth/me`, () =>
     HttpResponse.json({ authEnabled: false, authenticated: true }),
   ),

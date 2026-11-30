@@ -6,7 +6,7 @@ import { errMessage } from '../lib/errors'
  *  flags the designed states render, and a zero-arg `reload` for retry/refresh
  *  buttons. It mirrors the fields views used to hand-roll with useState so a
  *  view migrates by swapping its state block for one call. */
-export interface ApiQuery<T> {
+interface ApiQuery<T> {
   data: T | undefined
   /** True only on the very first load (no cached data yet). */
   loading: boolean
@@ -23,7 +23,7 @@ export interface ApiQuery<T> {
 /** useApiQuery wraps TanStack Query in the view-facing ApiQuery shape, so every
  *  view gets identical caching, retry and loading/error semantics. Run
  *  completion invalidates the cache app-wide (see App.tsx), which reruns these. */
-export interface ApiQueryOptions<T> {
+interface ApiQueryOptions<T> {
   /** Transform the cached data before it reaches the view (e.g. sort). */
   select?: (data: T) => T
   /** Poll every N ms. TanStack pauses this while the tab is hidden, matching

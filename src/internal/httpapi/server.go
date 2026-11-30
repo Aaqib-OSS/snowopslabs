@@ -156,15 +156,10 @@ func NewServer(cfg *config.Config, exec *executor.Executor, registry *platform.R
 	return s
 }
 
-// Start starts the HTTP server.
-func (s *Server) Start(addr string) error {
-	return s.httpServer(addr).ListenAndServe()
-}
-
 // shutdownGrace is how long a stopping server waits for requests in flight.
 const shutdownGrace = 10 * time.Second
 
-// Serve is Start until ctx is cancelled, then shuts the server down: it stops
+// Serve listens until ctx is cancelled, then shuts the server down: it stops
 // accepting connections and waits up to shutdownGrace for requests in flight.
 // It returns nil after a clean shutdown.
 func (s *Server) Serve(ctx context.Context, addr string) error {
@@ -194,11 +189,6 @@ func (s *Server) serveUntil(ctx context.Context, h *http.Server, listen func(*ht
 		return err
 	}
 	return nil
-}
-
-// StartTLS starts the server over HTTPS using the given certificate and key.
-func (s *Server) StartTLS(addr, certFile, keyFile string) error {
-	return s.httpServer(addr).ListenAndServeTLS(certFile, keyFile)
 }
 
 func (s *Server) httpServer(addr string) *http.Server {

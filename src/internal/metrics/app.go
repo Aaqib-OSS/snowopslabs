@@ -65,9 +65,6 @@ func NewApp(version string) *App {
 	return a
 }
 
-// Registry exposes the underlying registry (used in tests).
-func (a *App) Registry() *Registry { return a.reg }
-
 // Render returns the current metrics in Prometheus text exposition format.
 func (a *App) Render() string { return a.reg.Render() }
 

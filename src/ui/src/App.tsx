@@ -71,7 +71,7 @@ const NAV: NavItem[] = NAV_GROUPS.flatMap(g => g.items)
 
 // Shared state the layout owns and every view reads, delivered through the
 // router Outlet so views stay plain components (no prop drilling through routes).
-export type AppOutletContext = {
+type AppOutletContext = {
   notify: (level: NotifLevel, title: string, detail?: string) => void
   requestConfirm: (req: ConfirmRequest) => void
   liveCluster: ClusterInfo | null
@@ -81,7 +81,7 @@ export type AppOutletContext = {
 }
 
 /** Views pull the shared app state from the router outlet. */
-export function useApp(): AppOutletContext {
+function useApp(): AppOutletContext {
   return useOutletContext<AppOutletContext>()
 }
 

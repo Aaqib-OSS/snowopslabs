@@ -437,17 +437,6 @@ func (e *Engine) BindTo(app string) (func(), error) {
 	return restore, nil
 }
 
-// BindToActive binds the engine to the app the active incident was injected
-// into, so status, hints and resolve act on that app. It returns a restore
-// function, which does nothing when no incident is active.
-func (e *Engine) BindToActive() func() {
-	a, err := e.Active()
-	if err != nil || a == nil {
-		return func() {}
-	}
-	return e.bindToRecorded(a)
-}
-
 func (e *Engine) bindToRecorded(a *Active) func() {
 	restore, _ := e.BindTo(a.App)
 	return restore
