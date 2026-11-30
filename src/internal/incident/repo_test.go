@@ -62,6 +62,7 @@ var shippedFaults = []string{
 	"probe-misconfigured",
 	"service-selector-broken",
 	"stray-pod-behind-service",
+	"webhook-cert-expired",
 }
 
 func TestRepoFaults_AllLoadAndValidate(t *testing.T) {

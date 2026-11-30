@@ -963,3 +963,124 @@ STUB
   [ "$status" -ne 0 ]
   [[ "$output" == *"deployment shop/cart not found"* ]] || false
 }
+
+# ── webhook-cert-expired ──────────────────────────────────────────────────────
+
+# COMPLIANT is what the API server says to a pod like the workload's own,
+# NONCOMPLIANT to one without the label: admitted, refused (by the webhook) or
+# other (refused by another admission check). HOOKS is "<name>|<failurePolicy>"
+# per webhook in the configuration, empty when it is gone. Every dry-run
+# request is kept in dry-run.json.
+webhook_stub() {
+  stub_script kubectl <<'STUB'
+[ "${CLUSTER:-up}" = up ] || { echo "The connection to the server was refused" >&2; exit 1; }
+case "$*" in
+  *"get configmap labfault-webhook-cert-expired"*"data.webhook}"*) printf '%s' "${RECORDED-pod-policy}" ;;
+  *"get configmap labfault-webhook-cert-expired"*"data.label}"*) printf 'app.kubernetes.io/name' ;;
+  *"get deploy"*"jsonpath={.spec.replicas}"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    echo "${REPLICAS:-1}"
+    ;;
+  *"get deploy"*"jsonpath={.spec.template.spec}"*) printf '%s' '{"containers":[{"image":"cart:1.4","name":"cart"}]}' ;;
+  *"get deploy"*"jsonpath={.spec.template.metadata.labels}"*) printf '%s' '{"app.kubernetes.io/name":"cart"}' ;;
+  *"get validatingwebhookconfiguration pod-policy"*)
+    hooks="${HOOKS-require-labels.pod-policy.svc|Fail}"
+    [ -n "$hooks" ] || { echo 'Error from server (NotFound): validatingwebhookconfigurations "pod-policy" not found' >&2; exit 1; }
+    printf '%s\n' "$hooks"
+    ;;
+  *"create --dry-run=server"*)
+    pod="$(cat)"
+    printf '%s\n' "$pod" >>"$STUB_DIR/dry-run.json"
+    case "$pod" in
+      *'"labels":{}'*) answer="${NONCOMPLIANT:-refused}" ;;
+      *) answer="${COMPLIANT:-admitted}" ;;
+    esac
+    case "$answer" in
+      admitted) echo "pod/admission-check-x7k2p created (server dry run)" ;;
+      refused)
+        case "$pod" in
+          *'"labels":{}'*) echo 'Error from server (Forbidden): admission webhook "require-labels.pod-policy.svc" denied the request: pod has no app.kubernetes.io/name label; every pod here needs one' >&2 ;;
+          *) echo 'Error from server (InternalError): Internal error occurred: failed calling webhook "require-labels.pod-policy.svc": failed to call webhook: Post "https://pod-policy-webhook.pod-policy.svc:443/validate?timeout=5s": tls: failed to verify certificate: x509: certificate has expired or is not yet valid' >&2 ;;
+        esac
+        exit 1
+        ;;
+      other)
+        echo 'Error from server: admission webhook "validate.kyverno.svc-fail" denied the request: require-team-label' >&2
+        exit 1
+        ;;
+    esac
+    ;;
+esac
+STUB
+}
+
+@test "webhook-cert-expired passes when pods are admitted and the label rule still refuses one without the label" {
+  webhook_stub
+  check webhook-cert-expired
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "webhook-cert-expired tries pods built from the workload's own template, with and without its labels" {
+  webhook_stub
+  check webhook-cert-expired
+  grep -q '"namespace":"shop","labels":{"app.kubernetes.io/name":"cart"}},"spec":{"containers":\[{"image":"cart:1.4"' "$STUB_DIR/dry-run.json"
+  grep -q '"labels":{}},"spec":{"containers":\[{"image":"cart:1.4"' "$STUB_DIR/dry-run.json"
+}
+
+@test "webhook-cert-expired fails while the fault is in: a pod like the workload's own is refused" {
+  webhook_stub
+  COMPLIANT=refused check webhook-cert-expired
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"a new pod of shop/cart is still refused"* ]] || false
+  [[ "$output" == *"x509: certificate has expired"* ]] || false
+}
+
+@test "webhook-cert-expired fails the wrong fix: the webhook deleted" {
+  webhook_stub
+  HOOKS="" NONCOMPLIANT=admitted check webhook-cert-expired
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"ValidatingWebhookConfiguration pod-policy is gone"* ]] || false
+}
+
+@test "webhook-cert-expired fails the wrong fix: failurePolicy Ignore, with or without a valid certificate" {
+  webhook_stub
+  HOOKS='require-labels.pod-policy.svc|Ignore' NONCOMPLIANT=admitted check webhook-cert-expired
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"failurePolicy Ignore"* ]] || false
+  HOOKS='require-labels.pod-policy.svc|Ignore' check webhook-cert-expired
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"failurePolicy Ignore"* ]] || false
+}
+
+@test "webhook-cert-expired fails the wrong fix: the rule narrowed until it checks nothing in the namespace" {
+  webhook_stub
+  NONCOMPLIANT=admitted check webhook-cert-expired
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"a pod without the app.kubernetes.io/name label is admitted in shop"* ]] || false
+}
+
+@test "webhook-cert-expired fails when the pod without the label is refused by another check, not the webhook" {
+  webhook_stub
+  NONCOMPLIANT=other check webhook-cert-expired
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"but not by the webhook in pod-policy"* ]] || false
+}
+
+@test "webhook-cert-expired passes a healthy lab with no record and no webhook" {
+  webhook_stub
+  RECORDED="" HOOKS="" NONCOMPLIANT=admitted check webhook-cert-expired
+  [ "$status" -eq 0 ]
+}
+
+@test "webhook-cert-expired fails with a reason when the cluster cannot answer, or the workload is gone or scaled to zero" {
+  webhook_stub
+  CLUSTER=down check webhook-cert-expired
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"FAIL:"* ]] || false
+  DEPLOY_EXISTS=no check webhook-cert-expired
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"deployment shop/cart not found"* ]] || false
+  REPLICAS=0 check webhook-cert-expired
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"scaled to 0 replicas"* ]] || false
+}
