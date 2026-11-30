@@ -326,4 +326,4 @@ is nothing else to clean up.
 **Environment:** OS + version ______ · Go ______ · Node ______
 
 Report failures as issues labelled `runbook-finding`, titled
-`R00 step N: <what happened>`. A failing step blocks Wave 0.
+`R00 step N: <what happened>`. A failing step blocks the release.

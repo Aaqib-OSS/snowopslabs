@@ -2,7 +2,7 @@
 
 **Time:** ~30 minutes · **Cluster needed:** no (a real cluster makes step 5 more convincing)
 
-This runbook proves the four properties Wave 1 exists for. Each was broken in
+This runbook proves the four properties the run engine exists for. Each was broken in
 v1, and each is the kind of thing that only really convinces on real hardware:
 
 1. A cancelled run dies, **and takes its children with it**.
@@ -332,5 +332,5 @@ $ git status --short          # should show no leftover scratch files
 
 **Environment:** OS + version ______ · Go ______ · Arch ______
 
-Steps 3, 4 and 6 are **blocking** - they are Wave 1's reason for existing.
+Steps 3, 4 and 6 are **blocking** - they are the run engine's reason for existing.
 Report failures as issues labelled `runbook-finding`, titled `R01 step N: …`.

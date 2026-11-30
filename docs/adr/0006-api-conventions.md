@@ -50,7 +50,7 @@ Adopt uniform conventions under `/api/v2`:
 
 ## Implementation status
 
-This ADR is the accepted target for all of Wave 5; it lands incrementally.
+This ADR is the accepted target for the API; it lands incrementally.
 
 > The unversioned `/api` alias this ADR originally kept alongside `/api/v2` has
 > since been removed - see [ADR-0013](0013-remove-unversioned-api.md).
