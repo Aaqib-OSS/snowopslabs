@@ -55,7 +55,7 @@ HELM_VALUES=values-dev.yaml    # Which values file to use
 # NAMESPACE=my-app             # K8s namespace (defaults to APP_NAME)
 ```
 
-The `app.env` file is sourced by `engine/build.sh` and `engine/deploy.sh` to select strategy scripts.
+The `app.env` file is sourced by `src/engine/build.sh` and `src/engine/deploy.sh` to select strategy scripts.
 
 **Runtime env vars** (like `PORT`, `REDIS_URL`) are documented at the bottom of `app.env` as comments but are NOT read by the engine. They are injected into the container via Helm values (`env:` section in `values-*.yaml`).
 

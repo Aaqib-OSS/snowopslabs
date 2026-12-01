@@ -1,7 +1,7 @@
 import type { JobInfo } from '../types'
 
 /** Callback fired exactly once when a tracked job finishes. */
-export type JobEndCallback = (ok: boolean, error?: string) => void
+type JobEndCallback = (ok: boolean, error?: string) => void
 
 /** Failsafe: if the action_end event is lost (e.g. server restarted) the
  *  callback still fires so the UI never shows a stuck busy state forever. */

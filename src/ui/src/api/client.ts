@@ -242,7 +242,7 @@ export const api = {
 
 }
 
-export interface TrafficOptions {
+interface TrafficOptions {
   profile: string
   rps: number
   duration?: string

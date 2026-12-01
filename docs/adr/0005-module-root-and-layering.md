@@ -2,7 +2,6 @@
 
 **Status:** Accepted
 **Date:** 2026-07-26
-**Wave:** W0
 
 > **Update (issue #7 - repo restructure):** the Go module moved from the repo
 > root into `src/` so the root reads as a content/authoring workspace and a

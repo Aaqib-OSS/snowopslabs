@@ -59,25 +59,25 @@ When troubleshooting a symptom or validating a specific subsystem, use this inde
 
 ## Index
 
-Runbooks are written as their wave is implemented.
+A runbook is written when the feature it proves is implemented.
 
-| ID | Runbook | Wave | Status |
-|---|---|---|---|
-| R00 | [Environment & build](R00-environment-and-build.md) | W0 | **ready** |
-| R01 | [Run engine & cancellation](R01-run-engine-and-cancellation.md) | W1 | **ready** |
-| R02 | [Doctor & preflight](R02-doctor-and-preflight.md) | W1 | **ready** |
-| R03 | [Content authoring & validation](R03-content-authoring-and-validation.md) | W2 | **ready** |
-| R04 | [Lab lifecycle reliability](R04-lab-lifecycle.md) | W3 | **ready** (reliability slice) |
-| R05 | [Platform components](R05-platform-components.md) | W3 | **ready** (durable service slice) |
-| R06 | [Multi-env promotion](R06-multi-env-promotion.md) | W4 | **ready** |
-| R07 | [Game day](R07-game-day.md) | W4 | **ready** |
-| R08 | API & security | W5 | planned |
-| R09 | UI operational walkthrough | W6 | planned |
-| R10 | Learning & assessment | W7 | planned |
-| R11 | [Team server](R11-team-server.md) | W8 | **ready** |
-| R12 | Release verification | W8 | planned |
-| R13 | [Observability pipeline](R13-observability-pipeline.md) | W4 | **ready** |
-| R14 | [Fresh-machine onboarding](R14-fresh-machine-onboarding.md) | W8 | **ready** |
+| ID | Runbook | Status |
+|---|---|---|
+| R00 | [Environment & build](R00-environment-and-build.md) | **ready** |
+| R01 | [Run engine & cancellation](R01-run-engine-and-cancellation.md) | **ready** |
+| R02 | [Doctor & preflight](R02-doctor-and-preflight.md) | **ready** |
+| R03 | [Content authoring & validation](R03-content-authoring-and-validation.md) | **ready** |
+| R04 | [Lab lifecycle reliability](R04-lab-lifecycle.md) | **ready** (reliability slice) |
+| R05 | [Platform components](R05-platform-components.md) | **ready** (durable service slice) |
+| R06 | [Multi-env promotion](R06-multi-env-promotion.md) | **ready** |
+| R07 | [Game day](R07-game-day.md) | **ready** |
+| R08 | API & security | planned |
+| R09 | UI operational walkthrough | planned |
+| R10 | Learning & assessment | planned |
+| R11 | [Team server](R11-team-server.md) | **ready** |
+| R12 | Release verification | planned |
+| R13 | [Observability pipeline](R13-observability-pipeline.md) | **ready** |
+| R14 | [Fresh-machine onboarding](R14-fresh-machine-onboarding.md) | **ready** |
 
 ## What each runbook will ask you to prove
 

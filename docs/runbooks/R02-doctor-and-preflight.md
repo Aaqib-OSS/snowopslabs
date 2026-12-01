@@ -1,6 +1,6 @@
 # R02: Doctor & Preflight
 
-**Wave:** W1 · **Time:** ~15 minutes · **Cluster needed:** no
+**Time:** ~15 minutes · **Cluster needed:** no
 
 `labctl doctor` exists so a broken environment produces one clear sentence
 instead of an opaque failure forty seconds into a cluster build. That only works

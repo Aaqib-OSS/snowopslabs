@@ -273,11 +273,6 @@ func WithCancelPoll(d time.Duration) Option {
 	}
 }
 
-// WithClock replaces the time source; tests use it for determinism.
-func WithClock(now func() time.Time) Option {
-	return func(e *Engine) { e.now = now }
-}
-
 // New builds an Engine. Call Start before submitting work.
 func New(st *store.Store, runner toolchain.Runner, resolver *toolchain.Resolver, opts ...Option) (*Engine, error) {
 	if st == nil {

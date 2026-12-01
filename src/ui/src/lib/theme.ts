@@ -29,7 +29,7 @@ export function storeTheme(theme: Theme): void {
 
 /** systemPrefersDark reports the OS colour-scheme preference (defaults to dark,
  *  matching the app's dark-first identity, when matchMedia is unavailable). */
-export function systemPrefersDark(): boolean {
+function systemPrefersDark(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return true
   return !window.matchMedia('(prefers-color-scheme: light)').matches
 }

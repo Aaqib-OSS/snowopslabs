@@ -24,9 +24,6 @@ func NewStore(dir string) *Store {
 	return &Store{path: filepath.Join(dir, "comparisons.jsonl")}
 }
 
-// Path is where the history lives, for messages that tell a user where to look.
-func (s *Store) Path() string { return s.path }
-
 // stored wraps a report with an id, so one run can be addressed later.
 type stored struct {
 	ID string `json:"id"`

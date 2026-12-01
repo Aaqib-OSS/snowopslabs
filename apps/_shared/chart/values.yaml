@@ -1,5 +1,5 @@
 # Defaults mirror the workload contract's own defaults (internal/workload).
-# engine/deploy/helm.sh overrides them from the app's app.env, so the deployed
+# src/engine/deploy/helm.sh overrides them from the app's app.env, so the deployed
 # pod and the declared contract cannot disagree.
 appName: ""
 namespace: ""
@@ -10,7 +10,7 @@ image:
   # digest the imported manifest points at, and the pod then cannot find it.
   reference: ""
   repository: ""
-  # Local image ID, set by engine/deploy/helm.sh. Surfaces as a pod annotation
+  # Local image ID, set by src/engine/deploy/helm.sh. Surfaces as a pod annotation
   # so a rebuild under an unchanged tag still rolls out.
   id: ""
   tag: latest

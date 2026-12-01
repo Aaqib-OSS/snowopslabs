@@ -1,6 +1,6 @@
 # R13: Observability pipeline: metrics, logs and traces
 
-**Wave:** W4 · **Time:** ~30 minutes · **Cluster needed:** yes (k3d)
+**Time:** ~30 minutes · **Cluster needed:** yes (k3d)
 
 Proves the three signals actually flow end to end for `go-api`, and that each
 one fails *loudly* rather than showing an empty panel. Every failure this

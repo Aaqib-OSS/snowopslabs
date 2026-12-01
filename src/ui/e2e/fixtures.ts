@@ -12,7 +12,7 @@ import type {
   AuthStatus, Capacity, JobInfo, PlatformProvidersMap, Runtime, Scenario, StatusResponse,
 } from '../src/types'
 
-export type ApiStubs = Record<string, unknown | ((url: URL) => unknown)>
+type ApiStubs = Record<string, unknown | ((url: URL) => unknown)>
 
 const API = '/api/v2'
 
@@ -23,7 +23,7 @@ export function problem(status: number, title = 'stubbed failure') {
 
 /** Baseline responses: a healthy single-node cluster with nothing installed.
  *  Each is checked against the type the client reads it as. */
-export const defaultStubs: ApiStubs = {
+const defaultStubs: ApiStubs = {
   '/auth/me': { authEnabled: false, authenticated: true } satisfies AuthStatus,
   '/status': {
     cluster: {

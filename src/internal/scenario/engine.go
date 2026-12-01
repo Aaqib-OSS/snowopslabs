@@ -575,12 +575,6 @@ func (e *Engine) resolveCheck(c checks.Check) checks.Check {
 	return resolveCheckWith(c, e.resolveTemplate)
 }
 
-// ResolveCheckWithParams returns c expanded with the given parameter values,
-// for display.
-func (e *Engine) ResolveCheckWithParams(c checks.Check, params map[string]string) checks.Check {
-	return resolveCheckWith(c, func(in string) string { return e.resolveTemplateWith(in, params) })
-}
-
 func resolveCheckWith(c checks.Check, resolve func(string) string) checks.Check {
 	c.URL = resolve(c.URL)
 	c.BodyContains = resolve(c.BodyContains)

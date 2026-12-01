@@ -19,7 +19,7 @@ function formatMttr(seconds: number) {
 
 /** The window the board ranks: every run, or only recent ones, so a game day
  *  is not buried under the lab's history. */
-export type Period = 'all' | 'today' | '4h'
+type Period = 'all' | 'today' | '4h'
 
 const PERIOD_LABELS: Record<Period, string> = {
   all: 'All time',

@@ -1,6 +1,6 @@
 ---
 name: docs-sync
-description: "Bring the documentation back in step with the code after any change, and keep the snowopslabs-web site building. Use at the END of every task that touched src/, scenarios/, incidents/, learn/, challenges/, platform/ or config/, and whenever a doc is added, renamed, split or deleted."
+description: "Bring the documentation back in step with the code after any change, and keep its links working. Use at the END of every task that touched src/, scenarios/, incidents/, learn/, challenges/, platform/ or config/, and whenever a doc is added, renamed, split or deleted."
 user-invocable: true
 ---
 
@@ -37,7 +37,7 @@ are worse than missing ones, because agents are told to trust them.
 ## Run the gates
 
 ```bash
-make docs-check     # links resolve, published paths exist, no em dashes or listed phrases
+make docs-check     # links resolve, no em dashes or listed phrases
 ```
 
 `docs-links` also flags a documentation path cited in backticks that no longer
@@ -47,32 +47,14 @@ files a decision deleted.
 ## When the website picks it up
 
 labs.snowops.net publishes these docs and the catalog from the `stable`
-branch. The website checks `stable` once a day and rebuilds when it has moved,
-so a release reaches the site by the next day, or straight away if the
-maintainer runs the website's sync by hand. A doc fix
-merged to `main` reaches the site with the next release, not before.
+branch and picks up a published release within a day. A doc fix merged to
+`main` reaches the site with the next release, not before.
 
 ## If you added, renamed, split or deleted a doc
 
-The website's manifest names each published file by path. A rename with no
-matching manifest edit drops the page from the site with no error.
-
-1. Edit `scripts/docs-manifest.mjs` in the **snowopslabs-web** repository:
-   `src` (path in this repo), `slug` (URL under `/docs`), `title`, `group`,
-   `desc`.
-2. Regenerate and verify there:
-   ```bash
-   npm run sync -- --local
-   npm run lint
-   npm run build
-   ```
-3. Commit the generated `content/` - it is committed, and the deployed site
-   keeps the old data until you do.
-4. Grep the site's own source for hardcoded links to the old slug:
-   `src/config/site.ts` and `src/app/` both carry some.
-
-`make docs-check` catches a missing manifest path from this side, but it cannot
-know about a hardcoded link in the site's components. Check both.
+The website links to docs by path. If you move, rename, split or delete a doc
+under `docs/` or `README.md`, say so in the pull request description, naming the
+old and new paths. The maintainer updates the website.
 
 ## Writing style
 
@@ -97,6 +79,6 @@ loud to a colleague, rewrite it.
 - [ ] Every doc the change affects is updated in the same change.
 - [ ] The text follows docs/WRITING.md.
 - [ ] `make docs-check` passes.
-- [ ] Manifest updated and the site rebuilt, if a doc moved.
+- [ ] If a doc moved, was renamed, split or deleted, the pull request description says so.
 - [ ] No task or ticket numbers introduced.
 - [ ] Nothing mentions outside work: only the project, its problem and its fix.

@@ -1,8 +1,7 @@
 # SnowOps Labs Trademark Policy (DRAFT)
 
-> **Status: DRAFT - pending legal review and trademark registration** (manual
-> actions B3/B4). This policy takes effect once the wordmark is registered. Until
-> then it states intent.
+> **Status: DRAFT - pending legal review and trademark registration**. This policy
+> takes effect once the wordmark is registered. Until then it states intent.
 
 "**SnowOps Labs**", the SnowOps Labs logo, and related marks (the "Marks") are
 trademarks of the project owner. The Marks are **not** licensed under the

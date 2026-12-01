@@ -23,7 +23,7 @@ code disagree, fix the doc in the same change.
   - `src/cmd/labctl/` entrypoint · `src/internal/` implementation ·
     `src/pkg/` exported SDK · `src/ui/` React app · `src/services/` in-cluster
     helpers such as the k6 traffic generator
-- `engine/`, `make/`, `platform/`, `runtimes/`: shell and helm orchestration
+- `src/engine/`, `make/`, `platform/`, `runtimes/`: shell and helm orchestration
   that Go invokes
 - `scenarios/`, `incidents/`, `challenges/`, `learn/`, `apps/` - declarative
   YAML and scripts

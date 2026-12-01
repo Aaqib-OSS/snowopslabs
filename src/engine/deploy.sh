@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Wrapper for deploy strategies.  Loads the app's configuration and dispatches
-# to the appropriate strategy script in engine/deploy/<strategy>.sh.
+# to the appropriate strategy script in src/engine/deploy/<strategy>.sh.
 # Usage: deploy.sh <command> <app-name> [options passed to strategy script]
 
 set -euo pipefail

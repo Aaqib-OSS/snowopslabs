@@ -1,6 +1,6 @@
 # Keep the labctl-server image lean and reproducible: exclude VCS, build
 # artifacts, local runtime state, and frontend build inputs the binary doesn't
-# need at runtime (the binary embeds cmd/labctl/ui/dist, copied during build).
+# need at runtime (the binary embeds src/internal/webui/dist, copied from src/ui/dist during build).
 .git
 .github
 bin/

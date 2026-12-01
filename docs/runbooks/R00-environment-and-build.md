@@ -1,6 +1,6 @@
 # R00: Environment & Build
 
-**Wave:** W0 · **Time:** ~20 minutes · **Cluster needed:** no
+**Time:** ~20 minutes · **Cluster needed:** no
 
 Proves that a person who has never seen this repository can clone it, build it,
 and run every quality gate - on their own machine, not just in CI. If this
@@ -326,4 +326,4 @@ is nothing else to clean up.
 **Environment:** OS + version ______ · Go ______ · Node ______
 
 Report failures as issues labelled `runbook-finding`, titled
-`R00 step N: <what happened>`. A failing step blocks Wave 0.
+`R00 step N: <what happened>`. A failing step blocks the release.
