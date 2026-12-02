@@ -600,6 +600,34 @@ EOF
   assert_called kubectl "set resources deploy/cart --limits=memory=32Mi --requests=memory=16Mi"
 }
 
+@test "oom-kill: normal output does not reveal sizing details" {
+  inject oom-kill
+  [ "$status" -eq 0 ]
+  case "$output" in
+    *[Mm]emory* | *[Ll]imit* | *[Ww]orking\ [Ss]et*)
+      echo "normal output gives away the resource fault: $output"
+      return 1
+      ;;
+  esac
+}
+
+@test "oom-kill: verbose output includes sizing details" {
+  run env FAULT_WAIT_SECONDS=0 bash "$ROOT/incidents/oom-kill/inject.sh" --verbose
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"working set"* ]] || false
+}
+
+@test "oom-kill: normal output hides retry sizing details" {
+  run env FAULT_WAIT_SECONDS=30 bash "$ROOT/incidents/oom-kill/inject.sh"
+  [ "$status" -ne 0 ]
+  case "$output" in
+    *[Mm]emory* | *[Ll]imit* | *[Ww]orking\ [Ss]et*)
+      echo "retry output gives away the resource fault: $output"
+      return 1
+      ;;
+  esac
+}
+
 @test "oom-kill: a second inject changes nothing" {
   RECORD_original_limit=256Mi MEM_LIMIT=60Mi inject oom-kill
   [ "$status" -eq 0 ]
