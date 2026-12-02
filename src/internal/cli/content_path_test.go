@@ -82,6 +82,31 @@ func TestContentPath_ExtraRootReachesEveryLoader(t *testing.T) {
 	}
 }
 
+// validate applies the loader's fault contract: an external fault without
+// hints.md fails validate with the missing file's path, the same fault that
+// incident list skips with a warning.
+func TestContentPath_ValidateNamesAFaultsMissingFile(t *testing.T) {
+	l := newTerminal(t)
+	extra := t.TempDir()
+	copyItem(t, l, "incidents", labtest.Fault, extra, "ext-fault")
+	hints := filepath.Join(extra, "incidents", "ext-fault", "hints.md")
+	if err := os.Remove(hints); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(catalog.ContentPathEnv, extra)
+
+	if r := l.run("incident", "list"); !strings.Contains(r.stderr, "hints.md is missing") {
+		t.Fatalf("incident list does not warn about the missing hints.md:\n%s", r.stderr)
+	}
+	r := l.run("validate")
+	if r.exitCode() != 1 {
+		t.Fatalf("validate passed a fault the loader refuses:\n%s", r.stdout)
+	}
+	if !strings.Contains(r.stdout, hints+": [incident/ext-fault] fault contract violated: hints.md is missing") {
+		t.Errorf("validate does not name the missing file:\n%s", r.stdout)
+	}
+}
+
 // An external item with an in-repo name is skipped, the list warns with the
 // external directory, and validate fails naming both files.
 func TestContentPath_CollisionIsReported(t *testing.T) {

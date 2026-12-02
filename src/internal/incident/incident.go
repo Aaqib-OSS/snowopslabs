@@ -125,6 +125,47 @@ var validSeverities = map[string]bool{"low": true, "medium": true, "high": true}
 // contractFiles must exist in every fault directory.
 var contractFiles = []string{"fault.yaml", "inject.sh", "resolve.sh", "hints.md", "solution.md"}
 
+// MissingFile is a file a fault directory needs and does not have.
+type MissingFile struct {
+	Path    string // relative to the fault directory, with forward slashes
+	Message string // why the engine refuses the fault
+}
+
+// MissingFiles returns every file the fault in dir needs and does not have:
+// the contract files, the detection script, and alerts/rule.yaml when the fault
+// declares expectAlert. With f nil it checks the contract files only. The
+// engine refuses a fault for the first entry; `labctl validate` reports all.
+func MissingFiles(dir string, f *Fault) []MissingFile {
+	var missing []MissingFile
+	absent := func(rel string) bool {
+		_, err := os.Stat(filepath.Join(dir, rel))
+		return err != nil
+	}
+	for _, file := range contractFiles {
+		if absent(file) {
+			missing = append(missing, MissingFile{Path: file, Message: fmt.Sprintf("fault contract violated: %s is missing (see incidents/README.md)", file)})
+		}
+	}
+	if f == nil {
+		return missing
+	}
+	// Validate reports a script path outside the directory; it is not looked up.
+	if s := f.Detection.Script; s != "" && insideFaultDir(s) && absent(s) {
+		missing = append(missing, MissingFile{Path: filepath.ToSlash(s), Message: fmt.Sprintf("detection script %q not found in the fault directory", s)})
+	}
+	// A fault that promises a page must ship the rule that fires it.
+	if f.ExpectAlert != "" && absent(filepath.Join("alerts", "rule.yaml")) {
+		missing = append(missing, MissingFile{Path: "alerts/rule.yaml", Message: fmt.Sprintf("fault declares expectAlert %q but has no alerts/rule.yaml", f.ExpectAlert)})
+	}
+	return missing
+}
+
+// insideFaultDir reports whether a fault-relative path stays in the fault
+// directory.
+func insideFaultDir(rel string) bool {
+	return !filepath.IsAbs(rel) && !strings.Contains(filepath.ToSlash(rel), "..")
+}
+
 // Validate reports all schema problems at once.
 func (f *Fault) Validate() error {
 	var errs []string
@@ -159,7 +200,7 @@ func (f *Fault) Validate() error {
 		add("detection: %v", err)
 	}
 	if f.Detection.Script != "" {
-		if filepath.IsAbs(f.Detection.Script) || strings.Contains(filepath.ToSlash(f.Detection.Script), "..") {
+		if !insideFaultDir(f.Detection.Script) {
 			add("detection script %q must be a relative path inside the fault directory", f.Detection.Script)
 		}
 	}
@@ -296,10 +337,8 @@ func (e *Engine) scanRoot(root string, extra bool) {
 }
 
 func loadFault(dir string) (*Fault, error) {
-	for _, file := range contractFiles {
-		if _, err := os.Stat(filepath.Join(dir, file)); err != nil {
-			return nil, fmt.Errorf("fault contract violated: %s is missing (see incidents/README.md)", file)
-		}
+	if missing := MissingFiles(dir, nil); len(missing) > 0 {
+		return nil, errors.New(missing[0].Message)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "fault.yaml"))
 	if err != nil {
@@ -313,16 +352,8 @@ func loadFault(dir string) (*Fault, error) {
 	if err := f.Validate(); err != nil {
 		return nil, err
 	}
-	if f.Detection.Script != "" {
-		if _, err := os.Stat(filepath.Join(dir, f.Detection.Script)); err != nil {
-			return nil, fmt.Errorf("detection script %q not found in the fault directory", f.Detection.Script)
-		}
-	}
-	// A fault that promises a page must ship the rule that fires it.
-	if f.ExpectAlert != "" {
-		if _, err := os.Stat(filepath.Join(dir, "alerts", "rule.yaml")); err != nil {
-			return nil, fmt.Errorf("fault declares expectAlert %q but has no alerts/rule.yaml", f.ExpectAlert)
-		}
+	if missing := MissingFiles(dir, &f); len(missing) > 0 {
+		return nil, errors.New(missing[0].Message)
 	}
 	f.Dir = dir
 	return &f, nil
