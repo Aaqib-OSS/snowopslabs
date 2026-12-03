@@ -26,5 +26,6 @@ otherwise have to reverse-engineer from the code.
 | [0015](0015-learner-facing-workload-binding.md) | Hand-run scripts take the workload binding as flags; dashboards select the app; hostnames come from the Ingress | Accepted |
 | [0016](0016-hosted-labs-long-term.md) | Hosted labs are a long-term goal, built on the open-source lab | Accepted |
 | [0017](0017-tracks-and-targets.md) | Labs grow beyond Kubernetes by track; targets are an engine concept; tool licence rule | Accepted |
+| [0018](0018-gateway-api-beside-ingress.md) | Gateway API as its own category beside ingress; Envoy Gateway first | Accepted |
 
 Template: `0000-template.md`.

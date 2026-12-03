@@ -55,6 +55,22 @@ Controls external traffic routing into the cluster.
 
 Switch: `INGRESS_PROVIDER=nginx` in `.env`, then `make platform-up`.
 
+### Gateway
+
+Routes HTTP traffic with the Gateway API (`Gateway`, `HTTPRoute`). It runs
+beside the ingress controller, not in place of it.
+
+| Provider | Chart | Description |
+|----------|-------|-------------|
+| **envoy-gateway** | `oci://docker.io/envoyproxy/gateway-helm` | Installs the Gateway API CRDs (experimental channel), Envoy Gateway's CRDs, the controller and a GatewayClass `eg` |
+
+Install it with `labctl platform up gateway`. It is not part of the bulk
+`labctl platform up`, and a scenario that needs it lists `gateway` under
+`prerequisites.platform`. Each Gateway gets a ClusterIP Service, so it never
+takes host ports 80/443 from the ingress controller and works on kind. Reach it
+from inside the cluster, or from your machine with `kubectl port-forward` to the
+Envoy Service in `envoy-gateway-system`.
+
 ### Monitoring
 
 #### Metrics (`monitoring/metrics/`)

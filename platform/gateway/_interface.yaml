@@ -1,0 +1,39 @@
+# Gateway API Provider Interface
+# Any Gateway API implementation must satisfy this contract.
+# Current implementations: envoy-gateway
+
+name: gateway
+description: Gateway API controller that routes HTTP traffic to services through Gateway and HTTPRoute resources, alongside the ingress controller.
+# Gateway API implementations coexist: each one serves only the Gateways of its own GatewayClass.
+selection: multiple
+
+provides:
+  - The Gateway API CRDs (Gateway, HTTPRoute, GRPCRoute, ReferenceGrant and the rest of the bundle)
+  - A GatewayClass for use in Gateway manifests
+  - HTTP routing from a Gateway to cluster services through HTTPRoute
+
+requires:
+  kubernetes_resources:
+    - GatewayClass (created by provider)
+    - A ClusterIP Service per Gateway (created by the controller)
+  ports: []
+
+scripts:
+  install.sh: "Install the controller and its CRDs via Helm, then apply the GatewayClass"
+  uninstall.sh: "Remove the controller, its Gateways and its CRDs"
+  status.sh: "Show the controller, the GatewayClass, Gateways and HTTPRoutes"
+
+values:
+  values.yaml: "Helm chart values for the provider"
+
+conventions:
+  - Provider creates a GatewayClass and names it in its implementation entry below
+  - Each Gateway gets a ClusterIP Service, so it never takes host ports 80/443 from the ingress controller; reach it from inside the cluster or with kubectl port-forward
+  - Uninstall removes the Gateway API CRDs only when no other GatewayClass is left in the cluster
+
+implementations:
+  envoy-gateway:
+    chart: oci://docker.io/envoyproxy/gateway-helm
+    namespace: envoy-gateway-system
+    gateway_class: eg
+    notes: "Envoy Gateway. Bundles the Gateway API CRDs (experimental channel) and its own policy CRDs."
