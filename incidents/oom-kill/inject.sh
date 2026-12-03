@@ -8,16 +8,33 @@ LIB="$(cd "$(dirname "$0")/../_lib" && pwd)"
 # shellcheck source=incidents/_lib/state.sh
 . "$LIB/state.sh"
 
+VERBOSE=0
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --verbose) VERBOSE=1 ;;
+    *)
+      echo "Usage: $0 [--verbose]" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+
+verbose() {
+  if [ "$VERBOSE" -eq 1 ]; then
+    echo "$1"
+  fi
+}
+
 # The limit must sit between what the app uses at rest and what it needs under
 # load, so the failure is the one that actually happens in production - healthy
 # at rest, OOMKilled once real traffic arrives - rather than a pod that never
 # starts. The traffic below is what makes it bite.
 #
-# Derive it from the workload's own memory request rather than hardcoding a
-# number, because the fault follows a binding now and an absolute value
-# calibrated for one application is simply wrong for the next: 8Mi reproduces
-# this for a small Go service and would stop a JVM from ever starting.
-# A quarter of the request lands in that window for a well-sized workload.
+# Derive it from the workload's observed use rather than hardcoding a number,
+# because the fault follows a binding and an absolute value calibrated for one
+# application is wrong for the next. Use the request only when metrics are
+# unavailable.
 mem_to_mib() {
   # Kubernetes quantities: "32Mi", "1Gi", "512M", or plain bytes.
   awk -v q="$1" 'BEGIN {
@@ -82,7 +99,7 @@ else
 fi
 LIMIT_MIB="${DERIVED_LIMIT_MIB}"
 FAULT_LIMIT="${LIMIT_MIB}Mi"
-echo "Sizing the change from ${BASIS}."
+verbose "Sizing the change from ${BASIS}."
 
 # Trust the cluster, not just the record. A record left behind by a partial
 # resolve, or a limit someone restored by hand, makes the record alone claim the
@@ -120,7 +137,7 @@ ORIG_REQUEST="$(kubectl -n "$NS" get deploy "$DEPLOY" -o 'jsonpath={.spec.templa
 
 # Nothing printed here names the fault: the brief is fault.yaml's description
 # and the page this armed.
-echo "Applying a resource change to $NS/$DEPLOY..."
+echo "Applying a change to the workload..."
 fault_state_save "$FAULT" \
   "original-limit=$(none_if_unset "$ORIG_LIMIT")" \
   "original-request=$(none_if_unset "$ORIG_REQUEST")"
@@ -222,7 +239,7 @@ while [ "$waited" -lt "$WAIT_SECONDS" ]; do
     # instead of landing in it - measured: 24 -> 18 -> 13 -> 9Mi and out of time.
     LIMIT_MIB=$((LIMIT_MIB / 2))
     [ "$LIMIT_MIB" -ge 6 ] || LIMIT_MIB=6
-    echo "Still healthy - tightening to ${LIMIT_MIB}Mi."
+    verbose "Still healthy - tightening to ${LIMIT_MIB}Mi."
     apply_limit "$LIMIT_MIB"
     FAULT_LIMIT="${LIMIT_MIB}Mi"
     round_spent=0
@@ -230,7 +247,6 @@ while [ "$waited" -lt "$WAIT_SECONDS" ]; do
 done
 
 echo "The change is applied and traffic is running, but nothing happened in ${WAIT_SECONDS}s." >&2
-echo "The fault is not live - the limit chosen (${FAULT_LIMIT}) may be too generous" >&2
-echo "for this workload. Check that the traffic generator is running:" >&2
+echo "Check that the traffic generator is running:" >&2
 echo "  labctl traffic status" >&2
 exit 1

@@ -2,12 +2,13 @@
 
 ## What happened
 
-{{.WorkloadName}}'s memory limit was cut to a quarter of its own memory request.
-That is deliberately above what the app uses at rest and below what it needs
-under load, so the pod starts healthy and is OOM-killed - exit code 137,
-`Reason: OOMKilled`: only once traffic arrives. The limit is derived from the
-workload rather than hardcoded, because a number that squeezes a small Go
-service would stop a JVM from ever starting.
+{{.WorkloadName}}'s memory limit was reduced below its peak use under load. The
+injection samples the largest recent working-set reading and starts with a
+limit three times that value. If metrics are unavailable, it uses a request-
+based estimate or a small-service default. If the first value does not cause a
+kill, the injection halves it and tries again. The pod stays healthy at rest
+and is OOM-killed - exit code 137, `Reason: OOMKilled` - once traffic arrives.
+The request is set to half the active limit during the injection.
 
 ## Diagnosis path
 
@@ -16,11 +17,12 @@ kubectl get pods -n {{.WorkloadNamespace}}                 # RESTARTS climbing
 kubectl describe pod -n {{.WorkloadNamespace}} <pod>       # Last State: OOMKilled, Exit Code 137
 kubectl get deploy {{.WorkloadName}} -n {{.WorkloadNamespace}} \
   -o jsonpath='{.spec.template.spec.containers[0].resources}'
-# the limit will read as a quarter of the request below it
+# compare the active limit and request with the previous rollout
 ```
 
-In Grafana: the pod memory panel shows usage slamming into a flat ceiling
-right before each restart.
+In Grafana, look for the workload's memory use and the restart times. The
+decisive evidence is in `kubectl describe pod`: the last termination reason is
+`OOMKilled` and the exit code is 137.
 
 ## Fix
 

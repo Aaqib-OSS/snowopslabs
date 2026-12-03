@@ -156,10 +156,10 @@ Directories under `incidents/` beginning with `_` are not faults - `_lib` holds
 these shared helpers.
 
 **Calibrate against the binding, not a fixed app.** A fault that hardcodes an
-absolute number is wrong for the next application: `oom-kill` derives its memory
-limit from the workload's own request rather than naming 8Mi, because a value
-that reproduces the failure for a small Go service would stop a JVM from ever
-starting.
+absolute number is wrong for the next application. `oom-kill` samples the
+workload's recent working set, starts with a limit above that reading, and
+tightens it until traffic produces an OOMKill. When metrics are unavailable it
+falls back to the workload's request or a small-service default.
 
 `references` and `snippets` use the same shape as scenarios (see
 [scenario schema → References and snippets](../docs/reference/scenario-schema.md#references-and-snippets)):
