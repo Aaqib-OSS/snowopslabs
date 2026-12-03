@@ -105,6 +105,49 @@ func TestEngine_DiscoveryAndContract(t *testing.T) {
 	}
 }
 
+// MissingFiles lists every file the loader would refuse the fault for, so
+// `labctl validate` can report them all at once.
+func TestMissingFiles_ListsEveryGap(t *testing.T) {
+	root := t.TempDir()
+	writeFault(t, root, "gaps")
+	dir := filepath.Join(root, "incidents", "gaps")
+	for _, f := range []string{"hints.md", "solution.md", "checks/resolved.sh"} {
+		if err := os.Remove(filepath.Join(dir, f)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := &Fault{
+		Detection:   checks.Check{Type: "script", Script: "checks/resolved.sh"},
+		ExpectAlert: "LabFaultDemo",
+	}
+
+	paths := func(missing []MissingFile) []string {
+		var out []string
+		for _, m := range missing {
+			out = append(out, m.Path)
+		}
+		return out
+	}
+	if got, want := paths(MissingFiles(dir, f)), []string{"hints.md", "solution.md", "checks/resolved.sh", "alerts/rule.yaml"}; !slices.Equal(got, want) {
+		t.Errorf("MissingFiles = %v, want %v", got, want)
+	}
+	// Before fault.yaml is read, only the contract files are known.
+	if got, want := paths(MissingFiles(dir, nil)), []string{"hints.md", "solution.md"}; !slices.Equal(got, want) {
+		t.Errorf("MissingFiles(nil) = %v, want %v", got, want)
+	}
+	// Validate rejects a script outside the directory; it is not looked up.
+	f.Detection.Script = "../elsewhere.sh"
+	if got := paths(MissingFiles(dir, f)); slices.Contains(got, "../elsewhere.sh") {
+		t.Errorf("MissingFiles looked up a script outside the fault directory: %v", got)
+	}
+
+	// The engine refuses the fault with the first one, as before.
+	e := NewEngine(root, "k3d.local")
+	if err := e.LoadErrors()["gaps"]; err == nil || err.Error() != "fault contract violated: hints.md is missing (see incidents/README.md)" {
+		t.Errorf("load error = %v", err)
+	}
+}
+
 func TestEngine_NameMustMatchDir(t *testing.T) {
 	root := t.TempDir()
 	writeFault(t, root, "dir-name")

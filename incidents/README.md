@@ -21,6 +21,9 @@ Every fault is a directory `incidents/<name>/` with:
 | `alerts/rule.yaml` | Required iff `expectAlert` is set: the PrometheusRule that fires the page (armed by `inject.sh`, disarmed by `resolve.sh`) |
 | `manifests/`, `checks/` | Optional supporting files |
 
+A fault that lacks a required file, or the detection script its `fault.yaml`
+names, does not load. `labctl validate` reports each missing file by path.
+
 Every fault also has tests in `src/test/shell/`: its detection check in
 `incident_checks.bats` and its `inject.sh` and `resolve.sh` in
 `incident_faults.bats`. See [Testing a fault](#testing-a-fault).

@@ -139,6 +139,10 @@ func (c *Catalog) loadIncident(dirName, file string, doc *yaml.Node) {
 	if err := f.Validate(); err != nil {
 		c.problems = append(c.problems, Problem{Kind: KindIncident, Name: nameOr(f.Name, dirName), File: file, Line: problemLine(doc, err.Error()), Message: err.Error()})
 	}
+	// The files the incident engine refuses the fault without, one problem each.
+	for _, m := range incident.MissingFiles(f.Dir, &f) {
+		c.problems = append(c.problems, Problem{Kind: KindIncident, Name: nameOr(f.Name, dirName), File: filepath.Join(f.Dir, filepath.FromSlash(m.Path)), Message: m.Message})
+	}
 	c.checkRequires(KindIncident, nameOr(f.Name, dirName), file, doc, f.Needs)
 	c.index(KindIncident, dirName, file, doc, func() { c.incidents[dirName] = &f })
 }

@@ -138,6 +138,25 @@ stack trace. (The parsers are also fuzzed in CI: `make fuzz`.)
 
 ---
 
+## 6. A fault missing a contract file names the file
+
+Copy a shipped fault under a new name and drop its hints:
+
+```bash
+$ rm -rf "$R03_DIR/scenarios/garbage"
+$ mkdir -p "$R03_DIR/incidents"
+$ cp -R ../incidents/crashloop-bad-config "$R03_DIR/incidents/my-fault"
+$ sed 's/^name: crashloop-bad-config$/name: my-fault/' ../incidents/crashloop-bad-config/fault.yaml > "$R03_DIR/incidents/my-fault/fault.yaml"
+$ rm "$R03_DIR/incidents/my-fault/hints.md"
+$ SNOWOPS_CONTENT_PATH="$R03_DIR" go run ./cmd/labctl validate ; echo "exit=$?"
+```
+
+**Expect:** `exit=1` with one problem at `.../incidents/my-fault/hints.md`
+saying the fault contract is violated. `labctl incident list` skips the same
+fault with a warning, so validate is where an author finds out.
+
+---
+
 ## Cleanup
 
 ```bash
@@ -155,5 +174,6 @@ $ rm -rf "$R03_DIR"
 | 3. Unknown template key errors | | |
 | 4. External root discovered | | |
 | 5. Malformed YAML → problem, not crash | | |
+| 6. Missing fault file names the file | | |
 
 Message-quality judgement (would each failure guide a fix at 3am?): _____

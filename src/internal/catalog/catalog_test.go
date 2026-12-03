@@ -54,7 +54,13 @@ grading:
   useDetectionCheck: true
 `
 
-// write creates a content item file at <root>/<dir>/<name>/<file>.
+// faultFiles are the rest of a fault directory the loader needs next to
+// fault.yaml: the contract files and validIncident's detection script.
+var faultFiles = []string{"inject.sh", "resolve.sh", "hints.md", "solution.md", "resolved.sh"}
+
+// write creates a content item file at <root>/<dir>/<name>/<file>. A fault.yaml
+// also gets the faultFiles that are not there yet, so the fault meets the
+// loader's contract unless a test removes one.
 func write(t *testing.T, root, dir, name, file, body string) {
 	t.Helper()
 	itemDir := filepath.Join(root, dir, name)
@@ -63,6 +69,18 @@ func write(t *testing.T, root, dir, name, file, body string) {
 	}
 	if err := os.WriteFile(filepath.Join(itemDir, file), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	if file != "fault.yaml" {
+		return
+	}
+	for _, f := range faultFiles {
+		path := filepath.Join(itemDir, f)
+		if _, err := os.Stat(path); err == nil {
+			continue
+		}
+		if err := os.WriteFile(path, []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -320,6 +338,35 @@ func TestResolveRoots_ProjectDedup(t *testing.T) {
 	got := resolveRoots(proj, proj)
 	if len(got) != 1 {
 		t.Errorf("roots = %v, want just the project root", got)
+	}
+}
+
+// A fault the incident engine would refuse for a missing file is a problem,
+// one per file, each naming the file it expects.
+func TestLoad_IncidentMissingFilesAreProblems(t *testing.T) {
+	root := validRoot(t)
+	dir := filepath.Join(root, "incidents", "i1")
+	write(t, root, "incidents", "i1", "fault.yaml", validIncident+"expectAlert: LabFaultDemo\n")
+	for _, f := range []string{"hints.md", "solution.md", "resolved.sh"} {
+		if err := os.Remove(filepath.Join(dir, f)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	c, _ := Load(root)
+	for _, tc := range []struct{ file, msg string }{
+		{"hints.md", "fault contract violated: hints.md is missing (see incidents/README.md)"},
+		{"solution.md", "fault contract violated: solution.md is missing (see incidents/README.md)"},
+		{"resolved.sh", `detection script "resolved.sh" not found in the fault directory`},
+		{filepath.Join("alerts", "rule.yaml"), `fault declares expectAlert "LabFaultDemo" but has no alerts/rule.yaml`},
+	} {
+		p := findProblem(t, c.Problems(), tc.msg)
+		if p.Kind != KindIncident || p.Name != "i1" || p.File != filepath.Join(dir, tc.file) {
+			t.Errorf("problem %q is %s/%s at %s, want incident/i1 at %s", tc.msg, p.Kind, p.Name, p.File, filepath.Join(dir, tc.file))
+		}
+	}
+	if got := len(c.Problems()); got != 4 {
+		t.Errorf("got %d problems, want 4: %v", got, c.Problems())
 	}
 }
 
