@@ -135,7 +135,7 @@ STUB
   assert_called kubectl "delete customresourcedefinition.apiextensions.k8s.io/envoyproxies.gateway.envoyproxy.io"
   refute_called kubectl "delete customresourcedefinition.apiextensions.k8s.io/httproutes"
   refute_called kubectl "delete customresourcedefinition.apiextensions.k8s.io/xlistenersets"
-  [[ "$output" == *"GatewayClass istio still uses them"* ]]
+  [[ "$output" == *"GatewayClass istio still uses them"* ]] || false
 }
 
 @test "uninstall on a cluster without the Gateway API CRDs exits cleanly" {
