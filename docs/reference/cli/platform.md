@@ -1,8 +1,8 @@
 # Platform
 
 Platform components are the infrastructure the lab runs on: ingress,
-monitoring, logging, tracing, mesh, data, secrets, security, autoscaling, cost,
-gitops, chaos and the dashboard. Each lives in
+gateway, monitoring, logging, tracing, mesh, data, secrets, security,
+autoscaling, cost, gitops, chaos and the dashboard. Each lives in
 `platform/<category>/<component>/` with a single `values.yaml` and a chart
 version pinned in `config/versions.env`.
 
@@ -10,11 +10,15 @@ A **target** is either a category (whose provider comes from an env var, or is
 the only one) or an explicit `category/provider` for additive categories such
 as `data`.
 
+`gateway` installs on demand, beside the ingress provider: it is not part of the
+bulk `labctl platform up`, and it has one provider, so no env var is needed.
+
 ```bash
 labctl platform up                          # the full stack
 MESH_PROVIDER=istio labctl platform up mesh # a category - provider from the env var
 labctl platform up data/kafka               # a specific provider (additive category)
 labctl platform up data/postgres
+labctl platform up gateway                  # Envoy Gateway and the Gateway API CRDs
 ```
 
 ```bash

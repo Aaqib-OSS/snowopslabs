@@ -1,0 +1,13 @@
+## Envoy Gateway Helm chart values
+## https://gateway.envoyproxy.io/docs/install/gateway-helm-api/
+## The Envoy proxies each Gateway gets are sized in gatewayclass.yaml (EnvoyProxy).
+
+deployment:
+  envoyGateway:
+    # Resource limits (minimal for local dev)
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 512Mi

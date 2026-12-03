@@ -72,6 +72,20 @@ request did not complete within requested timeout`. This is apiserver pressure,
 not a chart fault: retry the same command, or free capacity by tearing down
 another scenario first.
 
+**The Gateway API CRDs belong to every implementation, not to one chart.**
+Envoy Gateway's chart bundles them, but another Gateway API controller reads the
+same `*.gateway.networking.k8s.io` CRDs. `platform/gateway/envoy-gateway/uninstall.sh`
+deletes the Gateways of class `eg` first, while the controller still runs, then
+the release and Envoy Gateway's own CRDs (`*.gateway.envoyproxy.io`). It deletes
+the Gateway API CRDs only when no other GatewayClass is left, because deleting a
+CRD deletes every Gateway and HTTPRoute of every implementation with it.
+
+**`helm show crds` on an OCI chart prints more than CRDs.** For an `oci://`
+reference Helm writes `Pulled:` and `Digest:` lines to stdout, and
+`kubectl apply -f -` rejects them with `apiVersion not set, kind not set`. Pull
+the chart with `helm pull --untar` into a temporary directory and read the CRDs
+from that copy, as `platform/gateway/envoy-gateway/install.sh` does.
+
 **Most of a StatefulSet spec is immutable.** Use `helm_upgrade_install` from
 `platform/_lib/helm.sh` for any StatefulSet-backed chart. It recovers by
 deleting the controller with `--cascade=orphan`, pods and PVCs survive, and
