@@ -15,6 +15,8 @@ setup() {
   export WORKLOAD_NAMESPACE=shop WORKLOAD_NAME=cart
   export MONITORING_NAMESPACE=monitoring FAULT_WAIT_SECONDS=0 FAULT_SAMPLE_SECONDS=0
   export DOMAIN_SUFFIX=lab.test INGRESS_URL_SUFFIX=lab.test
+  export PKI_DIR="$BATS_FILE_TMPDIR/pki"
+  mkdir -p "$PKI_DIR"
   stub_command sleep
   lab_stub
 }
@@ -55,6 +57,30 @@ case "$*" in
   *"get replicaset.apps/cart-old"*"ownerReferences"*) printf 'cart' ;;
   *"get replicaset.apps/other-old"*"ownerReferences"*) printf 'other' ;;
   *"get replicaset.apps/"*'range $k, $v := .metadata.annotations'*) printf '%s' "${RS_ANNOTATIONS-}" ;;
+
+  # tls-cert-renewal-failed: the workload's ingress, the working lab CA issuer
+  # and its key pair (made once per file in PKI_DIR), and what already exists.
+  # CERT_READY and BROKEN_ISSUER_READY are the Ready status of the Certificate
+  # and of the issuer that cannot sign; CERT_ISSUER is the issuer the
+  # Certificate names.
+  *"get ingress"*"rules[0].host"*) printf '%s' "${INGRESS_HOST-cart.lab.test}" ;;
+  *"get ingress"*"jsonpath={.spec.tls}"*) printf '%s' "${INGRESS_TLS-}" ;;
+  *"get ingress"*'router\.entrypoints'*) printf '%s' "${INGRESS_ENTRYPOINTS-}" ;;
+  *"get clusterissuer lab-ca-issuer"*) printf '%s' "${LAB_CA_SECRET-lab-ca-secret}" ;;
+  *"get secret lab-ca-secret"*'tls\.crt'* | *"get secret lab-ca-secret"*'tls\.key'*)
+    [ -f "$PKI_DIR/ca.crt" ] || openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj /CN=lab-ca \
+      -keyout "$PKI_DIR/ca.key" -out "$PKI_DIR/ca.crt" >/dev/null 2>&1
+    case "$*" in
+      *'tls\.crt'*) base64 <"$PKI_DIR/ca.crt" | tr -d '\n' ;;
+      *) base64 <"$PKI_DIR/ca.key" | tr -d '\n' ;;
+    esac
+    ;;
+  *"get clusterissuer internal-ca-issuer -o name"*) [ -z "${EXISTING_ISSUER-}" ] || echo clusterissuer/internal-ca-issuer ;;
+  *"get -n shop certificate cart-tls -o name"*) [ -z "${EXISTING_CERT-}" ] || echo certificate.cert-manager.io/cart-tls ;;
+  *"get -n shop secret cart-tls-secret -o name"*) [ -z "${EXISTING_SECRET-}" ] || echo secret/cart-tls-secret ;;
+  *"get clusterissuer internal-ca-issuer"*"Ready"*) printf '%s' "${BROKEN_ISSUER_READY-False}" ;;
+  *"get certificate cart-tls"*"issuerRef.name"*) printf '%s' "${CERT_ISSUER-internal-ca-issuer}" ;;
+  *"get certificate cart-tls"*"Ready"*) printf '%s' "${CERT_READY-False}" ;;
 
   # service-selector-broken
   *"get svc"*"jsonpath={.spec.selector}"*) printf '%s' "${SELECTOR-$healthy_selector}" ;;
@@ -201,8 +227,14 @@ missing-secret-key|patch secret cart-secret --type=json
 cpu-throttling|set resources deploy/cart --limits=cpu=
 dns-egress-blocked|apply -n shop -f -
 webhook-cert-expired|-n shop rollout restart deploy/cart
+tls-cert-renewal-failed|-n shop create secret tls cart-tls-secret
 stray-pod-behind-service|run cart-debug
 EOF
+}
+
+# Faults that arm a PrometheusRule.
+paged_faults() {
+  faults
 }
 
 # Faults that keep a record of what resolve must undo.
@@ -288,7 +320,7 @@ line_of() {
     [ "$status" -eq 0 ] || { echo "$fault: $output"; return 1; }
     [[ "$output" == *"alert rule"* ]] || false
     assert_called kubectl "$change"
-  done < <(faults)
+  done < <(paged_faults)
 }
 
 @test "inject records what resolve needs before it changes anything" {
@@ -318,7 +350,7 @@ line_of() {
     resolve "$fault"
     [ "$status" -eq 0 ] || { echo "$fault: $output"; return 1; }
     assert_called kubectl "delete prometheusrule labfault-$fault labfault-silent -n monitoring"
-  done < <(faults)
+  done < <(paged_faults)
   while IFS='|' read -r fault _; do
     reset_calls
     resolve "$fault"
@@ -339,7 +371,7 @@ line_of() {
     fi
     [ "$(grep -c -e 'name: labfault-silent$' "$rule")" -eq 2 ] || { echo "$fault: rule and group not renamed"; return 1; }
     grep -q 'alert: LabFault' "$rule" || { echo "$fault lost its alert"; return 1; }
-  done < <(faults)
+  done < <(paged_faults)
 }
 
 @test "an inject that is not silent keeps the rule named after the fault" {
@@ -347,7 +379,7 @@ line_of() {
     : >"$STUB_DIR/applied-monitoring.yaml"
     inject "$fault"
     [ "$(grep -c -e "name: labfault-$fault\$" "$STUB_DIR/applied-monitoring.yaml")" -eq 2 ] || { echo "$fault"; return 1; }
-  done < <(faults)
+  done < <(paged_faults)
 }
 
 @test "inject and resolve act on the bound workload, never on the default app" {
@@ -1565,4 +1597,216 @@ STUB
   [[ "$output" == *"leaving it in place"* ]] || false
   refute_called kubectl "delete validatingwebhookconfiguration"
   refute_called kubectl "delete namespace"
+}
+
+# ── tls-cert-renewal-failed ───────────────────────────────────────────────────
+
+# called_with <fixed string> - succeed when a kubectl call contained the text.
+called_with() {
+  calls_for kubectl | grep -qF -- "$1" || { echo "no kubectl call contained: $1"; calls_for kubectl; return 1; }
+}
+
+# The record a prior inject leaves.
+tls_record() {
+  export RECORD_certificate=cart-tls RECORD_secret=cart-tls-secret RECORD_issuer=internal-ca-issuer
+  export RECORD_host=cart.lab.test RECORD_orig_entrypoints=web
+}
+
+@test "tls-cert-renewal-failed: inject points a Certificate for the ingress host at an issuer whose CA Secret does not exist" {
+  inject tls-cert-renewal-failed
+  [ "$status" -eq 0 ]
+  applied="$(cat "$STUB_DIR/applied.yaml")"
+  [[ "$applied" == *"kind: ClusterIssuer"*"name: internal-ca-issuer"*"secretName: internal-ca-secret"* ]] || false
+  cert="$(awk '/^kind: Certificate/,0' "$STUB_DIR/applied.yaml")"
+  [[ "$cert" == *"name: cart-tls"* ]] || false
+  [[ "$cert" == *"namespace: shop"* ]] || false
+  [[ "$cert" == *"secretName: cart-tls-secret"* ]] || false
+  [[ "$cert" == *"- cart.lab.test"* ]] || false
+  [[ "$cert" == *"name: internal-ca-issuer"* ]] || false
+  [[ "$applied" != *'${'* ]] || false
+}
+
+@test "tls-cert-renewal-failed: inject serves the host from the Secret over TLS, on the secure entrypoint" {
+  inject tls-cert-renewal-failed
+  [ "$status" -eq 0 ]
+  called_with '-n shop patch ingress cart --type=merge'
+  called_with '"tls":[{"hosts":["cart.lab.test"],"secretName":"cart-tls-secret"}]'
+  called_with '"traefik.ingress.kubernetes.io/router.entrypoints":"web,websecure"'
+}
+
+@test "tls-cert-renewal-failed: inject records the certificate, the issuer and what the ingress held before" {
+  INGRESS_TLS='[{"hosts":["cart.lab.test"],"secretName":"old-tls"}]' INGRESS_ENTRYPOINTS=web inject tls-cert-renewal-failed
+  [ "$status" -eq 0 ]
+  called_with "labfault-tls-cert-renewal-failed --from-literal=certificate=cart-tls --from-literal=secret=cart-tls-secret --from-literal=issuer=internal-ca-issuer --from-literal=host=cart.lab.test"
+  called_with '--from-literal=orig-tls=[{"hosts":["cart.lab.test"],"secretName":"old-tls"}]'
+  called_with "--from-literal=orig-entrypoints=web"
+}
+
+@test "tls-cert-renewal-failed: inject serves a certificate for the host, signed by the lab CA, that ran out a day ago after 90 days" {
+  inject tls-cert-renewal-failed
+  [ "$status" -eq 0 ]
+  run openssl x509 -in "$STUB_DIR/tls.crt" -noout -checkend 0
+  [ "$status" -ne 0 ]
+  openssl x509 -in "$STUB_DIR/tls.crt" -noout -text | grep -q 'DNS:cart.lab.test'
+  openssl x509 -in "$STUB_DIR/tls.crt" -noout -issuer | grep -q 'lab-ca'
+  run openssl verify -CAfile "$PKI_DIR/ca.crt" "$STUB_DIR/tls.crt"
+  [[ "$output" == *"expired"* ]] || false
+  end="$(day_number "$(openssl x509 -in "$STUB_DIR/tls.crt" -noout -enddate | cut -d= -f2)")"
+  start="$(day_number "$(openssl x509 -in "$STUB_DIR/tls.crt" -noout -startdate | cut -d= -f2)")"
+  today="$(day_number "$(date -u '+%Y %m %d')")"
+  [ "$((today - end))" -eq 1 ] || { echo "ended $((today - end)) days ago"; return 1; }
+  [ "$((end - start))" -eq 90 ] || { echo "valid for $((end - start)) days"; return 1; }
+}
+
+@test "tls-cert-renewal-failed: the page watches the Certificate of the bound workload and is armed before the change" {
+  inject tls-cert-renewal-failed
+  [ "$status" -eq 0 ]
+  rule="$STUB_DIR/applied-monitoring.yaml"
+  grep -q 'certmanager_certificate_ready_status{namespace="shop", name="cart-tls", condition="False"}' "$rule" || false
+  grep -q 'alert: LabFaultCertificateNotReady' "$rule" || false
+  [ "$(line_of "apply -n monitoring")" -lt "$(line_of "create secret tls")" ]
+}
+
+@test "tls-cert-renewal-failed: the fault names the alert its rule fires" {
+  grep -q '^expectAlert: LabFaultCertificateNotReady$' "$ROOT/incidents/tls-cert-renewal-failed/fault.yaml" || false
+  grep -q 'alert: LabFaultCertificateNotReady' "$ROOT/incidents/tls-cert-renewal-failed/alerts/rule.yaml" || false
+}
+
+@test "tls-cert-renewal-failed: cert-manager is scraped through a ServiceMonitor Prometheus selects, installed after the metrics stack" {
+  values="$ROOT/platform/security/tls/cert-manager/values.yaml"
+  grep -A8 '^prometheus:' "$values" | grep -q 'enabled: true' || false
+  grep -A10 '^prometheus:' "$values" | grep -q 'honorLabels: true' || false
+  grep -A12 '^prometheus:' "$values" | grep -q 'release: prometheus' || false
+  fault="$ROOT/incidents/tls-cert-renewal-failed/fault.yaml"
+  metrics="$(grep -n -- '- monitoring/metrics' "$fault" | head -1 | cut -d: -f1)"
+  tls="$(grep -n -- '- security/tls' "$fault" | head -1 | cut -d: -f1)"
+  [ -n "$metrics" ] && [ -n "$tls" ] && [ "$metrics" -lt "$tls" ]
+}
+
+@test "tls-cert-renewal-failed: a second inject changes nothing" {
+  tls_record
+  inject tls-cert-renewal-failed
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  refute_called kubectl "apply"
+  refute_called kubectl "patch"
+  refute_called kubectl "create secret"
+}
+
+@test "tls-cert-renewal-failed: inject refuses an issuer, Certificate or Secret of those names it did not create" {
+  for var in EXISTING_ISSUER EXISTING_CERT EXISTING_SECRET; do
+    reset_calls
+    run env "$var=1" bash "$ROOT/incidents/tls-cert-renewal-failed/inject.sh"
+    [ "$status" -ne 0 ] || { echo "$var: injected"; return 1; }
+    [[ "$output" == *"would be overwritten"* ]] || { echo "$var: $output"; return 1; }
+    refute_called kubectl "apply"
+  done
+}
+
+@test "tls-cert-renewal-failed: inject says what to install when the lab has no working issuer" {
+  LAB_CA_SECRET= inject tls-cert-renewal-failed
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"labctl platform up security/tls"* ]] || false
+  refute_called kubectl "apply"
+  refute_called kubectl "create configmap"
+}
+
+@test "tls-cert-renewal-failed: inject says what to deploy when the ingress has no host" {
+  INGRESS_HOST= inject tls-cert-renewal-failed
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"labctl app deploy cart"* ]] || false
+  refute_called kubectl "apply"
+}
+
+@test "tls-cert-renewal-failed: inject changes nothing when openssl cannot issue the certificate" {
+  openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj /CN=lab-ca \
+    -keyout "$PKI_DIR/ca.key" -out "$PKI_DIR/ca.crt" >/dev/null 2>&1
+  stub_script openssl <<'STUB'
+echo "unable to load config" >&2
+exit 1
+STUB
+  inject tls-cert-renewal-failed
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"could not issue the certificate"* ]] || false
+  refute_called kubectl "create configmap"
+  refute_called kubectl "apply"
+}
+
+@test "tls-cert-renewal-failed: resolve puts the ingress back, then removes the certificate, its Secret and the broken issuer" {
+  tls_record
+  RECORD_orig_tls='[{"hosts":["cart.lab.test"],"secretName":"old-tls"}]' resolve tls-cert-renewal-failed
+  [ "$status" -eq 0 ]
+  called_with '-n shop patch ingress cart --type=merge -p {"spec":{"tls":[{"hosts":["cart.lab.test"],"secretName":"old-tls"}]}}'
+  called_with '"traefik.ingress.kubernetes.io/router.entrypoints":"web"'
+  patched="$(line_of "patch ingress cart")"
+  deleted="$(line_of "delete certificate cart-tls --ignore-not-found")"
+  [ "$patched" -lt "$deleted" ]
+  assert_called kubectl "-n shop delete secret cart-tls-secret --ignore-not-found"
+  assert_called kubectl "delete clusterissuer internal-ca-issuer --ignore-not-found"
+  assert_called kubectl "-n kube-system delete configmap labfault-tls-cert-renewal-failed"
+}
+
+@test "tls-cert-renewal-failed: resolve removes the TLS section and the entrypoint the fault added when the ingress had none" {
+  tls_record
+  RECORD_orig_entrypoints= resolve tls-cert-renewal-failed
+  [ "$status" -eq 0 ]
+  called_with '"spec":{"tls":null}'
+  called_with '"traefik.ingress.kubernetes.io/router.entrypoints":null'
+}
+
+@test "tls-cert-renewal-failed: resolve leaves a certificate the learner repointed at the working issuer, and removes the broken issuer" {
+  tls_record
+  CERT_READY=True CERT_ISSUER=lab-ca-issuer resolve tls-cert-renewal-failed
+  [ "$status" -eq 0 ]
+  refute_called kubectl "patch ingress"
+  refute_called kubectl "delete certificate"
+  refute_called kubectl "delete secret"
+  assert_called kubectl "delete clusterissuer internal-ca-issuer --ignore-not-found"
+  assert_called kubectl "-n kube-system delete configmap labfault-tls-cert-renewal-failed"
+}
+
+@test "tls-cert-renewal-failed: resolve keeps the issuer a learner repaired by creating its CA Secret" {
+  tls_record
+  CERT_READY=True CERT_ISSUER=internal-ca-issuer BROKEN_ISSUER_READY=True resolve tls-cert-renewal-failed
+  [ "$status" -eq 0 ]
+  refute_called kubectl "delete clusterissuer"
+  refute_called kubectl "delete certificate"
+  assert_called kubectl "-n kube-system delete configmap labfault-tls-cert-renewal-failed"
+}
+
+@test "tls-cert-renewal-failed: resolve restores the lab when the fix is half done" {
+  tls_record
+  CERT_READY=False CERT_ISSUER=lab-ca-issuer resolve tls-cert-renewal-failed
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop patch ingress cart"
+  assert_called kubectl "-n shop delete certificate cart-tls --ignore-not-found"
+  assert_called kubectl "delete clusterissuer internal-ca-issuer --ignore-not-found"
+}
+
+@test "tls-cert-renewal-failed: resolve restores the lab when a pasted certificate made the Certificate look Ready but its issuer still cannot sign" {
+  tls_record
+  CERT_READY=True CERT_ISSUER=internal-ca-issuer BROKEN_ISSUER_READY=False resolve tls-cert-renewal-failed
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop delete certificate cart-tls --ignore-not-found"
+  assert_called kubectl "delete clusterissuer internal-ca-issuer --ignore-not-found"
+}
+
+@test "tls-cert-renewal-failed: resolve with no record changes nothing and says what to look for" {
+  resolve tls-cert-renewal-failed
+  [ "$status" -eq 0 ]
+  assert_called kubectl "delete prometheusrule labfault-tls-cert-renewal-failed labfault-silent -n monitoring"
+  [[ "$output" == *"nothing to restore"* ]] || false
+  [[ "$output" == *"internal-ca-issuer"* ]] || false
+  refute_called kubectl "delete certificate"
+  refute_called kubectl "delete clusterissuer"
+  refute_called kubectl "patch"
+}
+
+@test "tls-cert-renewal-failed: resolve when everything is already gone still succeeds and clears the record" {
+  tls_record
+  resolve tls-cert-renewal-failed
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop delete certificate cart-tls --ignore-not-found"
+  assert_called kubectl "-n shop delete secret cart-tls-secret --ignore-not-found"
+  assert_called kubectl "-n kube-system delete configmap labfault-tls-cert-renewal-failed --ignore-not-found"
 }

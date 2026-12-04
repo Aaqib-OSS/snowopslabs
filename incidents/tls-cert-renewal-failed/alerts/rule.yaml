@@ -1,0 +1,25 @@
+# Applied by inject.sh into the monitoring namespace; the `release:
+# prometheus` label is required by kube-prometheus-stack's rule selector,
+# and the `labfault` alert label routes it to the pager.
+# The alert watches Ready, not expiry: the Certificate is never Ready while its
+# issuer cannot sign, so it fires within a scrape of the inject.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: labfault-tls-cert-renewal-failed
+  labels:
+    release: prometheus
+    labfault: "true"
+spec:
+  groups:
+    - name: labfault-tls-cert-renewal-failed
+      rules:
+        - alert: LabFaultCertificateNotReady
+          expr: max(certmanager_certificate_ready_status{namespace="${TARGET_NAMESPACE}", name="${TARGET_WORKLOAD}-tls", condition="False"}) == 1
+          for: 1m
+          labels:
+            labfault: "true"
+            severity: warning
+          annotations:
+            summary: "Certificate ${TARGET_WORKLOAD}-tls is not Ready"
+            description: "cert-manager reports the Certificate ${TARGET_WORKLOAD}-tls in namespace ${TARGET_NAMESPACE} as not Ready, so it is not being renewed. Read the Certificate, its CertificateRequest and the issuer it names."

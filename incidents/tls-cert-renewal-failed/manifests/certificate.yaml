@@ -1,0 +1,18 @@
+# The workload's certificate, pointed at the issuer that cannot sign.
+# inject.sh fills in ${CERT_NAME}, ${CERT_SECRET}, ${CERT_HOST} and ${CERT_ISSUER}.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: ${CERT_NAME}
+  namespace: ${TARGET_NAMESPACE}
+spec:
+  secretName: ${CERT_SECRET}
+  duration: 2160h
+  renewBefore: 360h
+  commonName: ${CERT_HOST}
+  dnsNames:
+    - ${CERT_HOST}
+  issuerRef:
+    name: ${CERT_ISSUER}
+    kind: ClusterIssuer
+    group: cert-manager.io
