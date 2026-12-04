@@ -56,6 +56,33 @@ func TestLintDashboard(t *testing.T) {
 	}
 }
 
+func TestLintDashboard_TraceQLAsksForMostRecent(t *testing.T) {
+	tests := []struct {
+		name  string
+		query string
+		want  string // substring of the single finding; "" means clean
+	}{
+		{name: "most recent traces", query: `{resource.service.name="$app"} with (most_recent=true)`},
+		{name: "oldest traces in the window", query: `{resource.service.name="$app"}`, want: "most_recent=true"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := `{"panels":[{"title":"Recent traces","type":"table","targets":[{"queryType":"traceql","query":` +
+				quoteJSON(tt.query) + `}]}]}`
+			findings, err := lintDashboard([]byte(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch {
+			case tt.want == "" && len(findings) != 0:
+				t.Errorf("findings = %v, want none", findings)
+			case tt.want != "" && (len(findings) != 1 || !strings.Contains(findings[0], tt.want)):
+				t.Errorf("findings = %v, want one containing %q", findings, tt.want)
+			}
+		})
+	}
+}
+
 func TestLintDashboard_RejectsInvalidJSON(t *testing.T) {
 	if _, err := lintDashboard([]byte("{not json")); err == nil {
 		t.Fatal("expected an error for invalid JSON")

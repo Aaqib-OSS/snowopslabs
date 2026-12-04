@@ -251,8 +251,8 @@
       "uid": "tempo"
      },
      "queryType": "traceql",
-     "query": "{resource.service.name=\"$app\"}",
-     "limit": 20,
+     "query": "{resource.service.name=\"$app\"} with (most_recent=true)",
+     "limit": 50,
      "tableType": "traces"
     }
    ],

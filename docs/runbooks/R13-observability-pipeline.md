@@ -126,6 +126,11 @@ every ESO metric.
 **Tempo's HTTP API is port 3200**, not 3100. A datasource pointed at 3100 fails
 every query and looks exactly like "nothing was traced".
 
+**A TraceQL table panel needs `with (most_recent=true)`.** Without it Tempo
+returns the oldest traces in the window up to the limit, so traces from a fault
+injected a minute ago never appear. The dashboard lint in `internal/catalog`
+rejects a TraceQL query that omits it.
+
 **Grafana lists Loki and Tempo only while they are installed.** Grafana's own
 values provision Prometheus alone. The logging and tracing providers apply
 their datasource as a ConfigMap labelled `grafana_datasource=1`, and
