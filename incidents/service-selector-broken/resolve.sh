@@ -9,6 +9,8 @@ MARK="labfault-$FAULT"
 MON_NS="${MONITORING_NAMESPACE:-monitoring}"
 # shellcheck source=incidents/_lib/state.sh
 . "$(cd "$(dirname "$0")/../_lib" && pwd)/state.sh"
+# shellcheck source=incidents/_lib/marks.sh
+. "$(cd "$(dirname "$0")/../_lib" && pwd)/marks.sh"
 
 # Forget the record, disarm the page, and drop the annotations a lab may still
 # carry on the Service.
@@ -16,6 +18,7 @@ clean_up() {
   fault_state_clear "$FAULT"
   kubectl -n "$NS" annotate svc "$SVC" \
     "$MARK-" "$MARK-original-selector-" --overwrite >/dev/null 2>&1 || true
+  clear_marks "$NS" "$DEPLOY"
   kubectl delete prometheusrule "$MARK" labfault-silent -n "$MON_NS" --ignore-not-found >/dev/null 2>&1 || true
 }
 

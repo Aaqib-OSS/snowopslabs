@@ -192,6 +192,11 @@ Pages land in the in-cluster **pager** (`labctl service up pager`) unless
    record is a ConfigMap `labfault-<name>` in `kube-system`. Never annotate or
    label the object the fault breaks: the original value would be on screen in
    the learner's first `kubectl describe`.
+   `resolve.sh` also calls `clear_marks "$NS" "$DEPLOY"` from
+   `incidents/_lib/marks.sh`, which removes every `labfault-*` annotation from
+   the Deployment and its ReplicaSets, not only the fault's own: `kubectl
+   rollout undo` copies an old ReplicaSet's annotations back onto the
+   Deployment. Other annotations are left alone.
 3. **`resolve.sh` must never fail the user.** It runs after any amount of
    manual fixing; every step tolerates "already fixed" (`--ignore-not-found`,
    guards, `|| true` where safe).

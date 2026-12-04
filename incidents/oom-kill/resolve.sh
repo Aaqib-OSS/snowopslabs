@@ -55,10 +55,10 @@ else
 fi
 
 fault_state_clear "$FAULT"
-# Drop the annotations a lab may still carry on the Deployment.
-kubectl -n "$NS" annotate deploy "$DEPLOY" \
-  "$MARK-" "$MARK-original-limit-" "$MARK-original-request-" \
-  --overwrite >/dev/null 2>&1 || true
+# Drop the labfault-* annotations an earlier drill may have left behind.
+# shellcheck source=incidents/_lib/marks.sh
+. "$(cd "$(dirname "$0")/../_lib" && pwd)/marks.sh"
+clear_marks "$NS" "$DEPLOY"
 
 MON_NS="${MONITORING_NAMESPACE:-monitoring}"
 kubectl delete prometheusrule "$MARK" labfault-silent -n "$MON_NS" --ignore-not-found 2>/dev/null || true

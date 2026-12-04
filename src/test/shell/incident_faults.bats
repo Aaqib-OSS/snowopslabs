@@ -48,6 +48,14 @@ case "$*" in
     printf '%s' "${!var:-}"
     ;;
 
+  # stale bookkeeping: DEPLOY_ANNOTATIONS and RS_ANNOTATIONS are the
+  # annotation keys, one per line, on the Deployment and on each ReplicaSet
+  *"get deploy"*'range $k, $v := .metadata.annotations'*) printf '%s' "${DEPLOY_ANNOTATIONS-}" ;;
+  *"get rs -o name"*) printf 'replicaset.apps/cart-old\nreplicaset.apps/other-old\n' ;;
+  *"get replicaset.apps/cart-old"*"ownerReferences"*) printf 'cart' ;;
+  *"get replicaset.apps/other-old"*"ownerReferences"*) printf 'other' ;;
+  *"get replicaset.apps/"*'range $k, $v := .metadata.annotations'*) printf '%s' "${RS_ANNOTATIONS-}" ;;
+
   # service-selector-broken
   *"get svc"*"jsonpath={.spec.selector}"*) printf '%s' "${SELECTOR-$healthy_selector}" ;;
   *"get svc"*'selector.app\.kubernetes\.io/name}'*) printf '%s' "${SVC_LABEL-cart}" ;;
@@ -667,6 +675,35 @@ EOF
 @test "oom-kill: resolve stops the traffic inject started" {
   resolve oom-kill
   assert_called kubectl "delete job traffic-k6"
+}
+
+# ── Stale bookkeeping from earlier drills ─────────────────────────────────────
+
+# `kubectl rollout undo` copies an old ReplicaSet's annotations back onto the
+# Deployment, so marks from any earlier fault can reappear while no fault is
+# active. Every resolve removes all of them, and only them.
+@test "resolve removes every labfault annotation from the Deployment and its ReplicaSets" {
+  export DEPLOY_ANNOTATIONS="$(printf 'labfault-other-fault\nlabfault-oom-kill-original-limit\nowner-team\n')"
+  export RS_ANNOTATIONS="$(printf 'labfault-other-fault\ndeployment.kubernetes.io/revision\n')"
+  while IFS='|' read -r fault _; do
+    [ "$fault" != noisy-neighbor ] || continue
+    reset_calls
+    resolve "$fault"
+    [ "$status" -eq 0 ] || { echo "$fault: $output"; return 1; }
+    assert_called kubectl "annotate deploy cart labfault-other-fault- labfault-oom-kill-original-limit-" || { echo "$fault"; return 1; }
+    assert_called kubectl "annotate replicaset.apps/cart-old labfault-other-fault-" || { echo "$fault"; return 1; }
+    refute_called kubectl "owner-team-" || { echo "$fault"; return 1; }
+    refute_called kubectl "revision-" || { echo "$fault"; return 1; }
+    refute_called kubectl "annotate replicaset.apps/other-old" || { echo "$fault"; return 1; }
+  done < <(faults)
+}
+
+@test "resolve on a Deployment with no labfault annotations annotates nothing" {
+  export DEPLOY_ANNOTATIONS="owner-team"
+  export RS_ANNOTATIONS="deployment.kubernetes.io/revision"
+  resolve oom-kill
+  [ "$status" -eq 0 ]
+  refute_called kubectl "annotate"
 }
 
 # ── network-blackhole ─────────────────────────────────────────────────────────

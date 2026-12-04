@@ -17,6 +17,10 @@ POD="$(fault_state_get "$FAULT" pod)"
 echo "Removing the diagnostic pod..."
 kubectl -n "$NS" delete pod "$POD" --ignore-not-found >/dev/null 2>&1 || true
 fault_state_clear "$FAULT"
+# Drop the labfault-* annotations an earlier drill may have left behind.
+# shellcheck source=incidents/_lib/marks.sh
+. "$(cd "$(dirname "$0")/../_lib" && pwd)/marks.sh"
+clear_marks "$NS" "$DEPLOY"
 kubectl delete prometheusrule "$MARK" labfault-silent -n "$MON_NS" --ignore-not-found >/dev/null 2>&1 || true
 
 echo "Stopping the traffic generator this fault started..."

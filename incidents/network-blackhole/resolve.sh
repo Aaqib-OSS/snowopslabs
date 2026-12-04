@@ -26,6 +26,10 @@ fi
 kubectl delete networkpolicy "labfault-$FAULT" -n "$NS" --ignore-not-found >/dev/null 2>&1 || true
 
 fault_state_clear "$FAULT"
+# Drop the labfault-* annotations an earlier drill may have left behind.
+# shellcheck source=incidents/_lib/marks.sh
+. "$(cd "$(dirname "$0")/../_lib" && pwd)/marks.sh"
+clear_marks "$NS" "$DEPLOY"
 kubectl delete prometheusrule "labfault-$FAULT" labfault-silent -n "$MON_NS" --ignore-not-found >/dev/null 2>&1 || true
 
 # Removing the policy lets new connections through immediately, but the ingress
