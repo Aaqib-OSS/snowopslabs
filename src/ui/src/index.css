@@ -967,6 +967,9 @@ code, pre, .mono { font-family: var(--font-mono); }
   transition: color .15s, border-color .15s;
 }
 .cmd-copy:hover { color: var(--accent); border-color: var(--accent); }
+/* "Run this" sits left of Copy and leaves room for both in the code line. */
+.cmd-run { right: 62px; text-decoration: none; }
+.cmd-block:has(.cmd-run) code { padding-right: 130px; }
 
 /* Install-command variable legend (platform component details) */
 .install-vars { margin-top: var(--space-3); }

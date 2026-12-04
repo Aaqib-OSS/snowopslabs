@@ -6,6 +6,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
 import { page, serveContract, type ContractServer } from '../test/contract'
 import { Scenarios } from './Scenarios'
@@ -51,7 +52,7 @@ function renderScenarios() {
   const notify = vi.fn()
   render(
     <QueryClientProvider client={client}>
-      <Scenarios notify={notify} requestConfirm={requestConfirm} />
+      <MemoryRouter><Scenarios notify={notify} requestConfirm={requestConfirm} /></MemoryRouter>
     </QueryClientProvider>,
   )
   return { getConfirm: () => captured, notify }
@@ -449,5 +450,49 @@ describe('Scenarios view - explore links', () => {
       'href', 'http://grafana.localtest.me/d/autoscaling-under-load',
     )
     expect(screen.queryByText(/available after you activate this scenario/i)).not.toBeInTheDocument()
+  })
+})
+
+describe('Scenarios view - Run this for traffic commands', () => {
+  beforeEach(() => {
+    server.override('GET', '/apps', 200, [])
+  })
+
+  it.each([
+    ['profile and rps', 'labctl traffic start --profile spike --rps 10', '/traffic?profile=spike&rps=10'],
+    ['app and duration', 'labctl traffic start --app go-api --profile soak --duration 4h',
+      '/traffic?profile=soak&duration=4h&app=go-api'],
+    ['unknown flags ignored', 'labctl traffic start --target http://x/ --rps 5', '/traffic?rps=5'],
+  ])('links a traffic start command: %s', async (_n, command, href) => {
+    const user = userEvent.setup()
+    serveScenarios([{ ...gitops, explore: { commands: [{ label: 'Load', command }] } }])
+
+    renderScenarios()
+    await user.click(await screen.findByRole('button', { name: /details/i }))
+    await user.click(await screen.findByRole('tab', { name: /explore/i }))
+
+    expect(screen.getByRole('link', { name: 'Run this' })).toHaveAttribute('href', href)
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+  })
+
+  it('offers Run this only on traffic start commands', async () => {
+    const user = userEvent.setup()
+    serveScenarios([{
+      ...gitops,
+      explore: {
+        commands: [
+          { label: 'Watch', command: 'kubectl get hpa -w' },
+          { label: 'Stop', command: 'labctl traffic stop' },
+          { label: 'Load', command: 'labctl traffic start --rps 10' },
+        ],
+      },
+    }])
+
+    renderScenarios()
+    await user.click(await screen.findByRole('button', { name: /details/i }))
+    await user.click(await screen.findByRole('tab', { name: /explore/i }))
+
+    expect(screen.getAllByRole('link', { name: 'Run this' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: 'Copy' })).toHaveLength(3)
   })
 })

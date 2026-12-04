@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useEffect, useState, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { qk } from '../lib/queryClient'
 import { useApiQuery } from '../hooks/useApiQuery'
@@ -7,6 +8,7 @@ import type { NotifyFn } from '../types'
 import { ErrorState } from '../components/ErrorState'
 import { Icon } from '../components/Icon'
 import { useJobRunner } from '../hooks/useJobRunner'
+import { prefillFromQuery } from '../lib/trafficLink'
 
 interface TrafficProps {
   notify: NotifyFn
@@ -26,9 +28,14 @@ const PROFILE_BLURB: Record<string, string> = {
 export function Traffic({ notify }: TrafficProps) {
   const { data, loading, loaded, loadError, refreshing, reload: load } = useApiQuery(qk.traffic, api.getTraffic)
   const profiles = useMemo(() => data?.profiles ?? [], [data])
+  // A scenario's "Run this" link prefills the form from the query string. Values
+  // the form cannot accept (unknown profile or app, rps outside 1-10000) are
+  // ignored so the default applies, never silently changed to something else.
+  const [params] = useSearchParams()
+  const [prefill] = useState(() => prefillFromQuery(params))
   const [profile, setProfile] = useState('')
-  const [rps, setRps] = useState(50)
-  const [duration, setDuration] = useState('')
+  const [rps, setRps] = useState(prefill.rps ?? 50)
+  const [duration, setDuration] = useState(prefill.duration ?? '')
   const [targetApp, setTargetApp] = useState('')
   const [customUrl, setCustomUrl] = useState('')
   const { busy, run } = useJobRunner(notify)
@@ -40,16 +47,18 @@ export function Traffic({ notify }: TrafficProps) {
   const targets = (apps ?? []).filter(a => a.serviceUrl)
 
   useEffect(() => {
-    if (!profile && profiles.length > 0) setProfile(profiles[0])
-  }, [profile, profiles])
+    if (profile || profiles.length === 0) return
+    setProfile(prefill.profile && profiles.includes(prefill.profile) ? prefill.profile : profiles[0])
+  }, [profile, profiles, prefill.profile])
 
   // Default to the app the lab is bound to, not whichever app sorts first -
   // load aimed at a workload nobody is looking at is worse than no default.
   const boundApp = data?.workload?.app
   useEffect(() => {
     if (targetApp || targets.length === 0) return
-    setTargetApp(targets.find(a => a.name === boundApp)?.name ?? targets[0].name)
-  }, [targetApp, targets, boundApp])
+    const requested = targets.find(a => a.name === prefill.app)?.name
+    setTargetApp(requested ?? targets.find(a => a.name === boundApp)?.name ?? targets[0].name)
+  }, [targetApp, targets, boundApp, prefill.app])
 
   // Resolve the target URL from the picker; 'custom' uses the typed URL.
   const resolvedTarget = targetApp === 'custom'
