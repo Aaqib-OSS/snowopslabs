@@ -17,8 +17,8 @@ setup() {
 @test "pod memory panel draws the memory limit as a dashed series for the selected namespace" {
   run jq -r '.panels[] | select(.title == "Pod memory working set") | .targets[].expr' "$DASH"
   [ "$status" -eq 0 ]
-  [[ "$output" == *'kube_pod_container_resource_limits{resource="memory", namespace=~"$namespace"}'* ]]
-  [[ "$output" == *'container_memory_working_set_bytes{container!="", namespace=~"$namespace"}'* ]]
+  [[ "$output" == *'kube_pod_container_resource_limits{resource="memory", namespace=~"$namespace"}'* ]] || false
+  [[ "$output" == *'container_memory_working_set_bytes{container!="", namespace=~"$namespace"}'* ]] || false
 
   run jq -r '.panels[] | select(.title == "Pod memory working set") | .fieldConfig.overrides[].properties[] | select(.id == "custom.lineStyle") | .value.dash | length' "$DASH"
   [ "$status" -eq 0 ]
