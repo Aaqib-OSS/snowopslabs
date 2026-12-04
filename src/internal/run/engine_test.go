@@ -538,6 +538,12 @@ func TestTimeout(t *testing.T) {
 		}
 	})
 
+	t.Run("a tidy-up is bounded like the resolve it runs", func(t *testing.T) {
+		if got, want := DefaultTimeouts["incident.tidy"], DefaultTimeouts["incident.resolve"]; got != want {
+			t.Errorf("incident.tidy timeout = %v, want %v, the same resolve.sh as incident.resolve", got, want)
+		}
+	})
+
 	t.Run("every shipped kind has a sane default", func(t *testing.T) {
 		for kind, d := range DefaultTimeouts {
 			if d <= 0 {

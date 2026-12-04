@@ -109,12 +109,15 @@ func TestIncidentStatus_PrintsAlertStatus(t *testing.T) {
 func TestTidyAfterFix(t *testing.T) {
 	tests := []struct {
 		name       string
+		silent     bool
 		exitCode   int
+		wantTarget string
 		wantStatus store.Status
 		wantAdvice bool
 	}{
-		{name: "resolve.sh runs as a recorded resolve", exitCode: 0, wantStatus: store.StatusSucceeded},
-		{name: "a failed tidy-up says how to finish it", exitCode: 1, wantStatus: store.StatusFailed, wantAdvice: true},
+		{name: "resolve.sh runs as a recorded tidy-up", exitCode: 0, wantTarget: "oom-kill", wantStatus: store.StatusSucceeded},
+		{name: "a silent incident's tidy-up stays hidden", silent: true, exitCode: 0, wantTarget: store.HiddenTarget, wantStatus: store.StatusSucceeded},
+		{name: "a failed tidy-up says how to finish it", exitCode: 1, wantTarget: "oom-kill", wantStatus: store.StatusFailed, wantAdvice: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -122,7 +125,7 @@ func TestTidyAfterFix(t *testing.T) {
 			f.WhenArgsContainStderr("resolve.sh", "", "stderr\n", tt.exitCode)
 
 			var buf bytes.Buffer
-			tidyAfterFix(dummyCmd(&buf), "oom-kill", incsvc.Target{Namespace: "go-api", Workload: "go-api"})
+			tidyAfterFix(dummyCmd(&buf), "oom-kill", incsvc.Target{Namespace: "go-api", Workload: "go-api"}, tt.silent)
 
 			out := buf.String()
 			if !strings.Contains(out, "Tidying up") {
@@ -131,12 +134,15 @@ func TestTidyAfterFix(t *testing.T) {
 			if got := strings.Contains(out, "labctl incident resolve oom-kill"); got != tt.wantAdvice {
 				t.Errorf("recovery advice shown = %v, want %v; output: %q", got, tt.wantAdvice, out)
 			}
-			runs, err := st.ListRuns(context.Background(), store.RunFilter{Kind: incsvc.KindResolve})
+			if resolves, _ := st.ListRuns(context.Background(), store.RunFilter{Kind: incsvc.KindResolve}); len(resolves) != 0 {
+				t.Errorf("a tidy-up was recorded as the escape hatch: %+v", resolves)
+			}
+			runs, err := st.ListRuns(context.Background(), store.RunFilter{Kind: incsvc.KindTidy})
 			if err != nil {
 				t.Fatalf("ListRuns: %v", err)
 			}
-			if len(runs) != 1 || runs[0].Target != "oom-kill" || runs[0].Status != tt.wantStatus {
-				t.Fatalf("want one %s resolve of oom-kill, got %+v", tt.wantStatus, runs)
+			if len(runs) != 1 || runs[0].Target != tt.wantTarget || runs[0].Status != tt.wantStatus {
+				t.Fatalf("want one %s tidy-up of %s, got %+v", tt.wantStatus, tt.wantTarget, runs)
 			}
 		})
 	}

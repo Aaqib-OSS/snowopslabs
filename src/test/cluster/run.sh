@@ -8,7 +8,7 @@
 #             test/solve.sh, verify must pass, down, nothing left behind.
 #   incident: inject, the detection check must fail, the resolve escape hatch
 #             must restore the lab; inject again, the item's test/solve.sh, the
-#             check must pass, resolve tidies up, nothing left behind.
+#             check must pass and tidy up, nothing left behind.
 #
 # Usage: run.sh scenario|incident <name>
 # Environment: LABCTL (default labctl), APP (default go-api), WAIT_SECONDS
@@ -69,6 +69,8 @@ assert_nothing_left() {
   if kubectl -n kube-system get configmap "labfault-$name" >/dev/null 2>&1; then
     fail "left behind after $1: the fault record configmap/labfault-$name"
   fi
+  rules=$(kubectl get prometheusrules -A --no-headers -o custom-columns=NAME:.metadata.name 2>/dev/null | grep '^labfault-' || true)
+  [ -z "$rules" ] || fail "left behind after $1: the alert rule $(echo "$rules" | tr '\n' ' ')"
   pass "nothing left behind after $1"
 }
 
@@ -132,11 +134,9 @@ case "$kind" in
       elapsed=$((elapsed + ${POLL_SECONDS:-10}))
     done
     pass "the detection check passes on the fixed lab"
-    # A hand fix closes the incident but leaves the fault's record; resolve
-    # tidies it and must leave the learner's fix alone.
-    "$labctl" incident resolve "$name" || fail "incident resolve $name after the hand fix"
-    pass "resolve after the hand fix"
-    assert_nothing_left "a hand fix and resolve"
+    # The passing status runs the tidy-up itself: nothing of the fault may be
+    # left behind after a hand fix alone.
+    assert_nothing_left "a hand fix"
     ;;
 
   *)

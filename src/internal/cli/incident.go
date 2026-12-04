@@ -254,7 +254,7 @@ var incidentStatusCmd = &cobra.Command{
 			fmt.Printf("\nRESOLVED - detection check %q passes. Nice work.\n", res.Check.Name)
 			fmt.Printf("It was: %s - %s\n", res.Fault.Name, res.Fault.DisplayName)
 			printSignupNudge(os.Stdout)
-			tidyAfterFix(cmd, res.Fault.Name, incsvc.Target(incEng.ResolvedTarget(res.Fault)))
+			tidyAfterFix(cmd, res.Fault.Name, incsvc.Target(incEng.ResolvedTarget(res.Fault)), res.Active.Silent)
 			return nil
 		}
 		if res.Active.Silent {
@@ -293,12 +293,17 @@ func printIncidentAlertStatus(w io.Writer, alert *incident.AlertStatus, hidden b
 }
 
 // tidyAfterFix runs a fault's resolve.sh once a hand fix passes, removing the armed
-// alert rule and labfault-* marks; resolve.sh leaves what is already fixed alone.
-func tidyAfterFix(cmd *cobra.Command, name string, target incsvc.Target) {
+// alert rule and fault record; resolve.sh leaves what is already fixed alone.
+// The run is recorded as a tidy-up, hidden for a silent incident.
+func tidyAfterFix(cmd *cobra.Command, name string, target incsvc.Target, silent bool) {
 	out := cmd.OutOrStdout()
 	fmt.Fprintf(out, "\nTidying up: running %s's resolve.sh to remove its alert rule and bookkeeping.\n", name)
-	err := runIncidentOp(cmd, out, "resolve "+name, func(ctx context.Context, svc *incsvc.Service) (string, error) {
-		return svc.Resolve(ctx, name, target)
+	tidy := (*incsvc.Service).Tidy
+	if silent {
+		tidy = (*incsvc.Service).TidySilently
+	}
+	err := runIncidentOp(cmd, out, "tidy up "+name, func(ctx context.Context, svc *incsvc.Service) (string, error) {
+		return tidy(svc, ctx, name, target)
 	})
 	if err != nil {
 		fmt.Fprintf(out, "The tidy-up did not finish (%v). Your fix still counts; run 'labctl incident resolve %s' to finish it.\n", err, name)

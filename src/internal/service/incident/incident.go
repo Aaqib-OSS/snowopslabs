@@ -4,7 +4,7 @@
 // Each operation runs one script, incidents/<name>/inject.sh or resolve.sh, as
 // a recorded, cancellable run.
 //
-// Only one incident can be active, so every inject and resolve takes the same
+// Only one incident can be active, so every inject, resolve and tidy-up takes the same
 // "incident" lock. Status is read from the store. Checking whether a fault has
 // been fixed is done by internal/incident, not here.
 package incident
@@ -30,6 +30,9 @@ const LockKey = "incident"
 const (
 	KindInject  = "incident.inject"
 	KindResolve = "incident.resolve"
+	// KindTidy runs resolve.sh after a hand fix passed the detection check, to
+	// remove the fault's record and alert rule without counting as the escape hatch.
+	KindTidy = "incident.tidy"
 )
 
 // validName restricts incident names, which become path segments.
@@ -104,6 +107,18 @@ func (s *Service) Resolve(ctx context.Context, name string, target Target) (stri
 	return s.submit(ctx, KindResolve, name, "resolve.sh", target, name)
 }
 
+// Tidy submits a fault's resolve.sh after the learner's own fix passed, and
+// returns the run ID. resolve.sh leaves what is already fixed alone.
+func (s *Service) Tidy(ctx context.Context, name string, target Target) (string, error) {
+	return s.submit(ctx, KindTidy, name, "resolve.sh", target, name)
+}
+
+// TidySilently is Tidy for a silent incident: the run is recorded with
+// store.HiddenTarget, like the inject it follows.
+func (s *Service) TidySilently(ctx context.Context, name string, target Target) (string, error) {
+	return s.submit(ctx, KindTidy, name, "resolve.sh", target, store.HiddenTarget)
+}
+
 // submit runs one of a fault's scripts. label is the run's recorded target:
 // the fault's name, or store.HiddenTarget.
 func (s *Service) submit(ctx context.Context, kind, name, script string, target Target, label string) (string, error) {
@@ -158,7 +173,7 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 		return Status{}, err
 	} else if held {
 		state := StateInjecting
-		if active.Kind == KindResolve {
+		if active.Kind != KindInject {
 			state = StateResolving
 		}
 		return Status{State: state, Fault: active.Target, RunID: active.ID, Since: active.QueuedAt}, nil
@@ -175,7 +190,7 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	switch {
 	case last.Status != store.StatusSucceeded:
 		st.State = StateError
-	case last.Kind == KindResolve:
+	case last.Kind == KindResolve, last.Kind == KindTidy:
 		st.State = StateResolved
 	default: // KindInject succeeded
 		st.State = StateInjected

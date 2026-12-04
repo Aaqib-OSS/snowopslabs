@@ -96,8 +96,10 @@ labctl incident inject --random --from oom-kill,cpu-throttling     # pick only f
   proxy. Resolution (the detection check passing, or the escape hatch) closes
   the run.
 - When a hand fix makes `incident status` pass, it then runs the fault's
-  `resolve.sh` as a recorded resolve. That removes the armed alert rule and the
-  `labfault-*` bookkeeping a fix leaves behind; the run still counts as solved.
+  `resolve.sh` as a tidy-up run (kind `incident.tidy`, hidden in the run
+  history for a silent incident). That removes the armed alert rule and the
+  fault record a fix leaves behind; the incident still counts as solved, not as
+  the escape hatch.
 - Each run is appended to `~/.snowops/state/<cluster>/history/results.jsonl` with MTTR, hints
   used, and whether it was resolved manually or via `resolve`
   ([recorded results](#recorded-results)). The escape hatch

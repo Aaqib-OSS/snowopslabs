@@ -165,6 +165,57 @@ func TestResolve_SubmitsResolveKind(t *testing.T) {
 	}
 }
 
+func TestTidy_RecordsItsOwnKind(t *testing.T) {
+	tests := []struct {
+		name       string
+		tidy       func(*Service, context.Context, string, Target) (string, error)
+		wantTarget string
+	}{
+		{name: "a named incident's tidy-up names it", tidy: (*Service).Tidy, wantTarget: "oom-kill"},
+		{name: "a silent incident's tidy-up stays hidden", tidy: (*Service).TidySilently, wantTarget: store.HiddenTarget},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			id, err := tt.tidy(h.svc, t.Context(), "oom-kill", oomTarget)
+			if err != nil {
+				t.Fatalf("tidy: %v", err)
+			}
+			rec := h.waitFor(id, store.StatusSucceeded)
+			if rec.Kind != KindTidy || rec.LockKey != LockKey || rec.Target != tt.wantTarget {
+				t.Errorf("run = kind %q lock %q target %q; want %q %q %q",
+					rec.Kind, rec.LockKey, rec.Target, KindTidy, LockKey, tt.wantTarget)
+			}
+			if !h.f.Called("incidents/oom-kill/resolve.sh") {
+				t.Errorf("resolve.sh not executed; calls: %v", h.f.CallStrings())
+			}
+			if _, err := tt.tidy(h.svc, t.Context(), "../escape", oomTarget); err == nil {
+				t.Error("an invalid fault name was accepted")
+			}
+		})
+	}
+}
+
+func TestStatus_ResolvedAfterTidy(t *testing.T) {
+	h := newHarness(t)
+	inj, _ := h.svc.Inject(t.Context(), "oom-kill", oomTarget)
+	h.waitFor(inj, store.StatusSucceeded)
+
+	id, err := h.svc.Tidy(t.Context(), "oom-kill", oomTarget)
+	if err != nil {
+		t.Fatalf("Tidy: %v", err)
+	}
+	h.waitFor(id, store.StatusSucceeded)
+
+	st, err := h.svc.Status(t.Context())
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+	if st.State != StateResolved || st.RunID != id {
+		t.Fatalf("after a tidy-up Status = %+v, want resolved run %s", st, id)
+	}
+}
+
 func TestInject_InvalidNameRejected(t *testing.T) {
 	h := newHarness(t)
 	if _, err := h.svc.Inject(context.Background(), "../evil", oomTarget); err == nil {

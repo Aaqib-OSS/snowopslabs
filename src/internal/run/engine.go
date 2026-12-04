@@ -117,6 +117,7 @@ var DefaultTimeouts = map[string]time.Duration{
 	"scenario.verify":     5 * time.Minute,
 	"incident.inject":     5 * time.Minute,
 	"incident.resolve":    5 * time.Minute,
+	"incident.tidy":       5 * time.Minute,
 	"app.build":           15 * time.Minute,
 	"app.deploy":          10 * time.Minute,
 }
