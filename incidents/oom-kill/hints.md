@@ -15,5 +15,7 @@ The limit was cut to just above what the container uses at rest: enough to
 start on and idle on, which is why nothing looked wrong for the first minute,
 but not enough to serve requests. Read the number off the deployment itself rather
 than assuming one, then compare it with what the app actually uses under load
-(Grafana's container memory panels, or `kubectl top pod -n {{.WorkloadNamespace}}`
-while the load is running) and raise the limit above that peak.
+(`kubectl top pod -n {{.WorkloadNamespace}}` while the load is running, or the
+*Pod memory working set* panel in Grafana with the namespace picked; its dashed
+line is the limit, and a pod killed every ~20s leaves short stubs near that line
+instead of one continuous trace) and raise the limit above that peak.
