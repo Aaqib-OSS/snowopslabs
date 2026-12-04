@@ -1,0 +1,30 @@
+# The shop Gateway with an HTTPS listener added beside the HTTP one. The route
+# has no sectionName, so it attaches to both listeners and serves the same
+# paths over TLS.
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: shop
+  namespace: gw-shop
+spec:
+  gatewayClassName: eg
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      hostname: "shop.{{.DomainSuffix}}"
+      allowedRoutes:
+        namespaces:
+          from: Same
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: "shop.{{.DomainSuffix}}"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: shop-tls
+      allowedRoutes:
+        namespaces:
+          from: Same

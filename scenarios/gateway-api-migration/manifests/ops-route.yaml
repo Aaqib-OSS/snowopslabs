@@ -1,0 +1,29 @@
+# A route in the shop namespace to a Service in the gw-ops namespace. The
+# Gateway refuses the backend (ResolvedRefs is False, reason RefNotPermitted)
+# until gw-ops publishes a ReferenceGrant that allows it.
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ops
+  namespace: gw-shop
+spec:
+  parentRefs:
+    - name: shop
+  hostnames:
+    - "shop.{{.DomainSuffix}}"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /ops
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
+      backendRefs:
+        - name: ops-report
+          namespace: gw-ops
+          port: 80

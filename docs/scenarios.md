@@ -30,6 +30,7 @@ Docker memory is what a fresh lab needs to run the scenario on its own
 | `gitops-cicd` | Delivery | intermediate | 45m | Push to a Git repo Argo CD reconciles, then prove self-heal, prune and a broken release fixed in Git | 3.2 GB |
 | `env-promotion` | Delivery | beginner | 30m | Build versioned images and promote one from dev to staging to prod | 2.4 GB |
 | `mesh-traffic-management` | Networking | advanced | 40m | Run an Istio canary: weighted split, header-matched fault, STRICT mTLS | 2.8 GB |
+| `gateway-api-migration` | Networking | advanced | 60m | Move a live shop from an Ingress to Gateway API: route, TLS, weighted split, cross-namespace grant, cut-over with no failed requests | 2.8 GB |
 | `security-compliance` | Security | advanced | 60m | Take Kyverno policies from Audit to Enforce and issue a certificate with cert-manager | 3.1 GB |
 | `secrets-management` | Security | intermediate | 35m | Rotate a Vault secret into a running pod through External Secrets, with no restart | 2.7 GB |
 | `chaos-engineering` | Reliability | advanced | 45m | Run Chaos Mesh experiments from a hypothesis and fix the weakness they find | 3.2 GB |
@@ -525,6 +526,65 @@ complete success while every routing rule sits inert.
 > own, which is also how you would rehearse a slow release against opted-in
 > testers. Istio takes the first match in `spec.http`, so that route must sit
 > above the weighted one.
+
+---
+
+### Ingress to Gateway API Migration (`gateway-api-migration`)
+
+**Category:** networking · **Gateway provider:** Envoy Gateway
+
+**What labctl stages:**
+- The shop in namespace `gw-shop`: `shop-v1` and `shop-v2`, two releases of the
+  workload that answer `/version` differently, and `ops-report`, a service owned
+  by another team in namespace `gw-ops`
+- An `Ingress` that serves `shop.<domain>/shop/` and strips `/shop` with the
+  active ingress controller's own mechanism: a stripPrefix `Middleware` on
+  Traefik, a regex rewrite annotation on ingress-nginx
+- A k6 client that sends 5 requests a second to the shop through the Ingress and
+  counts every answer by edge and by backend version
+- A Grafana dashboard (`gateway-migration`): requests and failures by edge, and
+  the split by version
+
+**What you do:** all of it. Envoy Gateway runs beside the ingress controller as a
+platform prerequisite and its Gateways get a ClusterIP Service, so nothing takes
+ports 80 and 443 from the ingress. You write the Gateway and HTTPRoute that match
+the Ingress, add an HTTPS listener whose certificate the lab CA signs, split
+traffic 80/20 between the two releases, route `/ops` to a Service in another
+namespace until the Gateway refuses it and then grant it, move the client to the
+Gateway, and delete the Ingress.
+
+**Prerequisites:**
+- Platform: ingress, monitoring/metrics, gateway, security/tls/cert-manager
+- Apps: the bound workload
+
+**Checks (10):** Envoy Gateway ready · the shop pods ready · the client's requests
+reach Prometheus · the Gateway is Programmed · a request to the Gateway's own
+Service gets `/shop/version` for the shop host and a 404 for any other host · a
+client that trusts only the lab CA completes HTTPS · 200 requests through the
+Gateway split between 20 and 60 on v2 · the `/ops` route resolves through a
+ReferenceGrant, the Service still lives in `gw-ops`, and a request reaches it ·
+the client's failed-request ratio over the whole run is under 0.1% once it sends
+to the Gateway · no Ingress is left.
+
+The first three are lab health. The rest are `pending`: they are the migration.
+Every route check sends its request to the Gateway's own Service, so an
+HTTPRoute that exists while the Ingress still carries the traffic does not pass.
+The failed-request count covers the run from activation, so deleting the Ingress
+before the Gateway serves, or moving the client before the route works, stays on
+the record until you start a clean run with `labctl scenario up
+gateway-api-migration --force`.
+
+**Ingress providers:** the scenario works with `INGRESS_PROVIDER=traefik` (the
+k3d default) and `INGRESS_PROVIDER=nginx`: it stages the Ingress in the form the
+active controller understands, and the Gateway side is the same. Any other
+ingress class stops activation with a message naming the two it supports.
+
+**Explore after activation:**
+- Grafana → the `gateway-migration` dashboard: the ingress line carries the
+  traffic until you change the client's `EDGE`, then the gateway line takes over
+- Find the Service Envoy Gateway made for the Gateway:
+  `kubectl -n envoy-gateway-system get svc -l gateway.envoyproxy.io/owning-gateway-name=shop`
+- Read why a route is refused: `kubectl -n gw-shop describe httproute ops`
 
 ---
 

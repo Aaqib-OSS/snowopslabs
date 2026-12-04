@@ -1,0 +1,147 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "links": [],
+  "schemaVersion": 39,
+  "tags": [
+    "gateway-api",
+    "ingress",
+    "migration"
+  ],
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "title": "Gateway API Migration",
+  "uid": "gateway-migration",
+  "panels": [
+    {
+      "title": "Requests per second by edge: the cut-over",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum by (edge) (rate(k6_http_reqs_total{client=\"shop-edge\"}[1m]))",
+          "legendFormat": "{{edge}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10
+          },
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "description": "The shop client's requests, by the edge it sent them to. The ingress line falls and the gateway line rises when you change EDGE on the client. The two should hand over without a dip."
+    },
+    {
+      "title": "Failed requests per second by edge",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum by (edge) (rate(k6_http_reqs_total{client=\"shop-edge\",expected_response=\"false\"}[1m])) or 0 * sum by (edge) (rate(k6_http_reqs_total{client=\"shop-edge\"}[1m]))",
+          "legendFormat": "{{edge}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10
+          },
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "description": "Anything but a 200 counts. A spike on the ingress line means the Ingress went before the Gateway served; a spike on the gateway line means the client moved before the route worked."
+    },
+    {
+      "title": "Responses by backend version: the canary split",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum by (version) (rate(k6_shop_version_total{client=\"shop-edge\"}[1m]))",
+          "legendFormat": "{{version}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10
+          },
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "description": "Which backend answered, from the version in each response. Before the weighted route every answer is v1. With 80/20 weights v2 carries about a fifth. A line named none is a request that got no 200."
+    },
+    {
+      "title": "Share of answers from v2",
+      "type": "stat",
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 12,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(k6_shop_version_total{client=\"shop-edge\",version=\"v2\"}[5m])) / sum(rate(k6_shop_version_total{client=\"shop-edge\",version=~\"v1|v2\"}[5m]))",
+          "legendFormat": "v2 share"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "description": "The weight actually being served, not the weight you wrote. Close to 0.20 for an 80/20 route; 0 means no split is in force."
+    }
+  ]
+}

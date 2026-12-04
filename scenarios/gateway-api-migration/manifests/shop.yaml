@@ -1,0 +1,165 @@
+# The shop the scenario migrates: two releases in the shop namespace and a
+# reports service owned by another team in its own namespace. Both releases run
+# the same image; APP_VERSION gives each a distinct /version answer, so a
+# request shows which backend served it. The routing is the learner's work.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gw-shop
+  labels:
+    snowops.net/scenario: gateway-api-migration
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gw-ops
+  labels:
+    snowops.net/scenario: gateway-api-migration
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop-v1
+  namespace: gw-shop
+  labels:
+    app: shop-v1
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: shop-v1
+  template:
+    metadata:
+      labels:
+        app: shop-v1
+    spec:
+      containers:
+        - name: web
+          image: "{{.WorkloadName}}:latest"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: {{.WorkloadPort}}
+          env:
+            - name: PORT
+              value: "{{.WorkloadPort}}"
+            - name: APP_VERSION
+              value: v1
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shop-v1
+  namespace: gw-shop
+spec:
+  selector:
+    app: shop-v1
+  ports:
+    - name: http
+      port: 80
+      targetPort: {{.WorkloadPort}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop-v2
+  namespace: gw-shop
+  labels:
+    app: shop-v2
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: shop-v2
+  template:
+    metadata:
+      labels:
+        app: shop-v2
+    spec:
+      containers:
+        - name: web
+          image: "{{.WorkloadName}}:latest"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: {{.WorkloadPort}}
+          env:
+            - name: PORT
+              value: "{{.WorkloadPort}}"
+            - name: APP_VERSION
+              value: v2
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shop-v2
+  namespace: gw-shop
+spec:
+  selector:
+    app: shop-v2
+  ports:
+    - name: http
+      port: 80
+      targetPort: {{.WorkloadPort}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ops-report
+  namespace: gw-ops
+  labels:
+    app: ops-report
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ops-report
+  template:
+    metadata:
+      labels:
+        app: ops-report
+    spec:
+      containers:
+        - name: web
+          image: "{{.WorkloadName}}:latest"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: {{.WorkloadPort}}
+          env:
+            - name: PORT
+              value: "{{.WorkloadPort}}"
+            - name: APP_VERSION
+              value: ops
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ops-report
+  namespace: gw-ops
+spec:
+  selector:
+    app: ops-report
+  ports:
+    - name: http
+      port: 80
+      targetPort: {{.WorkloadPort}}

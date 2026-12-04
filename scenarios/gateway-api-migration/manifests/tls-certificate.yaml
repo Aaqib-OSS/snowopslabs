@@ -1,0 +1,19 @@
+# The certificate the Gateway's HTTPS listener serves. cert-manager asks the lab
+# CA to sign it and writes the result into the Secret named by secretName.
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: shop-tls
+  namespace: gw-shop
+spec:
+  secretName: shop-tls
+  duration: 2160h
+  renewBefore: 360h
+  commonName: "shop.{{.DomainSuffix}}"
+  dnsNames:
+    - "shop.{{.DomainSuffix}}"
+  issuerRef:
+    name: lab-ca-issuer
+    kind: ClusterIssuer
+    group: cert-manager.io
