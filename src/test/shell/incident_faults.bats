@@ -193,8 +193,10 @@ case "$*" in
 
   # rbac-forbidden-serviceaccount: RB_SUBJECT is the ServiceAccount the
   # pod-reporter RoleBinding names, if there is one; OPS_CRBS the ClusterRoleBindings
-  # that name an account in ops; REPORTER_LOG what the reporter logged last
+  # and OPS_RBS the app's RoleBindings that name an account in ops; REPORTER_LOG
+  # what the reporter logged last
   *"get rolebinding pod-reporter"*) printf '%s' "${RB_SUBJECT-}" ;;
+  *"get rolebinding -o go-template"*) printf '%s' "${OPS_RBS-}" ;;
   *"get namespace ops -o jsonpath"*) printf '%s' "${OPS_NS_PHASE-}" ;;
   *"get namespace ops"*) [ -n "${OPS_NS_PHASE-}" ] && [ -z "${OPS_NS_GONE-}" ] || exit 1 ;;
   *"get clusterrolebinding"*"go-template"*) printf '%s' "${OPS_CRBS-}" ;;
@@ -1950,6 +1952,14 @@ STUB
   [ "$status" -eq 0 ]
   assert_called kubectl "delete clusterrolebinding reporter-admin --ignore-not-found"
   assert_called kubectl "delete clusterrolebinding default-admin --ignore-not-found"
+}
+
+@test "rbac-forbidden-serviceaccount: resolve removes a binding the learner made in the app's namespace for the reporter's accounts" {
+  RECORD_namespace=ops RECORD_appnamespace=shop RECORD_role=pod-reporter RECORD_rolebinding=pod-reporter \
+    OPS_RBS="$(printf 'reporter-reads\nreporter-view\n')" resolve rbac-forbidden-serviceaccount
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop delete rolebinding reporter-reads --ignore-not-found"
+  assert_called kubectl "-n shop delete rolebinding reporter-view --ignore-not-found"
 }
 
 @test "rbac-forbidden-serviceaccount: resolve after the learner fixed the binding still tidies up" {

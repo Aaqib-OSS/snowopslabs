@@ -87,7 +87,7 @@ done
 render_rule "$SCRIPT_DIR/alerts/rule.yaml" | kubectl apply -n "$MON_NS" -f - >/dev/null 2>&1 ||
   echo "Note: alert rule not installed (monitoring stack missing?) - continuing without paging."
 
-echo "Updating the pod reporter's access..."
+echo "Finishing the pod reporter's setup..."
 kubectl -n "$NS" patch rolebinding "$BINDING" --type=json -p \
   '[{"op":"replace","path":"/subjects","value":[{"kind":"ServiceAccount","name":"default","namespace":"ops"}]}]' >/dev/null
 

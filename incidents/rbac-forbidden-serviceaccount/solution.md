@@ -64,10 +64,16 @@ rollout restart saves the wait.
   the reporter can now read every Secret and delete every pod. The detection
   check asks the API server what the account can do beyond reading pods and
   refuses all of these.
-- **Grant the `default` ServiceAccount instead of fixing the subject.** The
-  binding is then right for an account the reporter does not use. The reporter
-  runs as `pod-reporter`, is still refused, and the check fails until the
-  reporter's own account can list pods.
+- **Grant the reads cluster-wide**, with a ClusterRoleBinding to `view` or to
+  a ClusterRole of your own. The reporter works, and can now list the pods of
+  every namespace, `kube-system` included. The check asks whether the account
+  can list pods in every namespace, and fails if it can.
+- **Grant the `default` ServiceAccount, or run the reporter as `default`.**
+  Every pod in `ops` that names no account runs as `default`, so a grant to it
+  is a grant to all of them. Adding `pod-reporter` to the binding while leaving
+  `default` in it has the same problem. The check fails while `default` in
+  `ops` can list pods in `{{.WorkloadNamespace}}`, and while the reporter runs
+  as any account but `pod-reporter`.
 
 ## Do this on your own cluster
 

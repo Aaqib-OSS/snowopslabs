@@ -34,6 +34,10 @@ workload_stub() {
   stub_script kubectl <<'STUB'
 case "$*" in
   *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
+  *"get deploy"*"serviceAccountName"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    printf 'pod-reporter:%s' "${RUNS_AS-pod-reporter}"
+    ;;
   *"get deploy"*"jsonpath={.spec.replicas}"*)
     [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
     echo "${REPLICAS:-2}"
@@ -102,6 +106,10 @@ oom_stub() {
   stub_script kubectl <<'STUB'
 case "$*" in
   *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
+  *"get deploy"*"serviceAccountName"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    printf 'pod-reporter:%s' "${RUNS_AS-pod-reporter}"
+    ;;
   *"get deploy"*"jsonpath={.spec.replicas}"*) echo "${REPLICAS-2}" ;;
   *"get deploy"*"jsonpath={.status.readyReplicas}"*) echo "${READY-2}" ;;
   *"get rs"*) [ -z "${RS-cart=abc123}" ] || printf '%s\n' "${RS-cart=abc123}" ;;
@@ -219,6 +227,10 @@ stray_pod_stub() {
   stub_script kubectl <<'STUB'
 case "$*" in
   *"rollout status"*) exit 0 ;;
+  *"get deploy"*"serviceAccountName"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    printf 'pod-reporter:%s' "${RUNS_AS-pod-reporter}"
+    ;;
   *"get deploy"*"jsonpath={.spec.replicas}"*) printf '%s' "${REPLICAS-2}" ;;
   *"get deploy"*"jsonpath={.status.readyReplicas}"*) printf '%s' "${READY-2}" ;;
   *"get svc"*"go-template={{range"*) printf '%s' "${SELECTOR-app.kubernetes.io/name=cart}" ;;
@@ -332,6 +344,10 @@ neighbor_stub() {
   stub_script kubectl <<'STUB'
 case "$*" in
   "get deployment"*) [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1 ;;
+  *"get deploy"*"serviceAccountName"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    printf 'pod-reporter:%s' "${RUNS_AS-pod-reporter}"
+    ;;
   *"get deploy"*"jsonpath={.spec.replicas}"*) echo "${REPLICAS:-2}" ;;
   *"get rs"*) echo "2026-01-01T00:00:00Z ${REPLICAS:-2} abc123" ;;
   *"get pods"*"resources.limits.cpu"*) printf '%s\n' "${LIMITS-}" ;;
@@ -389,6 +405,10 @@ case "$*" in
     [ -z "${PENDING:-}" ] || printf '%s\n' $PENDING
     ;;
   *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
+  *"get deploy"*"serviceAccountName"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    printf 'pod-reporter:%s' "${RUNS_AS-pod-reporter}"
+    ;;
   *"get deploy"*"jsonpath={.spec.replicas}"*)
     [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
     echo "${REPLICAS:-4}"
@@ -472,6 +492,10 @@ case "$*" in
   *"get pods"*"status.phase=Running"*) printf '%s' "${RUNNING-cart-abc}" ;;
   *"get --raw /api/v1/namespaces/shop/pods/"*) [ "${GET:-ok}" = ok ] || exit 1 ;;
   *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
+  *"get deploy"*"serviceAccountName"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    printf 'pod-reporter:%s' "${RUNS_AS-pod-reporter}"
+    ;;
   *"get deploy"*"jsonpath={.spec.replicas}"*)
     [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
     echo "${REPLICAS:-1}"
@@ -577,6 +601,10 @@ case "$*" in
   *"get pods"*"status.phase=Running"*) printf '%s' "${RUNNING-cart-abc}" ;;
   *"get --raw /api/v1/namespaces/shop/pods/"*) [ "${GET:-ok}" = ok ] || exit 1 ;;
   *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
+  *"get deploy"*"serviceAccountName"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    printf 'pod-reporter:%s' "${RUNS_AS-pod-reporter}"
+    ;;
   *"get deploy"*"jsonpath={.spec.replicas}"*)
     [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
     echo "${REPLICAS:-1}"
@@ -676,6 +704,10 @@ case "$*" in
   *"secretKeyRef.key}"*) [ "${ENV_READ:-ok}" = ok ] || exit 1; printf '%s\n' "${REFS-$default_refs}" ;;
   *"get secret cart-secret"*"go-template"*) printf '%s\n' "${KEYS-api-token}" ;;
   *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
+  *"get deploy"*"serviceAccountName"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    printf 'pod-reporter:%s' "${RUNS_AS-pod-reporter}"
+    ;;
   *"get deploy"*"jsonpath={.spec.replicas}"*)
     [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
     echo "${REPLICAS:-1}"
@@ -765,6 +797,10 @@ case "$*" in
   *"get configmap labfault-cpu-throttling"*"original-limit}"*) printf '%s' "${ORIGINAL-200m}" ;;
   *"resources.limits.cpu}"*) printf '%s' "${LIMIT-200m}" ;;
   *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
+  *"get deploy"*"serviceAccountName"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    printf 'pod-reporter:%s' "${RUNS_AS-pod-reporter}"
+    ;;
   *"get deploy"*"jsonpath={.spec.replicas}"*)
     [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
     echo "${REPLICAS:-1}"
@@ -864,6 +900,10 @@ case "$*" in
     printf '%s' "${BODY-{\"service\":\"cart\",\"upstreamStatus\":200\}}"
     ;;
   *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
+  *"get deploy"*"serviceAccountName"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    printf 'pod-reporter:%s' "${RUNS_AS-pod-reporter}"
+    ;;
   *"get deploy"*"jsonpath={.spec.replicas}"*)
     [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
     echo "${REPLICAS:-1}"
@@ -977,6 +1017,10 @@ webhook_stub() {
 case "$*" in
   *"get configmap labfault-webhook-cert-expired"*"data.webhook}"*) printf '%s' "${RECORDED-pod-policy}" ;;
   *"get configmap labfault-webhook-cert-expired"*"data.label}"*) printf 'app.kubernetes.io/name' ;;
+  *"get deploy"*"serviceAccountName"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    printf 'pod-reporter:%s' "${RUNS_AS-pod-reporter}"
+    ;;
   *"get deploy"*"jsonpath={.spec.replicas}"*)
     [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
     echo "${REPLICAS:-1}"
@@ -1254,9 +1298,11 @@ STUB
 
 # ACCESS is what the pod-reporter's ServiceAccount may do: least (read the
 # app's pods, list its services), none, readall (get, list and watch on every
-# resource), wildverbs (every verb on pods and services) or admin. GRANT_FOR is
-# the identity the grants belong to; CRB_ROLES the ClusterRoles bound to the
-# reporter's account; LOG_LINE the reporter's latest log line.
+# resource), wildverbs (every verb on pods and services), podsonly (pods but not
+# services) or admin. GRANT_FOR is the identity the grants belong to; WIDE=yes
+# grants them in every namespace; DEFAULT_CAN=yes lets ops' default account list
+# pods too; RUNS_AS the reporter's serviceAccountName; CRB_ROLES the
+# ClusterRoles bound to the reporter's account; LOG_LINE its latest log line.
 rbac_stub() {
   stub_script kubectl <<'STUB'
 [ "${CLUSTER:-up}" = up ] || { echo "The connection to the server was refused" >&2; exit 1; }
@@ -1264,8 +1310,16 @@ sa=system:serviceaccount:ops:pod-reporter
 case "$*" in
   *"auth can-i"*)
     case "$*" in
+      *"--as=system:serviceaccount:ops:default"*)
+        [ "${DEFAULT_CAN:-no}" = yes ] && { echo yes; exit 0; } ;;
+    esac
+    case "$*" in
       *"--as=${GRANT_FOR:-$sa}"*) ;;
       *) echo no; exit 1 ;;
+    esac
+    case "$*" in
+      *--all-namespaces*)
+        [ "${ACCESS:-least}" = admin ] || [ "${WIDE:-no}" = yes ] || { echo no; exit 1; } ;;
     esac
     q="$(printf '%s' "$*" | sed -e 's/auth can-i //' -e 's/ -n [^ ]*//' -e 's/ --as=[^ ]*//' -e 's/ --all-namespaces//')"
     verb="${q%% *}"
@@ -1275,6 +1329,12 @@ case "$*" in
       none) echo no; exit 1 ;;
       readall) case "$verb" in get | list | watch) echo yes ;; *) echo no; exit 1 ;; esac ;;
       wildverbs) case "$res" in pods | services) echo yes ;; *) echo no; exit 1 ;; esac ;;
+      podsonly)
+        case "$verb $res" in
+          "get pods" | "list pods" | "watch pods") echo yes ;;
+          *) echo no; exit 1 ;;
+        esac
+        ;;
       least)
         case "$verb $res" in
           "get pods" | "list pods" | "watch pods" | "list services") echo yes ;;
@@ -1285,6 +1345,10 @@ case "$*" in
     ;;
   *"get clusterrolebinding"*) printf '%s' "${CRB_ROLES-}" ;;
   *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
+  *"get deploy"*"serviceAccountName"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    printf 'pod-reporter:%s' "${RUNS_AS-pod-reporter}"
+    ;;
   *"get deploy"*"jsonpath={.spec.replicas}"*)
     [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
     echo "${REPLICAS:-1}"
@@ -1307,26 +1371,59 @@ STUB
   assert_called kubectl "auth can-i list pods -n shop --as=system:serviceaccount:ops:pod-reporter"
 }
 
-@test "rbac-forbidden-serviceaccount fails while the fault is in: the reporter's account cannot list pods" {
+@test "rbac-forbidden-serviceaccount fails while the fault is in, without naming the cause" {
   rbac_stub
   ACCESS=none check rbac-forbidden-serviceaccount
   [ "$status" -ne 0 ]
-  [[ "$output" == *"system:serviceaccount:ops:pod-reporter cannot get pods in shop"* ]] || false
-  [[ "$output" == *"kubectl auth can-i get pods -n shop --as=system:serviceaccount:ops:pod-reporter"* ]] || false
+  [[ "$output" == *"pod reporter in ops is still not reporting on shop"* ]] || false
+  [[ "$output" != *"serviceaccount"* ]] || false
+  [[ "$output" != *"can-i"* ]] || false
+}
+
+@test "rbac-forbidden-serviceaccount names the missing grant once the reporter has some of its access" {
+  rbac_stub
+  ACCESS=podsonly check rbac-forbidden-serviceaccount
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"system:serviceaccount:ops:pod-reporter cannot list services in shop"* ]] || false
+  [[ "$output" == *"kubectl auth can-i --list -n shop --as=system:serviceaccount:ops:pod-reporter"* ]] || false
 }
 
 @test "rbac-forbidden-serviceaccount fails the wrong fix: the default account granted instead of the reporter's" {
   rbac_stub
   GRANT_FOR=system:serviceaccount:ops:default check rbac-forbidden-serviceaccount
   [ "$status" -ne 0 ]
-  [[ "$output" == *"pod-reporter cannot get pods in shop"* ]] || false
+  [[ "$output" == *"still not reporting on shop"* ]] || false
 }
 
 @test "rbac-forbidden-serviceaccount fails the wrong fix: cluster-admin bound to the default account" {
   rbac_stub
   GRANT_FOR=system:serviceaccount:ops:default ACCESS=admin check rbac-forbidden-serviceaccount
   [ "$status" -ne 0 ]
-  [[ "$output" == *"cannot get pods in shop"* ]] || false
+  [[ "$output" == *"still not reporting on shop"* ]] || false
+}
+
+@test "rbac-forbidden-serviceaccount fails the wrong fix: the reporter moved onto the default account" {
+  rbac_stub
+  for sa in default ""; do
+    RUNS_AS="$sa" GRANT_FOR=system:serviceaccount:ops:default check rbac-forbidden-serviceaccount
+    [ "$status" -ne 0 ] || { echo "runs as '$sa' passed"; return 1; }
+    [[ "$output" == *"runs as the ServiceAccount default, not pod-reporter"* ]] || false
+  done
+}
+
+@test "rbac-forbidden-serviceaccount fails the wrong fix: the reporter added to the binding with default left in" {
+  rbac_stub
+  DEFAULT_CAN=yes check rbac-forbidden-serviceaccount
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"default ServiceAccount in ops can still list pods in shop"* ]] || false
+}
+
+@test "rbac-forbidden-serviceaccount fails the wrong fix: the reads granted in every namespace" {
+  rbac_stub
+  WIDE=yes check rbac-forbidden-serviceaccount
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"can list pods in every namespace, not only shop"* ]] || false
+  [[ "$output" == *"Least privilege is required"* ]] || false
 }
 
 @test "rbac-forbidden-serviceaccount fails the wrong fix: cluster-admin bound to the reporter" {
