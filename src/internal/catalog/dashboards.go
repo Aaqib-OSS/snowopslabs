@@ -54,6 +54,8 @@ type dashboardPanel struct {
 	Targets []struct {
 		Expr         string `json:"expr"`
 		LegendFormat string `json:"legendFormat"`
+		QueryType    string `json:"queryType"`
+		Query        string `json:"query"`
 	} `json:"targets"`
 }
 
@@ -73,6 +75,9 @@ func lintDashboard(data []byte) ([]string, error) {
 	walk = func(panels []dashboardPanel) {
 		for _, p := range panels {
 			walk(p.Panels)
+			for _, t := range p.Targets {
+				findings = append(findings, lintTraceQL(p.Title, t.QueryType, t.Query)...)
+			}
 			if p.Type == "table" {
 				continue
 			}
@@ -83,6 +88,16 @@ func lintDashboard(data []byte) ([]string, error) {
 	}
 	walk(d.Panels)
 	return findings, nil
+}
+
+// lintTraceQL reports a TraceQL query without most_recent=true. Tempo then
+// returns the oldest traces in the window, so recent slow traces never show.
+func lintTraceQL(title, queryType, query string) []string {
+	if queryType != "traceql" || strings.Contains(query, "most_recent=true") {
+		return nil
+	}
+	return []string{fmt.Sprintf(
+		"panel %q: TraceQL query returns the oldest traces in the window - end it with `with (most_recent=true)`", title)}
 }
 
 func lintLegend(title, expr, legend string) []string {
