@@ -13,7 +13,7 @@ prerequisites:
 # cosign pods while they run); the Kyverno release is counted from
 # config/footprints.yaml.
 requirements:
-  memory: 400Mi
+  memory: 100Mi
 runtimes:
   - k3d
   - kind
@@ -52,6 +52,7 @@ stages:
         version: "3.9.0"
         namespace: kyverno
         platformValues: security/policy/kyverno
+        valuesFile: values/kyverno.yaml
 
 checks:
   - name: registry-ready
@@ -114,21 +115,21 @@ checks:
 
 snippets:
   - label: "The lab registry, and why it has two names"
-    description: "Installed by the scenario. Pods that talk to the registry (cosign, Trivy, Kyverno) use registry.supply-chain.svc.cluster.local:5000 through cluster DNS. The kubelet pulls through the node's containerd, which cannot resolve cluster DNS names, so pods reference the same registry as localhost:30500, a NodePort. That split is why the policy names a signature repository of its own."
+    description: "Installed by the scenario. cosign and Trivy push and read through cluster DNS as registry.supply-chain.svc.cluster.local:5000. The kubelet pulls through the node's containerd, which cannot resolve cluster DNS names, so pods reference the same registry as localhost:30500, a NodePort, and the scenario gives Kyverno's admission controller a forwarder on that address. Every image reference in a pod therefore names one registry, and the policy finds each signature next to its image."
     path: manifests/registry.yaml
   - label: "Trivy scan Job"
     description: "A one-shot scan of the build in the lab registry, lighter than running trivy-operator: no operator, no CRDs and nothing scanning the rest of the cluster. It reads the image from the supply-chain-images ConfigMap and exits 0, so findings read as a report in the Job's log rather than as a failed Job."
     path: manifests/trivy-scan-job.yaml
     exercise: true
   - label: "verifyImages ClusterPolicy, shipped in Audit"
-    description: "Admits a pod in {{.WorkloadNamespace}} only when every image carries a signature made with the key in supply-chain/cosign-keys. failureAction on the verifyImages entry is the Audit/Enforce switch, and it wins over the deprecated spec.validationFailureAction. imageReferences is \"*\" so the app's original image is covered too. repository sends signature lookups to the registry's cluster DNS name, and rekor.ignoreTlog and ctlog.ignoreSCT match a signature made offline."
+    description: "Admits a pod in {{.WorkloadNamespace}} only when every image carries a signature made with the key in supply-chain/cosign-keys. failureAction on the verifyImages entry is the Audit/Enforce switch, and it wins over the deprecated spec.validationFailureAction. imageReferences is \"*\" so the app's original image is covered too. rekor.ignoreTlog and ctlog.ignoreSCT match a signature made offline."
     path: manifests/verify-images-policy.yaml
     exercise: true
 
 references:
   - label: "Kyverno - verify images with Sigstore"
     url: "https://kyverno.io/docs/policy-types/cluster-policy/verify-images/sigstore/"
-    note: "The verifyImages fields the policy uses: keys.secret, repository, rekor.ignoreTlog and ctlog.ignoreSCT."
+    note: "The verifyImages fields the policy uses: keys.secret, imageReferences, rekor.ignoreTlog and ctlog.ignoreSCT."
   - label: "cosign - signing containers"
     url: "https://docs.sigstore.dev/cosign/signing/signing_with_containers/"
     note: "Signing by digest, and why a tag is not something you can sign."
@@ -173,7 +174,7 @@ explore:
     - "Audit admits everything. A verifyImages rule in Audit writes a policy report entry and lets the pod in, so a cluster in Audit looks exactly like one with no policy at all. 'kubectl create --dry-run=server' is how you tell them apart: it runs the whole admission chain and creates nothing."
     - "Existence is not enforcement. A policy that excludes {{.WorkloadNamespace}}, matches another namespace, or lists one registry in imageReferences looks healthy in 'kubectl get clusterpolicy' and refuses nothing. The grading probes admission for that reason."
     - "The unsigned copy has the same layers as the build you sign, pushed in a different manifest format, so it has a different digest. A signature belongs to one digest, so signing one leaves the other unsigned."
-    - "The registry has two names. Pods inside the cluster reach it as registry.supply-chain.svc.cluster.local:5000; the kubelet pulls through containerd on the node, which cannot resolve cluster DNS and speaks plain HTTP only to localhost, so pods reference localhost:30500. The policy's repository field sends Kyverno's signature lookups to the DNS name."
+    - "The registry has two names. cosign and Trivy reach it as registry.supply-chain.svc.cluster.local:5000; the kubelet pulls through containerd on the node, which cannot resolve cluster DNS and speaks plain HTTP only to localhost, so pods reference localhost:30500. Kyverno's admission controller has a forwarder on localhost:30500, so it reads signatures from the image's own repository and the policy needs no repository override."
     - "The lab signs offline: --tlog-upload=false keeps the signature out of the public Rekor log, and the policy sets rekor.ignoreTlog and ctlog.ignoreSCT to match. In production you would keep the transparency log, or sign keyless with an identity."
     - "The key pair lives in the Secret supply-chain/cosign-keys, private half included, with the password lab-signing. A real verifier only needs cosign.pub; keep the private key in a KMS or with the CI system that signs."
     - "The registry keeps images in an emptyDir. If its pod restarts, the images and signatures are gone; 'labctl scenario up supply-chain-security --force' pushes the images again and you sign again."

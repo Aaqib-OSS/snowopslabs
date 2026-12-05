@@ -33,7 +33,7 @@ Docker memory is what a fresh lab needs to run the scenario on its own
 | `gateway-api-migration` | Networking | advanced | 60m | Move a live shop from an Ingress to Gateway API: route, TLS, weighted split, cross-namespace grant, cut-over with no failed requests | 2.8 GB |
 | `security-compliance` | Security | advanced | 60m | Take Kyverno policies from Audit to Enforce and issue a certificate with cert-manager | 3.1 GB |
 | `secrets-management` | Security | intermediate | 35m | Rotate a Vault secret into a running pod through External Secrets, with no restart | 2.7 GB |
-| `supply-chain-security` | Security | advanced | 50m | Scan an image with Trivy, sign it with cosign, and admit only signed images with Kyverno | 3.0 GB |
+| `supply-chain-security` | Security | advanced | 50m | Scan an image with Trivy, sign it with cosign, and admit only signed images with Kyverno | 2.7 GB |
 | `chaos-engineering` | Reliability | advanced | 45m | Run Chaos Mesh experiments from a hypothesis and fix the weakness they find | 3.2 GB |
 | `event-driven-arch` | Data | advanced | 40m | Diagnose a Kafka consumer group falling behind and scale it to the partition count | 3.6 GB |
 | `node-drain-drill` | Day-2 operations | intermediate | 25m | Write a PodDisruptionBudget and drain a node under live traffic | 3.0 GB |
@@ -742,13 +742,16 @@ recreated, since deleting a pod does not bump the Deployment's generation.
   copy with a different digest. The references are in the ConfigMap
   `supply-chain/supply-chain-images` (`candidate`, `candidate-in-cluster`,
   `unsigned`, `original`).
-- Kyverno 3.9.0 (via Helm, on the platform values; no policy installed)
+- Kyverno 3.9.0 (via Helm, on the platform values plus a forwarder in the
+  admission controller pod; no policy installed)
 
-The registry has two names. Pods reach it as
+The registry has two names. cosign and Trivy reach it as
 `registry.supply-chain.svc.cluster.local:5000`; the kubelet pulls through
 containerd on the node, which cannot resolve cluster DNS and speaks plain HTTP
-only to `localhost`, so pods reference it as `localhost:30500` (a NodePort). The
-policy's `repository` field sends Kyverno's signature lookups to the DNS name.
+only to `localhost`, so pods reference it as `localhost:30500` (a NodePort).
+Kyverno's admission controller gets a forwarder on `localhost:30500` too, so it
+reads each signature from the image's own repository and the policy needs no
+`repository` override.
 
 **What you do:**
 1. Scan the build with a Trivy Job (`aquasec/trivy:0.58.1`) and read the HIGH
@@ -787,8 +790,9 @@ server, fails the check.
 
 **Footprint:** the registry requests 32 MiB; the Trivy Job asks for 256 MiB
 (limit 1 GiB) while it runs, and needs internet access to download its
-vulnerability database. `requirements.memory` is 400Mi, an estimate until
-measured on a lab.
+vulnerability database. Measured on a k3d lab, the registry uses about 10 MiB
+and the scan, key and signing pods add about 50 MiB while they run, so
+`requirements.memory` is 100Mi; Kyverno's own pods use about 340 MiB.
 
 **Teardown:** `scenario down` deletes the `verify-signed-images` policy, puts the
 app back on the image it ran before activation, and removes the registry with

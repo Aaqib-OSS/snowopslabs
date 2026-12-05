@@ -148,3 +148,20 @@ stage() {
   refute_called kubectl "set image"
   assert_called kubectl "delete clusterpolicy verify-signed-images"
 }
+
+# ── the address Kyverno reads signatures from ─────────────────────────────────
+
+# Kyverno's registry client dials HTTPS for any host but localhost, loopback
+# and private IPs, so the policy names no repository on the cluster DNS name
+# and the admission controller reaches the registry at the address pods name.
+@test "Kyverno reads signatures from localhost at the registry's NodePort" {
+  sc="$ROOT/scenarios/supply-chain-security"
+  run grep -E '^[[:space:]]*repository:' "$sc/manifests/verify-images-policy.yaml"
+  [ "$status" -eq 1 ]
+  node_port=$(sed -n 's/^[[:space:]]*nodePort:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$sc/manifests/registry.yaml")
+  [ -n "$node_port" ]
+  grep -q "TCP-LISTEN:$node_port,.*bind=127.0.0.1" "$sc/values/kyverno.yaml"
+  grep -q 'TCP:registry.supply-chain.svc.cluster.local:5000' "$sc/values/kyverno.yaml"
+  grep -q "NODE_REF=\"localhost:$node_port\"" "$sc/scripts/stage-images.sh"
+  grep -q 'valuesFile: values/kyverno.yaml' "$sc/scenario.yaml"
+}

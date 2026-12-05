@@ -3,12 +3,13 @@
 # next to the image it signs.
 #
 # One Service, two names for the same registry:
-#   registry.supply-chain.svc.cluster.local:5000  what pods use (cosign, Trivy,
-#                                                 Kyverno) through cluster DNS
-#   localhost:30500                               what the kubelet pulls from;
-#                                                 containerd speaks plain HTTP to
-#                                                 localhost and cannot resolve
-#                                                 cluster DNS names
+#   registry.supply-chain.svc.cluster.local:5000  what cosign and Trivy use
+#                                                 through cluster DNS
+#   localhost:30500                               what pod images name: the
+#                                                 kubelet pulls it as a NodePort
+#                                                 (containerd speaks plain HTTP
+#                                                 only to localhost), and Kyverno
+#                                                 reads it through a forwarder
 apiVersion: v1
 kind: Namespace
 metadata:

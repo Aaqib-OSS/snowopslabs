@@ -18,12 +18,6 @@ spec:
       verifyImages:
         - imageReferences: ["*"]
           failureAction: Audit
-          # Pods pull from localhost:30500, which Kyverno cannot reach from
-          # its own pod, so signatures are read from the same registry by its
-          # cluster DNS name.
-          repository: "registry.supply-chain.svc.cluster.local:5000/{{.WorkloadName}}"
-          imageRegistryCredentials:
-            allowInsecureRegistry: true
           mutateDigest: false
           verifyDigest: true
           required: true

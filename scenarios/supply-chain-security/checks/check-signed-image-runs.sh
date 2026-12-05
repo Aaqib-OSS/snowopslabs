@@ -65,8 +65,8 @@ if ! answer="$(admission_probe signed-image-probe "$candidate")"; then
   echo "FAIL: admission REFUSED a new pod running the signed build $candidate:" >&2
   printf '      %s\n' "$answer" >&2
   echo "      The running pod predates the policy. Check the policy reads the key that" >&2
-  echo "      signed it (keys.secret supply-chain/cosign-keys) and looks for signatures in" >&2
-  echo "      registry.supply-chain.svc.cluster.local:5000/$APP (verifyImages[].repository)." >&2
+  echo "      signed it (keys.secret supply-chain/cosign-keys) and that Kyverno's admission" >&2
+  echo "      controller is 2/2 ready: kubectl -n kyverno get pods" >&2
   exit 1
 fi
 
