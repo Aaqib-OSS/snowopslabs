@@ -36,6 +36,8 @@ platform:
   mesh: 100
   mesh/istio: 100
   mesh/linkerd: 100  # estimate
+  gateway: 150  # estimate
+  gateway/envoy-gateway: 150  # estimate
   logging/loki: 350  # loki + alloy-logs, estimate
   tracing/tempo: 50
 

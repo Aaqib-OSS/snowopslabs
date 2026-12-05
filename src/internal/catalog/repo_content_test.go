@@ -78,7 +78,9 @@ func TestVerifiedContentSet(t *testing.T) {
 
 	// Every scenario has been reviewed on a live cluster. A new scenario is
 	// listed here until its review passes.
-	unverifiedScenarios := map[string]bool{}
+	unverifiedScenarios := map[string]bool{
+		"gateway-api-migration": true,
+	}
 	verifiedScenarios := 0
 	for _, s := range c.Scenarios() {
 		if s.Verified {

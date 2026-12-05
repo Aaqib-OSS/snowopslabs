@@ -1,0 +1,119 @@
+# The shop's traffic, sent from inside the cluster to whichever edge EDGE names:
+# the ingress controller or the Gateway. Changing EDGE and GATEWAY_ADDR on the
+# Deployment is the cut-over. Every request carries an `edge` tag and every
+# answer is counted by the backend version that gave it, so the dashboard and
+# the cut-over check read both from Prometheus.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shop-edge-client
+  namespace: gw-shop
+data:
+  shop.js: |
+    import http from 'k6/http';
+    import { Counter } from 'k6/metrics';
+
+    const edge = __ENV.EDGE;
+    const addr = edge === 'gateway' ? __ENV.GATEWAY_ADDR : __ENV.INGRESS_ADDR;
+    const served = new Counter('shop_version');
+
+    // Only a 200 is an expected answer, so a 404 or 503 from either edge counts
+    // as a failed request.
+    http.setResponseCallback(http.expectedStatuses(200));
+
+    export const options = {
+      scenarios: {
+        shop: {
+          executor: 'constant-arrival-rate',
+          rate: 5,
+          timeUnit: '1s',
+          duration: '24h',
+          preAllocatedVUs: 5,
+          maxVUs: 20,
+        },
+      },
+    };
+
+    export default function () {
+      const res = http.get(`http://${addr}/shop/version`, {
+        headers: { Host: __ENV.SHOP_HOST },
+        tags: { client: 'shop-edge', edge: edge },
+      });
+      let version = 'none';
+      if (res.status === 200) {
+        try {
+          version = res.json('version');
+        } catch (e) {
+          version = 'unparsed';
+        }
+      }
+      served.add(1, { client: 'shop-edge', edge: edge, version: version });
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop-edge-client
+  namespace: gw-shop
+  labels:
+    app: shop-edge-client
+spec:
+  replicas: 1
+  # A new pod is Ready before the old one stops, so changing the edge leaves no
+  # gap in the traffic.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: shop-edge-client
+  template:
+    metadata:
+      labels:
+        app: shop-edge-client
+    spec:
+      containers:
+        - name: k6
+          image: grafana/k6:0.50.0
+          args:
+            - run
+            - -o
+            - experimental-prometheus-rw
+            - --no-summary
+            - /scripts/shop.js
+          env:
+            - name: EDGE
+              value: ingress
+            - name: GATEWAY_ADDR
+              value: ""
+            - name: INGRESS_ADDR
+              valueFrom:
+                configMapKeyRef:
+                  name: shop-edge
+                  key: ingress_addr
+            - name: SHOP_HOST
+              value: "shop.{{.DomainSuffix}}"
+            # A new connection per request, so a kept-alive connection cannot
+            # keep reaching an edge that has stopped routing.
+            - name: K6_NO_CONNECTION_REUSE
+              value: "true"
+            - name: K6_PROMETHEUS_RW_SERVER_URL
+              value: "http://prometheus-kube-prometheus-prometheus.{{.MonitoringNamespace}}.svc.cluster.local:9090/api/v1/write"
+            - name: K6_PROMETHEUS_RW_TREND_STATS
+              value: "p(50),p(95),p(99),max"
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+      volumes:
+        - name: scripts
+          configMap:
+            name: shop-edge-client

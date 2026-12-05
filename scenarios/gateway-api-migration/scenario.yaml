@@ -1,0 +1,224 @@
+apiVersion: scenario.snowops.net/v2
+name: gateway-api-migration
+displayName: "Ingress to Gateway API Migration"
+description: "Move a live shop from an Ingress with controller annotations to Gateway API, with no failed requests. Envoy Gateway runs beside the ingress controller. You write the Gateway and HTTPRoutes that match the Ingress (host, path, prefix rewrite), add a TLS listener signed by the lab CA, split traffic 80/20 between two releases, route to a Service in another namespace through a ReferenceGrant, then cut a steady client over to the Gateway and delete the Ingress. Each step is graded from a request through the Gateway, and the cut-over from the client's own error counts."
+category: networking
+track: kubernetes
+level: advanced
+minutes: 60
+prerequisites:
+  platform:
+    - ingress
+    - monitoring/metrics
+    - gateway
+    - security/tls/cert-manager
+  apps:
+    - "{{.WorkloadName}}"
+# Memory for this scenario's own workloads; shared releases, platform
+# components and apps are counted from config/footprints.yaml.
+requirements:
+  memory: 450Mi
+runtimes:
+  - k3d
+  - kind
+
+objectives:
+  - "Find what Envoy Gateway adds beside the ingress controller (the eg GatewayClass and the Gateway API kinds), and read the status conditions it reports on your Gateway and routes"
+  - "Write a Gateway and an HTTPRoute that serve what the Ingress serves: the same host, the /shop prefix, and the prefix stripped before the app sees it"
+  - "Add an HTTPS listener whose certificate the lab CA signed, and prove a client that trusts only that CA connects"
+  - "Split traffic 80/20 between shop-v1 and shop-v2 with backendRef weights, and confirm the split by counting responses"
+  - "Route /ops to a Service in another namespace, and see the Gateway refuse it until that namespace publishes a ReferenceGrant"
+  - "Cut a running client over from the Ingress to the Gateway with no failed requests, then delete the Ingress"
+
+stages:
+  - name: shop-baseline
+    description: The shop in namespace gw-shop (v1 and v2), the reports service in gw-ops, and an Ingress that serves /shop/ through the ingress controller
+    components:
+      - name: shop
+        type: manifest
+        path: manifests/shop.yaml
+
+      - name: legacy-edge
+        type: script
+        script: scripts/stage-legacy-edge.sh
+        uninstallScript: scripts/unstage-legacy-edge.sh
+
+  - name: traffic
+    description: A client that sends 5 requests a second to the shop through the Ingress, and the dashboard that shows where they go
+    components:
+      - name: edge-client
+        type: manifest
+        path: manifests/edge-client.yaml
+
+      - name: migration-dashboard
+        type: grafana-dashboard
+        path: dashboards/
+        namespace: "{{.MonitoringNamespace}}"
+
+checks:
+  - name: gateway-controller-ready
+    type: kubectl
+    resource: deployment/envoy-gateway
+    namespace: envoy-gateway-system
+    jsonpath: "{.status.readyReplicas}"
+    operator: ">="
+    value: "1"
+    remediation: "Envoy Gateway is a platform component this scenario does not install. Bring it up: labctl platform up gateway"
+
+  - name: shop-backends-ready
+    type: kubectl
+    resource: deployment/shop-v2
+    namespace: gw-shop
+    jsonpath: "{.status.readyReplicas}"
+    operator: ">="
+    value: "1"
+    remediation: "The shop pods are still starting, or the image is missing. Re-run with 'labctl scenario verify gateway-api-migration --watch', or look: kubectl -n gw-shop get pods"
+
+  - name: shop-traffic-flowing
+    type: promql
+    # The client sends about 5 requests a second; moving it to the Gateway
+    # restarts its pod, so the rate dips for a minute without traffic stopping.
+    query: 'sum(rate(k6_http_reqs_total{client="shop-edge"}[2m]))'
+    operator: ">"
+    value: "0.5"
+    remediation: "The client's requests are not reaching Prometheus. Give it a minute after activation, then check it runs: kubectl -n gw-shop logs deploy/shop-edge-client --tail=20"
+
+  - name: gateway-programmed
+    type: kubectl
+    resource: gateway/shop
+    namespace: gw-shop
+    jsonpath: '{.status.conditions[?(@.type=="Programmed")].status}'
+    operator: "=="
+    value: "True"
+    pending: true
+    remediation: "No Gateway named shop is Programmed yet. Apply the Gateway and HTTPRoute: labctl scenario render gateway-api-migration manifests/gateway.yaml | kubectl apply -f -. If it stays unprogrammed: kubectl -n gw-shop describe gateway shop"
+
+  - name: route-serves-host-and-path
+    type: script
+    script: checks/route-serves-host-and-path.sh
+    timeoutSeconds: 120
+    pending: true
+    remediation: "The Gateway does not yet answer GET /shop/version for the shop host the way the Ingress does. See the script's message for which part is missing, and the route's conditions: kubectl -n gw-shop describe httproute shop"
+
+  - name: tls-listener-serves-lab-cert
+    type: script
+    script: checks/tls-listener-serves-lab-cert.sh
+    timeoutSeconds: 120
+    pending: true
+    remediation: "Issue the certificate and add the HTTPS listener: labctl scenario render gateway-api-migration manifests/tls-certificate.yaml | kubectl apply -f -, wait for 'kubectl -n gw-shop get certificate shop-tls' to be Ready, then labctl scenario render gateway-api-migration manifests/gateway-tls.yaml | kubectl apply -f -"
+
+  - name: canary-split-measured
+    type: script
+    script: checks/canary-split-measured.sh
+    timeoutSeconds: 120
+    pending: true
+    remediation: "The measured split is not 80/20. Put weight 80 on shop-v1 and 20 on shop-v2 in the route's backendRefs: labctl scenario render gateway-api-migration manifests/canary-route.yaml | kubectl apply -f -"
+
+  - name: cross-namespace-route-needs-grant
+    type: script
+    script: checks/cross-namespace-route-needs-grant.sh
+    timeoutSeconds: 120
+    pending: true
+    remediation: "Route /ops to ops-report in gw-ops: labctl scenario render gateway-api-migration manifests/ops-route.yaml | kubectl apply -f -. The Gateway refuses it until gw-ops allows it: labctl scenario render gateway-api-migration manifests/reference-grant.yaml | kubectl apply -f -"
+
+  # Read from the client's own counts over the whole run, so a failure on the way
+  # (the Ingress deleted early, or the client moved before the route worked)
+  # stays on the record. The last term is empty until the client sends to the
+  # Gateway, so doing nothing cannot pass.
+  - name: cutover-without-errors
+    type: promql
+    query: '(sum(increase(k6_http_reqs_total{client="shop-edge",expected_response="false"}[{{.SinceActivation}}])) or vector(0)) / sum(increase(k6_http_reqs_total{client="shop-edge"}[{{.SinceActivation}}])) and on() (sum(rate(k6_http_reqs_total{client="shop-edge",edge="gateway"}[1m])) > 0)'
+    operator: "<"
+    value: "0.001"
+    pending: true
+    remediation: "Either the client is not sending to the Gateway yet, or requests failed on the way. Move it once the route serves: kubectl -n gw-shop set env deploy/shop-edge-client EDGE=gateway GATEWAY_ADDR=$(kubectl -n envoy-gateway-system get svc -l gateway.envoyproxy.io/owning-gateway-name=shop -o jsonpath='{.items[0].spec.clusterIP}'). Failed requests stay in the count; labctl scenario up gateway-api-migration --force starts a clean run with the Ingress back and your Gateway kept."
+
+  - name: legacy-ingress-removed
+    type: script
+    script: checks/legacy-ingress-removed.sh
+    pending: true
+    remediation: "Delete the Ingress once the cut-over check passes: kubectl -n gw-shop delete ingress shop"
+
+references:
+  - label: "Gateway API - HTTPRoute"
+    url: "https://gateway-api.sigs.k8s.io/api-types/httproute/"
+    note: "Hostnames, matches, filters (URLRewrite) and weighted backendRefs."
+  - label: "Gateway API - ReferenceGrant"
+    url: "https://gateway-api.sigs.k8s.io/api-types/referencegrant/"
+    note: "Why a route cannot reach another namespace's Service on its own, and who has to say yes."
+  - label: "Gateway API - Migrating from Ingress"
+    url: "https://gateway-api.sigs.k8s.io/guides/migrating-from-ingress/"
+    note: "What the Ingress annotations become, and why controller-specific behaviour turns into filters."
+  - label: "Envoy Gateway - HTTP routing and traffic splitting"
+    url: "https://gateway.envoyproxy.io/docs/tasks/traffic/http-routing/"
+    note: "How this implementation exposes a Gateway, and what it reports in status."
+  - label: "ingress-nginx - rewrite annotations"
+    url: "https://kubernetes.github.io/ingress-nginx/examples/rewrite/"
+    note: "The annotation form of the rewrite you replace with a filter."
+
+snippets:
+  - label: "1. Gateway and HTTPRoute for the shop"
+    description: "The Gateway names the listener (host and port), and the route attaches to it with parentRefs. The URLRewrite filter replaces the Ingress's prefix-strip annotation, which ingress-nginx and Traefik each spell differently. Apply it, then wait for the Gateway to be Programmed."
+    path: manifests/gateway.yaml
+    exercise: true
+  - label: "2. The certificate, issued by the lab CA"
+    description: "cert-manager signs the leaf and writes it into the Secret shop-tls in the shop namespace, where the Gateway listener can reference it."
+    path: manifests/tls-certificate.yaml
+    exercise: true
+  - label: "3. The Gateway with an HTTPS listener"
+    description: "Adds a second listener with TLS terminated by the Secret above. The route has no sectionName, so it serves both listeners."
+    path: manifests/gateway-tls.yaml
+    exercise: true
+  - label: "4. A weighted split between v1 and v2"
+    description: "Weights are relative parts of the total. Shift them and re-apply to promote the canary (weight 0 on v1 is a full cut-over to v2, 0 on v2 is a rollback)."
+    path: manifests/canary-route.yaml
+    exercise: true
+  - label: "5. A route to a Service in another namespace"
+    description: "The backendRef names namespace gw-ops. Until gw-ops grants it, the route's ResolvedRefs condition is False with reason RefNotPermitted and requests get a 500."
+    path: manifests/ops-route.yaml
+    exercise: true
+  - label: "6. The ReferenceGrant that permits it"
+    description: "Created in the namespace that owns the Service. It names who may reference it (HTTPRoutes in gw-shop) and what (the ops-report Service)."
+    path: manifests/reference-grant.yaml
+    exercise: true
+
+explore:
+  urls:
+    - label: "Grafana - the cut-over, failures and the canary split"
+      url: "http://grafana.{{.IngressURLSuffix}}/d/gateway-migration"
+  commands:
+    - label: "1. See the Ingress as it is, and the Gateway API resources Envoy Gateway added"
+      command: "kubectl -n gw-shop get ingress shop -o yaml && kubectl get gatewayclass && kubectl api-resources --api-group=gateway.networking.k8s.io"
+    - label: "2. Create the Gateway and HTTPRoute (snippet 1)"
+      command: "labctl scenario render gateway-api-migration manifests/gateway.yaml | kubectl apply -f -"
+    - label: "3. Wait for the Gateway, then find the Service Envoy Gateway made for it"
+      command: "kubectl -n gw-shop wait gateway/shop --for=condition=Programmed --timeout=120s && kubectl -n envoy-gateway-system get svc -l gateway.envoyproxy.io/owning-gateway-name=shop"
+    - label: "4. Ask the Gateway directly, from a pod, as the Ingress would be asked"
+      command: "kubectl -n gw-shop run probe --rm -i -q --restart=Never --image=curlimages/curl:8.11.1 --command -- curl -s -H 'Host: shop.{{.DomainSuffix}}' http://$(kubectl -n envoy-gateway-system get svc -l gateway.envoyproxy.io/owning-gateway-name=shop -o jsonpath='{.items[0].spec.clusterIP}')/shop/version"
+    - label: "5. Issue the certificate and add the HTTPS listener (snippets 2 and 3)"
+      command: "labctl scenario render gateway-api-migration manifests/tls-certificate.yaml | kubectl apply -f - && kubectl -n gw-shop wait certificate/shop-tls --for=condition=Ready --timeout=120s && labctl scenario render gateway-api-migration manifests/gateway-tls.yaml | kubectl apply -f -"
+    - label: "6. Split traffic 80/20 (snippet 4)"
+      command: "labctl scenario render gateway-api-migration manifests/canary-route.yaml | kubectl apply -f -"
+    - label: "7. Route to a Service in another namespace (snippet 5), then read why the Gateway refuses it"
+      command: "labctl scenario render gateway-api-migration manifests/ops-route.yaml | kubectl apply -f - && sleep 5 && kubectl -n gw-shop describe httproute ops"
+    - label: "8. Grant it from the namespace that owns the Service (snippet 6)"
+      command: "labctl scenario render gateway-api-migration manifests/reference-grant.yaml | kubectl apply -f -"
+    - label: "9. Cut the client over to the Gateway: this is the traffic move, and the Ingress is still there to fall back to"
+      command: "kubectl -n gw-shop set env deploy/shop-edge-client EDGE=gateway GATEWAY_ADDR=$(kubectl -n envoy-gateway-system get svc -l gateway.envoyproxy.io/owning-gateway-name=shop -o jsonpath='{.items[0].spec.clusterIP}') && kubectl -n gw-shop rollout status deploy/shop-edge-client"
+    - label: "10. Once the dashboard shows the gateway line carrying the traffic with no failures, remove the Ingress"
+      command: "kubectl -n gw-shop delete ingress shop"
+    - label: "11. Grade the whole migration"
+      command: "labctl scenario verify gateway-api-migration"
+    - label: "Watch what the Gateway reports for the route"
+      command: "kubectl -n gw-shop get httproute -o wide && kubectl -n gw-shop describe httproute shop"
+  tips:
+    - "Envoy Gateway runs beside the ingress controller, not instead of it. Its Gateways get a ClusterIP Service, so nothing takes host ports 80 and 443 from the ingress, and you reach a Gateway from inside the cluster (the checks and the traffic client do) or with kubectl port-forward."
+    - "The migration order is the lesson: build the Gateway and prove it serves while the Ingress still carries the traffic, then move the traffic, then delete the Ingress. Deleting the Ingress first, or moving the client before the route works, shows up as failed requests, and the cut-over check keeps them on the record."
+    - "An HTTPRoute that exists proves nothing. The route check sends a request to the Gateway's own Service, so only a route that serves passes, and only for the right host: a request for another host has to get a 404."
+    - "The Ingress strips /shop with a controller annotation (a Middleware on Traefik, a regex rewrite on ingress-nginx). In Gateway API it is a URLRewrite filter with ReplacePrefixMatch, the same on every implementation. If /shop/version answers 404 from the app, the prefix is reaching it."
+    - "The TLS check connects with a client that trusts only the lab CA and checks the name. A certificate you made with openssl, or one for another name, fails it even though the listener answers."
+    - "The split check counts 200 responses by the version each one reports. A 100/0 route, a 50/50 route and a route to v2 alone all fail it. It allows 20 to 60 of 200 requests on v2 for an 80/20 split, so one unlucky run does not fail a correct route."
+    - "A route to a Service in another namespace needs two things: the backendRef names the namespace, and that namespace has a ReferenceGrant. Moving the Service next to the route avoids the grant, so the check requires the Service to stay in gw-ops."
+    - "The cut-over check reads the client's failed-request count over the whole run, from activation. A cut-over that went wrong stays on the record until you start a clean run with 'labctl scenario up gateway-api-migration --force'. That puts the Ingress back and the client on it, and keeps your Gateway, routes and certificate, so you redo only the cut-over."
+    - "This works with INGRESS_PROVIDER=traefik or nginx: the lab stages the Ingress in the form the active controller understands, and the Gateway side is identical. Any other ingress class stops activation with a message."
+    - "Tear down with 'labctl scenario down gateway-api-migration': it removes the shop, the Ingress, and the Gateway, routes and certificate you applied. Envoy Gateway stays installed as a platform component."

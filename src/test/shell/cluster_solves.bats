@@ -312,6 +312,73 @@ STUB
   refute_called kubectl scale
 }
 
+# ── gateway-api-migration ────────────────────────────────────────────────────
+
+gateway_kubectl() {
+  kubectl_with <<'STUB'
+case "$*" in
+  *"get svc"*) echo 10.0.0.9 ;;
+  *"get httproute"*) printf '%s\n' "${ROUTE_STATES-True}" ;;
+esac
+exit 0
+STUB
+}
+
+# prom_answers makes every Prometheus query answer $PROM_VALUE, or nothing.
+prom_answers() {
+  stub_script curl <<'STUB'
+[ -n "$PROM_VALUE" ] && printf '{"data":{"result":[{"value":[1,"%s"]}]}}' "$PROM_VALUE"
+exit 0
+STUB
+}
+
+@test "gateway-api: builds the Gateway, TLS, split and grant, moves the client, then deletes the Ingress" {
+  solve_copy gateway-api-migration
+  gateway_kubectl
+  prom_answers
+  PROM_VALUE=5 run "$SOLVE"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^rendered: ' "$APPLIED")" -eq 6 ]
+  [ "$(sed -n 1p "$APPLIED")" = "rendered: manifests/gateway.yaml" ]
+  grep -q "rendered: manifests/canary-route.yaml" "$APPLIED"
+  [ "$(tail -1 "$APPLIED")" = "rendered: manifests/reference-grant.yaml" ]
+  in_order kubectl "wait gateway/shop" "wait certificate/shop-tls" "wait gateway/shop" \
+    "set env deployment/shop-edge-client EDGE=gateway GATEWAY_ADDR=10.0.0.9" \
+    "delete ingress shop"
+}
+
+@test "gateway-api: deletes the Ingress only after the client's requests reach the Gateway" {
+  solve_copy gateway-api-migration
+  gateway_kubectl
+  prom_answers
+  PROM_VALUE=5 run "$SOLVE"
+  [ "$status" -eq 0 ]
+  query=$(grep -n 'edge="gateway"' "$STUB_LOG" | tail -1 | cut -d: -f1)
+  delete=$(grep -n 'delete ingress shop' "$STUB_LOG" | cut -d: -f1)
+  [ -n "$query" ] && [ "$query" -lt "$delete" ]
+}
+
+@test "gateway-api: keeps the Ingress when no request ever reaches the Gateway" {
+  solve_copy gateway-api-migration
+  gateway_kubectl
+  prom_answers
+  PROM_VALUE="" run "$SOLVE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"the client sending to the Gateway did not happen"* ]] || false
+  refute_called kubectl "delete ingress"
+}
+
+@test "gateway-api: does not move the client while a route reference is refused" {
+  solve_copy gateway-api-migration
+  gateway_kubectl
+  prom_answers
+  ROUTE_STATES=False PROM_VALUE=5 run "$SOLVE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"every route reference resolving did not happen"* ]] || false
+  refute_called kubectl "set env"
+  refute_called kubectl "delete ingress"
+}
+
 # ── gitops-cicd ──────────────────────────────────────────────────────────────
 
 # git clones a seed repo and keeps a copy of each file at every commit.
