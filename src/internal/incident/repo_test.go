@@ -62,6 +62,7 @@ var shippedFaults = []string{
 	"probe-misconfigured",
 	"service-selector-broken",
 	"stray-pod-behind-service",
+	"tls-cert-renewal-failed",
 	"webhook-cert-expired",
 }
 
@@ -100,6 +101,18 @@ const stubKubectl = `#!/usr/bin/env bash
 # Stub: log calls, return empty for reads, succeed for writes.
 echo "$@" >> "$KUBECTL_LOG"
 if [ "$1" = "apply" ]; then cat > /dev/null 2>&1 || true; fi
+# A fault that issues from the lab CA reads the ingress host and the CA key pair,
+# made on first use.
+lab_ca() {
+  [ -f "$STUB_CA_DIR/ca.crt" ] || openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=lab-ca \
+    -keyout "$STUB_CA_DIR/ca.key" -out "$STUB_CA_DIR/ca.crt" >/dev/null 2>&1
+}
+case "$*" in
+  *"get ingress"*"rules[0].host"*) printf 'app.lab.test' ;;
+  *"get clusterissuer lab-ca-issuer"*"spec.ca.secretName"*) printf 'lab-ca-secret' ;;
+  *"get secret lab-ca-secret"*'tls\.crt'*) lab_ca; base64 < "$STUB_CA_DIR/ca.crt" | tr -d '\n' ;;
+  *"get secret lab-ca-secret"*'tls\.key'*) lab_ca; base64 < "$STUB_CA_DIR/ca.key" | tr -d '\n' ;;
+esac
 exit 0
 `
 
@@ -115,6 +128,7 @@ func runWithStubKubectl(t *testing.T, script string) (string, string, error) {
 	cmd.Env = append(os.Environ(),
 		"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"KUBECTL_LOG="+logFile,
+		"STUB_CA_DIR="+binDir,
 		// With no cluster, a script waiting for its symptom or sampling the
 		// workload would wait out each interval. These skip the waits.
 		"FAULT_WAIT_SECONDS=0",

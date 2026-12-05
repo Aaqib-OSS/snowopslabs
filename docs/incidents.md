@@ -56,6 +56,7 @@ you want it.
 | `network-blackhole` | high | Every request through the ingress fails, yet the pods are Running and Ready, the logs are quiet and nothing was deployed. |
 | `stray-pod-behind-service` | high | A steady fraction of requests fails, not all of them. Every pod is Ready and the app's own error panel is flat. |
 | `dns-egress-blocked` | high | After a security hardening, most requests fail with 502. `/health` answers, every pod is Ready, and the dependency the app calls is healthy from anywhere else. |
+| `tls-cert-renewal-failed` | high | Users get certificate errors on the app's HTTPS host: the certificate has expired. Every pod is Ready, the app answers, and cert-manager was supposed to renew it. |
 
 ### Resources
 

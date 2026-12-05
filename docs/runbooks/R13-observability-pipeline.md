@@ -180,6 +180,15 @@ CLI output being in ms. A panel labelled `ms` is wrong by 1000×.
 **Apps export OTLP to Grafana Alloy, never straight to the backend.** Alloy
 forwards to Tempo - see [ADR-0012](../adr/0012-alloy-as-trace-collector.md).
 
+**cert-manager is scraped through its chart's ServiceMonitor, and only when
+`monitoring/metrics` was installed first.** The chart skips the ServiceMonitor
+when the Prometheus CRDs are missing, so a lab that installed cert-manager
+first has no `certmanager_*` series. The values set `honorLabels: true` so a
+series keeps its certificate's namespace (otherwise it arrives as
+`exported_namespace`) and label the monitor `release: prometheus`. To
+recover an existing lab, run `labctl platform up security/tls` again.
+`tls-cert-renewal-failed` pages on `certmanager_certificate_ready_status`.
+
 **Chaos Mesh ships no ServiceMonitor**, and its `prometheus.serviceMonitor`
 values key does not exist in the chart - setting it is silently ignored, so the
 chaos panels stay blank forever. Declare the scrape yourself against

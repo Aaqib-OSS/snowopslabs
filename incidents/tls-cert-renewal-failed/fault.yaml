@@ -1,0 +1,42 @@
+name: tls-cert-renewal-failed
+verified: true
+displayName: "TLS certificate renewal failed: browsers reject the host"
+description: "Users report certificate errors on {{.WorkloadName}}'s HTTPS host: the browser rejects the certificate, and `curl -vk` shows it expired yesterday. The pods are Ready and the app answers behind the ingress. cert-manager was supposed to renew this certificate, and nobody touched the ingress."
+category: network
+severity: high
+track: kubernetes
+level: intermediate
+minutes: 20
+target:
+  namespace: "{{.WorkloadNamespace}}"
+  workload: "{{.WorkloadName}}"
+prerequisites:
+  platform:
+    - ingress
+    - monitoring/metrics
+    - security/tls
+  apps:
+    - "{{.WorkloadName}}"
+detection:
+  name: certificate-renewed-and-served
+  type: script
+  script: checks/resolved.sh
+  timeoutSeconds: 30
+expectAlert: LabFaultCertificateNotReady
+
+references:
+  - label: "cert-manager - Certificate resources"
+    url: "https://cert-manager.io/docs/usage/certificate/"
+    note: "How a Certificate names its issuer and Secret, and when cert-manager renews it."
+  - label: "cert-manager - Troubleshooting issuing"
+    url: "https://cert-manager.io/docs/faq/troubleshooting/"
+    note: "Follow Certificate, CertificateRequest and Issuer in that order to find why a request is not signed."
+  - label: "cert-manager - CA issuer"
+    url: "https://cert-manager.io/docs/configuration/ca/"
+    note: "A CA issuer signs with the key pair in a Secret, and is not Ready while that Secret is missing."
+  - label: "cert-manager - Manually trigger a renewal"
+    url: "https://cert-manager.io/docs/usage/certificate/#actions-triggering-private-key-rotation"
+    note: "cmctl renew, or deleting the Secret, makes cert-manager issue again."
+  - label: "Kubernetes - Ingress TLS"
+    url: "https://kubernetes.io/docs/concepts/services-networking/ingress/#tls"
+    note: "The ingress serves whatever certificate is in the Secret that spec.tls names."

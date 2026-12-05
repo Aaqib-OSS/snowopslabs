@@ -39,9 +39,15 @@ cainjector:
       cpu: 50m
       memory: 64Mi
 
-# Prometheus monitoring
+# Prometheus monitoring. The chart renders the ServiceMonitor only when the
+# Prometheus CRDs exist, so monitoring/metrics installs before this component.
+# honorLabels keeps each certificate's own namespace on its series, which the
+# certificate alerts select on.
 prometheus:
   enabled: true
   servicemonitor:
     enabled: true
     namespace: monitoring
+    honorLabels: true
+    labels:
+      release: prometheus

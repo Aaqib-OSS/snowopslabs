@@ -1,0 +1,9 @@
+# A CA issuer whose key pair Secret does not exist, so the issuer is never Ready
+# and every request made to it stays unsigned.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: internal-ca-issuer
+spec:
+  ca:
+    secretName: internal-ca-secret

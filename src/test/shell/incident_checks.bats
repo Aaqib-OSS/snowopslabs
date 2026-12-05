@@ -1084,3 +1084,168 @@ STUB
   [ "$status" -ne 0 ]
   [[ "$output" == *"scaled to 0 replicas"* ]] || false
 }
+
+# ── tls-cert-renewal-failed ───────────────────────────────────────────────────
+
+# tls_pki makes, once per file, the certificates the check reads, with real
+# openssl: the lab CA; valid.crt (signed by it, 90 days); expired.crt (signed by
+# it, ran out in 2024); fake.crt (self-signed, claims to be lab-ca, valid for
+# ten years, the pasted-by-hand certificate).
+tls_pki() {
+  PKI="$BATS_FILE_TMPDIR/tls-pki"
+  export PKI
+  [ ! -f "$PKI/fake.crt" ] || return 0
+  mkdir -p "$PKI"
+  : >"$PKI/index.txt"
+  echo 01 >"$PKI/serial"
+  printf '%s\n' '[ req ]' 'distinguished_name = dn' 'prompt = no' '[ dn ]' 'CN = cart.lab.test' \
+    '[ ca ]' 'default_ca = lab' '[ lab ]' "database = $PKI/index.txt" "new_certs_dir = $PKI" \
+    "serial = $PKI/serial" 'default_md = sha256' 'policy = any' 'unique_subject = no' \
+    '[ any ]' 'commonName = supplied' >"$PKI/openssl.cnf"
+  openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj /CN=lab-ca \
+    -keyout "$PKI/ca.key" -out "$PKI/ca.crt" >/dev/null 2>&1
+  openssl req -new -newkey rsa:2048 -nodes -subj /CN=cart.lab.test \
+    -keyout "$PKI/leaf.key" -out "$PKI/leaf.csr" >/dev/null 2>&1
+  openssl x509 -req -in "$PKI/leaf.csr" -CA "$PKI/ca.crt" -CAkey "$PKI/ca.key" -CAcreateserial \
+    -days 90 -out "$PKI/valid.crt" >/dev/null 2>&1
+  openssl ca -batch -notext -config "$PKI/openssl.cnf" -cert "$PKI/ca.crt" -keyfile "$PKI/ca.key" \
+    -in "$PKI/leaf.csr" -out "$PKI/expired.crt" -startdate 240101000000Z -enddate 240401000000Z >/dev/null 2>&1
+  openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj /CN=lab-ca \
+    -keyout "$PKI/fake.key" -out "$PKI/fake.crt" >/dev/null 2>&1
+}
+
+# SERVED names the certificate in the ingress's Secret (valid, expired or
+# fake; empty for a Secret with none). INGRESS_TLS is "<secret>|<hosts>" for
+# the ingress's tls section. CERTS is "<name>|<secret>|<Ready>|<issuer
+# kind>|<issuer name>" for each Certificate. ISSUER_READY is the Ready status of
+# the issuer the Certificate names; LAB_CA_SECRET is the key pair Secret of the
+# working issuer, empty when the issuer is gone.
+tls_stub() {
+  tls_pki
+  stub_script kubectl <<'STUB'
+[ "${CLUSTER:-up}" = up ] || { echo "The connection to the server was refused" >&2; exit 1; }
+cert_b64() { base64 <"$PKI/$1.crt" | tr -d '\n'; }
+case "$*" in
+  *"get ingress"*"rules[0].host"*) printf '%s' "${INGRESS_HOST-cart.lab.test}" ;;
+  *"get ingress"*"spec.tls[*]"*)
+    tls="${INGRESS_TLS-cart-tls-secret|cart.lab.test}"
+    [ -z "$tls" ] || printf '%s\n' "$tls"
+    ;;
+  *"get clusterissuer lab-ca-issuer"*"spec.ca.secretName"*) printf '%s' "${LAB_CA_SECRET-lab-ca-secret}" ;;
+  *"get secret lab-ca-secret"*) cert_b64 ca ;;
+  *"get secret"*) [ -z "${SERVED-valid}" ] || cert_b64 "${SERVED-valid}" ;;
+  *"get certificate"*"message"*) printf 'Issuing certificate as Secret does not exist' ;;
+  *"get certificate"*) printf '%s\n' "${CERTS-cart-tls|cart-tls-secret|True|ClusterIssuer|lab-ca-issuer}" ;;
+  *"get clusterissuer"*"Ready"*) printf '%s' "${ISSUER_READY-True}" ;;
+  *"get issuer"*"Ready"*) printf '%s' "${ISSUER_READY-True}" ;;
+esac
+STUB
+}
+
+@test "tls-cert-renewal-failed passes when the ingress serves an unexpired lab CA certificate that a Ready Certificate renews" {
+  tls_stub
+  check tls-cert-renewal-failed
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [[ "$output" == *"OK: cart.lab.test is served with a lab CA certificate"* ]] || false
+}
+
+@test "tls-cert-renewal-failed passes when the learner gave the broken issuer its CA Secret, and when the Certificate uses a namespaced Issuer" {
+  tls_stub
+  CERTS='cart-tls|cart-tls-secret|True|ClusterIssuer|internal-ca-issuer' check tls-cert-renewal-failed
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  CERTS='cart-tls|cart-tls-secret|True|Issuer|lab-ca' check tls-cert-renewal-failed
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "tls-cert-renewal-failed passes when the learner renamed the Certificate and its Secret, as long as the ingress serves them" {
+  tls_stub
+  INGRESS_TLS='cart-cert|cart.lab.test' CERTS='renewed|cart-cert|True|ClusterIssuer|lab-ca-issuer' check tls-cert-renewal-failed
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "tls-cert-renewal-failed fails the untouched lab: the served certificate is expired and the Certificate is not Ready" {
+  tls_stub
+  SERVED=expired ISSUER_READY=False CERTS='cart-tls|cart-tls-secret|False|ClusterIssuer|internal-ca-issuer' check tls-cert-renewal-failed
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"certificate served for cart.lab.test is expired"* ]] || false
+  [[ "$output" == *"notAfter=Apr  1 00:00:00 2024"* ]] || false
+}
+
+@test "tls-cert-renewal-failed fails the wrong fix: a hand-made self-signed certificate with a long expiry in the Secret" {
+  tls_stub
+  SERVED=fake check tls-cert-renewal-failed
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"was not signed by the lab CA"* ]] || false
+  SERVED=fake CERTS='cart-tls|cart-tls-secret|False|ClusterIssuer|internal-ca-issuer' ISSUER_READY=False check tls-cert-renewal-failed
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"was not signed by the lab CA"* ]] || false
+}
+
+@test "tls-cert-renewal-failed fails the wrong fix: the broken issuer given a new CA of its own, and says to use the lab CA's key pair" {
+  tls_stub
+  SERVED=fake CERTS='cart-tls|cart-tls-secret|True|ClusterIssuer|internal-ca-issuer' ISSUER_READY=True check tls-cert-renewal-failed
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"was not signed by the lab CA"* ]] || false
+  [[ "$output" == *"give the issuer the lab CA's key pair"* ]] || false
+  [[ "$output" != *"not renewed by anything"* ]] || false
+}
+
+@test "tls-cert-renewal-failed fails the wrong fix: TLS removed from the ingress" {
+  tls_stub
+  INGRESS_TLS= check tls-cert-renewal-failed
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"has no tls section"* ]] || false
+  [[ "$output" == *"plain HTTP"* ]] || false
+}
+
+@test "tls-cert-renewal-failed fails when the ingress's tls section does not cover its host" {
+  tls_stub
+  INGRESS_TLS='cart-tls-secret|other.lab.test' check tls-cert-renewal-failed
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no tls entry of ingress shop/cart covers cart.lab.test"* ]] || false
+}
+
+@test "tls-cert-renewal-failed fails a valid lab CA certificate pasted into the Secret while the Certificate still cannot be issued" {
+  tls_stub
+  CERTS='cart-tls|cart-tls-secret|False|ClusterIssuer|internal-ca-issuer' ISSUER_READY=False check tls-cert-renewal-failed
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Certificate shop/cart-tls is not Ready"* ]] || false
+  [[ "$output" == *"Secret does not exist"* ]] || false
+}
+
+@test "tls-cert-renewal-failed fails a Ready Certificate whose issuer still cannot sign, because the next renewal would fail" {
+  tls_stub
+  CERTS='cart-tls|cart-tls-secret|True|ClusterIssuer|internal-ca-issuer' ISSUER_READY=False check tls-cert-renewal-failed
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"internal-ca-issuer, which is not Ready"* ]] || false
+}
+
+@test "tls-cert-renewal-failed fails when no Certificate manages the Secret the ingress serves" {
+  tls_stub
+  CERTS='other|other-secret|True|ClusterIssuer|lab-ca-issuer' check tls-cert-renewal-failed
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no Certificate in shop manages Secret cart-tls-secret"* ]] || false
+  CERTS= check tls-cert-renewal-failed
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no Certificate in shop manages Secret cart-tls-secret"* ]] || false
+}
+
+@test "tls-cert-renewal-failed fails when the Secret was deleted and cert-manager cannot reissue it from the broken issuer" {
+  tls_stub
+  SERVED= ISSUER_READY=False CERTS='cart-tls|cart-tls-secret|False|ClusterIssuer|internal-ca-issuer' check tls-cert-renewal-failed
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"has no certificate"* ]] || false
+}
+
+@test "tls-cert-renewal-failed fails with a reason when the Secret holds no certificate, the lab CA is gone or the cluster cannot answer" {
+  tls_stub
+  SERVED= check tls-cert-renewal-failed
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"has no certificate"* ]] || false
+  LAB_CA_SECRET= check tls-cert-renewal-failed
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"could not read the lab CA"* ]] || false
+  CLUSTER=down check tls-cert-renewal-failed
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"could not read ingress shop/cart"* ]] || false
+}
