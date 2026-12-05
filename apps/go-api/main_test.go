@@ -377,3 +377,48 @@ func TestUpstreamTimeouts_AnswerBeforeTheProbeAndTheServerGiveUp(t *testing.T) {
 		})
 	}
 }
+
+func TestResponseCache_GrowsWithTrafficUpToItsCap(t *testing.T) {
+	const perMiB = (1 << 20) / responseCacheEntryBytes
+	tests := []struct {
+		name     string
+		mb       int
+		requests int
+		want     int
+	}{
+		{"off: nothing is kept", 0, 50, 0},
+		{"memory grows with each response", 1, 10, 10 * responseCacheEntryBytes},
+		{"memory stops at the cap", 1, 5 * perMiB, 1 << 20},
+		{"a larger cap holds more", 2, 5 * perMiB, 2 << 20},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := newResponseCache(tt.mb)
+			for range tt.requests {
+				c.add([]byte(`{"service":"go-api"}`))
+			}
+			if got := c.heldBytes(); got != tt.want {
+				t.Errorf("held %d bytes, want %d", got, tt.want)
+			}
+			if c != nil && c.entries[0][responseCacheEntryBytes-1] == 0 {
+				t.Error("the end of an entry was never written, so its pages may not count as used memory")
+			}
+		})
+	}
+}
+
+func TestRoot_KeepsEachResponseInTheCache(t *testing.T) {
+	handlerEnv(t, "")
+	old := responses
+	responses = newResponseCache(1)
+	t.Cleanup(func() { responses = old })
+
+	for range 3 {
+		if code, body := serve(t, handleRoot, "/"); code != http.StatusOK {
+			t.Fatalf("status = %d: %v", code, body)
+		}
+	}
+	if got, want := responses.heldBytes(), 3*responseCacheEntryBytes; got != want {
+		t.Errorf("cache holds %d bytes after 3 requests, want %d", got, want)
+	}
+}

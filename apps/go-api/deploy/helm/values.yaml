@@ -92,6 +92,10 @@ env:
   READINESS_FAILURE: "false"
   SHUTDOWN_TIMEOUT: "30s"
 
+# responseCacheMb: MiB "/" keeps of recent responses (RESPONSE_CACHE_MB). The
+# app's memory climbs with the traffic it serves until it reaches this cap.
+responseCacheMb: 8
+
 # Behaviour switches for faults and scenarios. Each is off at its default and
 # sets nothing in the pod then.
 # upstreamURL: a dependency "/" and "/ready" call on every request (UPSTREAM_URL).

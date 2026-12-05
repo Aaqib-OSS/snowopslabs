@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -57,6 +58,9 @@ var (
 	// CPU_WORK_MS is the CPU work "/" does per request, in milliseconds of an
 	// unthrottled core.
 	cpuWorkMS = getIntEnv("CPU_WORK_MS", 0)
+	// RESPONSE_CACHE_MB caps the memory "/" spends keeping recent responses,
+	// so the app's memory climbs with the traffic it serves until the cap.
+	responses = newResponseCache(getIntEnv("RESPONSE_CACHE_MB", 0))
 
 	upstreamClient = &http.Client{}
 	// upstreamTimeout bounds the call "/" makes. It stays under the server's
@@ -283,7 +287,60 @@ func handleRoot(w http.ResponseWriter, r *http.Request) {
 		}
 		body["upstreamStatus"] = code
 	}
-	respondJSON(w, http.StatusOK, body)
+	encoded, _ := json.Marshal(body)
+	responses.add(encoded)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(append(encoded, '\n'))
+}
+
+// responseCacheEntryBytes is the memory one cached response takes.
+const responseCacheEntryBytes = 16 << 10
+
+// responseCache keeps the most recent responses in a fixed-size ring. A nil
+// cache keeps nothing.
+type responseCache struct {
+	mu      sync.Mutex
+	entries [][]byte
+	next    int
+}
+
+// newResponseCache returns a cache holding at most mb MiB, or nil when mb is 0.
+func newResponseCache(mb int) *responseCache {
+	n := (mb << 20) / responseCacheEntryBytes
+	if n <= 0 {
+		return nil
+	}
+	return &responseCache{entries: make([][]byte, n)}
+}
+
+// add stores body, repeated to fill a whole entry so every page of it is
+// written and counts against the container's memory.
+func (c *responseCache) add(body []byte) {
+	if c == nil || len(body) == 0 {
+		return
+	}
+	entry := make([]byte, responseCacheEntryBytes)
+	for i := 0; i < len(entry); i += copy(entry[i:], body) {
+	}
+	c.mu.Lock()
+	c.entries[c.next] = entry
+	c.next = (c.next + 1) % len(c.entries)
+	c.mu.Unlock()
+}
+
+// heldBytes is the memory the cache holds now.
+func (c *responseCache) heldBytes() int {
+	if c == nil {
+		return 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	held := 0
+	for _, e := range c.entries {
+		held += len(e)
+	}
+	return held
 }
 
 // statusRecorder captures the response status so the access log can report it.

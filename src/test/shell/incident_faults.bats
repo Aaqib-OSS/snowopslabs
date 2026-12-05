@@ -88,6 +88,12 @@ case "$*" in
       echo "cart-abc ${TOP_CPU-5m} ${WORKING_SET-20Mi}"
     fi
     ;;
+  # OOM_PODS: pods that show an OOMKill from the second look on, i.e. after
+  # inject has noted the ones already in that state
+  *"get pods"*"lastState.terminated.reason"*)
+    echo x >>"$STUB_DIR/oom.calls"
+    if [ -n "${OOM_PODS-}" ] && [ "$(wc -l <"$STUB_DIR/oom.calls")" -gt 1 ]; then printf '%s\n' "$OOM_PODS"; fi
+    ;;
   *"get deploy"*"resources.limits.memory}"*) printf '%s' "${MEM_LIMIT-}" ;;
   *"get deploy"*"resources.requests.memory}"*) printf '%s' "${MEM_REQUEST-}" ;;
 
@@ -608,6 +614,11 @@ EOF
   assert_called kubectl "set resources deploy/cart --limits=memory=32Mi --requests=memory=16Mi"
 }
 
+@test "oom-kill: a cold reading from a just-rolled pod does not size a limit it cannot start under" {
+  WORKING_SET=2Mi inject oom-kill
+  assert_called kubectl "set resources deploy/cart --limits=memory=12Mi --requests=memory=6Mi"
+}
+
 @test "oom-kill: normal output does not reveal sizing details" {
   inject oom-kill
   [ "$status" -eq 0 ]
@@ -625,7 +636,18 @@ EOF
   [[ "$output" == *"working set"* ]] || false
 }
 
+# fake_clock makes `date +%s` advance 10 seconds on every call, so a wait on
+# the wall clock runs out without the test waiting.
+fake_clock() {
+  stub_script date <<'STUB'
+n="$(cat "$STUB_DIR/clock" 2>/dev/null || echo 1000)"
+echo $((n + 10)) >"$STUB_DIR/clock"
+echo "$n"
+STUB
+}
+
 @test "oom-kill: normal output hides retry sizing details" {
+  fake_clock
   run env FAULT_WAIT_SECONDS=30 bash "$ROOT/incidents/oom-kill/inject.sh"
   [ "$status" -ne 0 ]
   case "$output" in
@@ -636,15 +658,48 @@ EOF
   esac
 }
 
-@test "oom-kill: a second inject changes nothing" {
-  RECORD_original_limit=256Mi MEM_LIMIT=60Mi inject oom-kill
+@test "oom-kill: a fault that never bites is rolled back before the deadline" {
+  fake_clock
+  MEM_LIMIT=256Mi MEM_REQUEST=128Mi run env FAULT_WAIT_SECONDS=120 bash "$ROOT/incidents/oom-kill/inject.sh"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"The lab is back as it was"* ]] || false
+  assert_called kubectl "delete configmap labfault-oom-kill"
+  assert_called kubectl "delete job traffic-k6"
+}
+
+@test "oom-kill: a limit that has not bitten after a round is halved" {
+  fake_clock
+  run env FAULT_WAIT_SECONDS=200 FAULT_ROUND_SECONDS=30 bash "$ROOT/incidents/oom-kill/inject.sh"
+  assert_called kubectl "set resources deploy/cart --limits=memory=60Mi"
+  assert_called kubectl "set resources deploy/cart --limits=memory=30Mi"
+  assert_called kubectl "--from-literal=fault-limit=30Mi"
+}
+
+@test "oom-kill: no rollout wait runs past the deadline" {
+  fake_clock
+  run env FAULT_WAIT_SECONDS=200 FAULT_ROUND_SECONDS=30 bash "$ROOT/incidents/oom-kill/inject.sh"
+  ! grep -E 'rollout status deploy/cart --timeout=(9[1-9]|[1-9][0-9]{2,})s' "$STUB_LOG" || false
+  assert_called kubectl "rollout status deploy/cart --timeout=90s"
+  assert_called kubectl "rollout status deploy/cart --timeout=60s"
+}
+
+@test "oom-kill: a new OOMKilled pod ends the wait" {
+  fake_clock
+  OOM_PODS="cart-new=OOMKilled" run env FAULT_WAIT_SECONDS=120 bash "$ROOT/incidents/oom-kill/inject.sh"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"Done."* ]] || false
+  refute_called kubectl "delete configmap labfault-oom-kill"
+}
+
+@test "oom-kill: a second inject changes nothing, even after the limit was tightened" {
+  RECORD_original_limit=256Mi RECORD_fault_limit=15Mi MEM_LIMIT=15Mi inject oom-kill
   [ "$status" -eq 0 ]
   [[ "$output" == *"already injected"* ]] || false
   refute_called kubectl "set resources"
 }
 
 @test "oom-kill: a record left by a hand fix does not stop a new inject" {
-  RECORD_original_limit=256Mi MEM_LIMIT=256Mi inject oom-kill
+  RECORD_original_limit=256Mi RECORD_fault_limit=15Mi MEM_LIMIT=512Mi inject oom-kill
   [ "$status" -eq 0 ]
   assert_called kubectl "set resources deploy/cart --limits=memory=60Mi"
 }
@@ -670,6 +725,11 @@ EOF
   [[ "$output" == *"No record of the original memory settings"* ]] || false
   refute_called kubectl "set resources"
   refute_called kubectl "patch"
+}
+
+@test "oom-kill: resolve waits for its rollout only as long as it is told" {
+  RECORD_original_limit=256Mi RECORD_original_request=128Mi run env ROLLOUT_TIMEOUT_SECONDS=45 bash "$ROOT/incidents/oom-kill/resolve.sh"
+  assert_called kubectl "rollout status deploy/cart --timeout=45s"
 }
 
 @test "oom-kill: resolve stops the traffic inject started" {

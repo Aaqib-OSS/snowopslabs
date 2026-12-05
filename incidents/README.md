@@ -211,6 +211,10 @@ Pages land in the in-cluster **pager** (`labctl service up pager`) unless
    namespace takes the name it would have in a real cluster
    (`default-deny-ingress`, not `labfault-…`) and no `labfault` label;
    `resolve.sh` finds it again through the fault's record.
+8. **`inject.sh` finishes inside the `incident.inject` run timeout (5
+   minutes)**, counting every rollout and wait on the wall clock. A fault that
+   waits for its symptom and does not see it in time runs its own `resolve.sh`
+   and exits non-zero, so a failed inject never leaves the lab half changed.
 
 ## Testing a fault
 

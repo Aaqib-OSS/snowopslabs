@@ -434,8 +434,17 @@ func TestIncident_InjectNeedsThePrerequisiteApps(t *testing.T) {
 func TestIncident_FailedInjectIsNotRecorded(t *testing.T) {
 	l := newTerminal(t)
 	l.Write(t, "incidents/"+labtest.Fault+"/inject.sh", "#!/usr/bin/env bash\nexit 4\n")
-	if r := l.run("incident", "inject", labtest.Fault); r.err == nil {
+	r := l.run("incident", "inject", labtest.Fault)
+	if r.err == nil {
 		t.Fatal("the failing inject reported success")
+	}
+	if want := "Put the lab back with: labctl incident resolve " + labtest.Fault; !strings.Contains(r.stderr, want) {
+		t.Errorf("a failed inject does not say how to undo it; want %q in:\n%s", want, r.stderr)
+	}
+	// The run history hides a silent fault's name, so the advice must give it.
+	silent := l.run("incident", "inject", labtest.Fault, "--silent")
+	if silent.err == nil || !strings.Contains(silent.stderr, "labctl incident resolve "+labtest.Fault) {
+		t.Errorf("a failed silent inject does not say how to undo it:\n%s", silent.stderr)
 	}
 	if r := l.mustRun("incident", "status"); !strings.Contains(r.stdout, "No incident is active") {
 		t.Errorf("a failed inject left an incident active:\n%s", r.stdout)
