@@ -59,7 +59,7 @@ in_order() {
   ! grep -q "kind: Middleware" "$APPLIED"
   grep -q 'nginx.ingress.kubernetes.io/use-regex: "true"' "$APPLIED"
   grep -q 'nginx.ingress.kubernetes.io/rewrite-target: /$2' "$APPLIED"
-  grep -q 'path: /shop(/|$)(.*)' "$APPLIED"
+  grep -qF 'path: /shop(/|$)(.*)' "$APPLIED"
   grep -q "ingressClassName: nginx" "$APPLIED"
   assert_called kubectl "--from-literal=ingress_addr=ingress-nginx-controller.ingress-nginx.svc.cluster.local"
 }
