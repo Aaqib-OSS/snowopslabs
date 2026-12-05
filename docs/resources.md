@@ -31,6 +31,7 @@ against:
 | gateway-api-migration | 2.8 GB | Envoy Gateway, cert-manager; an estimate until measured on a lab |
 | cluster-upgrade-drill | 2.9 GB | adds a second agent node while it runs; runs alone |
 | node-drain-drill | 3.0 GB | adds a second agent node while it runs |
+| supply-chain-security | 3.0 GB | Kyverno, a lab registry, a Trivy Job while it scans; an estimate until measured on a lab |
 | security-compliance | 3.1 GB | Kyverno, cert-manager |
 | chaos-engineering | 3.2 GB | Chaos Mesh, plus the stress it applies |
 | gitops-cicd | 3.2 GB | Argo CD |
