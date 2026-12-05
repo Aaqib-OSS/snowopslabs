@@ -189,7 +189,9 @@ the firing alert to the in-cluster pager (`labctl service up pager`), or to
 
 `incident status` reports whether the page fired by querying Alertmanager at
 `ALERTMANAGER_URL`, defaulting to `http://alertmanager.<DOMAIN_SUFFIX>` through
-the ingress the metrics provider creates.
+the ingress the metrics provider creates. Only an alert that started after the
+inject counts: Alertmanager keeps the alert from an earlier run of the same
+fault active for a few minutes, and that page is not this run's.
 
 REST: `GET /api/v2/incidents`,
 `POST /api/v2/incidents/{name}/inject[?app&silent&force]`,

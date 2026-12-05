@@ -856,7 +856,7 @@ func (e *Engine) Status(ctx context.Context, runner *checks.Runner, user string)
 
 	res := &StatusResult{Active: active, Fault: f, Check: result, Resolved: result.Pass}
 	if f.ExpectAlert != "" {
-		res.Alert = queryAlert(ctx, runner.HTTPClient, e.AlertmanagerURL, f.ExpectAlert)
+		res.Alert = queryAlert(ctx, runner.HTTPClient, e.AlertmanagerURL, f.ExpectAlert, active.InjectedAt)
 	}
 	if result.Pass {
 		e.finishRun(active, f, "manual", user)
