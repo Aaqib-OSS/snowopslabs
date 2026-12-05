@@ -90,7 +90,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{container!=\"\"}[5m]))",
+          "expr": "sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{container!=\"\", namespace=~\"$namespace\"}[5m]))",
           "format": "time_series",
           "hide": false,
           "legendFormat": "{{ namespace }} / {{ pod }}",
@@ -150,7 +150,30 @@
           },
           "unit": "bytes"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    10
+                  ]
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 9,
@@ -171,11 +194,18 @@
       },
       "targets": [
         {
-          "expr": "sum by (namespace, pod) (container_memory_working_set_bytes{container!=\"\"})",
+          "expr": "sum by (namespace, pod) (container_memory_working_set_bytes{container!=\"\", namespace=~\"$namespace\"})",
           "format": "time_series",
           "hide": false,
           "legendFormat": "{{ namespace }} / {{ pod }}",
           "refId": "A"
+        },
+        {
+          "expr": "max by (namespace, pod) (kube_pod_container_resource_limits{resource=\"memory\", namespace=~\"$namespace\"})",
+          "format": "time_series",
+          "hide": false,
+          "legendFormat": "{{ namespace }} / {{ pod }} limit",
+          "refId": "B"
         }
       ],
       "title": "Pod memory working set",
@@ -302,7 +332,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (namespace, pod) (rate(container_network_receive_bytes_total[5m]))",
+          "expr": "sum by (namespace, pod) (rate(container_network_receive_bytes_total{namespace=~\"$namespace\"}[5m]))",
           "format": "time_series",
           "hide": false,
           "legendFormat": "{{ namespace }} / {{ pod }}",
@@ -383,7 +413,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total[5m])) > 0",
+          "expr": "sum by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{namespace=~\"$namespace\"}[5m])) > 0",
           "format": "time_series",
           "hide": false,
           "legendFormat": "{{ namespace }} / {{ pod }} / {{ container }}",
@@ -466,7 +496,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (namespace, pod, container, reason) (kube_pod_container_status_waiting_reason) > 0",
+          "expr": "sum by (namespace, pod, container, reason) (kube_pod_container_status_waiting_reason{namespace=~\"$namespace\"}) > 0",
           "format": "time_series",
           "hide": false,
           "legendFormat": "{{ reason }}: {{ namespace }} / {{ pod }}",
@@ -549,7 +579,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (namespace, pod) (kube_pod_status_unschedulable) > 0",
+          "expr": "sum by (namespace, pod) (kube_pod_status_unschedulable{namespace=~\"$namespace\"}) > 0",
           "format": "time_series",
           "hide": false,
           "legendFormat": "{{ namespace }} / {{ pod }}",
@@ -632,7 +662,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (namespace, pod) (rate(container_cpu_cfs_throttled_periods_total{container!=\"\"}[2m])) / sum by (namespace, pod) (rate(container_cpu_cfs_periods_total{container!=\"\"}[2m])) > 0.05",
+          "expr": "sum by (namespace, pod) (rate(container_cpu_cfs_throttled_periods_total{container!=\"\", namespace=~\"$namespace\"}[2m])) / sum by (namespace, pod) (rate(container_cpu_cfs_periods_total{container!=\"\", namespace=~\"$namespace\"}[2m])) > 0.05",
           "format": "time_series",
           "hide": false,
           "legendFormat": "{{ namespace }} / {{ pod }}",
@@ -653,7 +683,35 @@
     "resources"
   ],
   "templating": {
-    "list": []
+    "list": [
+      {
+        "allValue": null,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "definition": "label_values(kube_pod_info, namespace)",
+        "hide": 0,
+        "includeAll": true,
+        "multi": true,
+        "name": "namespace",
+        "options": [],
+        "query": {
+          "query": "label_values(kube_pod_info, namespace)",
+          "refId": "namespace"
+        },
+        "refresh": 2,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
+      }
+    ]
   },
   "time": {
     "from": "now-6h",

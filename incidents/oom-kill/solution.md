@@ -20,9 +20,11 @@ kubectl get deploy {{.WorkloadName}} -n {{.WorkloadNamespace}} \
 # compare the active limit and request with the previous rollout
 ```
 
-In Grafana, look for the workload's memory use and the restart times. The
-decisive evidence is in `kubectl describe pod`: the last termination reason is
-`OOMKilled` and the exit code is 137.
+In Grafana, open *Pod Resources*, pick the workload's namespace and read *Pod
+memory working set*: the dashed line is each pod's memory limit. A pod killed
+every ~20s leaves short stubs near that line, not a continuous trace. The
+decisive evidence is in `kubectl describe pod`: Limits holds the limit, and Last
+State shows `OOMKilled` with exit code 137.
 
 ## Fix
 

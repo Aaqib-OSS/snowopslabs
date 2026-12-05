@@ -80,6 +80,12 @@ pod has no container status, so it is missing from both of those panels.
 *Pod Resources* → *Pods waiting for a node* reads
 `kube_pod_status_unschedulable` instead.
 
+**Pick a namespace before reading pod memory.** *Pod Resources* has a
+`namespace` variable (default All) that scopes its pod panels. *Pod memory
+working set* draws `kube_pod_container_resource_limits` as a dashed line per
+pod, so a container held at its limit or killed near it shows against that
+ceiling. A pod that restarts every few seconds leaves short stubs, not a line.
+
 **A throttled container reads exactly its limit.** `kubectl top` and the CPU
 panels show what the container was allowed, not what it wanted, so a pod held
 back by its CPU limit looks busy and steady rather than starved. Throttling
