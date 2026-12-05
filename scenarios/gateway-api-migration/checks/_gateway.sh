@@ -40,9 +40,11 @@ need_gateway_ip() {
 
 # probe <snippet> runs the snippet with sh in a curl pod in the shop namespace and
 # prints its log once the pod has finished. Reading the log, not an attached
-# stream, gets every line exactly once.
+# stream, gets every line exactly once. A pod still running at the timeout has
+# its log printed too, and probe returns 1. The time in the pod name keeps a
+# pod from an earlier check that is still terminating from clashing.
 probe() {
-  _pod="gw-probe-$$"
+  _pod="gw-probe-$$-$(date +%s)"
   kubectl -n "$NS" run "$_pod" --restart=Never --image="$PROBE_IMAGE" \
     --command -- sh -c "$1" >/dev/null 2>&1 || return 1
   _phase="" _waited=0
@@ -53,7 +55,10 @@ probe() {
     _waited=$((_waited + 1))
   done
   _rc=1
-  [ "$_phase" = Succeeded ] && kubectl -n "$NS" logs "$_pod" 2>/dev/null && _rc=0
+  case "$_phase" in
+    Succeeded) kubectl -n "$NS" logs "$_pod" 2>/dev/null && _rc=0 ;;
+    Running) kubectl -n "$NS" logs "$_pod" 2>/dev/null || true ;;
+  esac
   kubectl -n "$NS" delete pod "$_pod" --ignore-not-found --wait=false >/dev/null 2>&1 || true
   return "$_rc"
 }

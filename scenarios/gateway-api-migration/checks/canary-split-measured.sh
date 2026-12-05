@@ -23,7 +23,9 @@ while [ \$i -lt $N ]; do
 done
 EOF
 )
-out=$(probe "$script") || out=""
+# Answers logged before a timeout still count, so a slow route reads as
+# requests that did not arrive rather than as a pod that never ran.
+out=$(probe "$script") || true
 
 count() { printf '%s\n' "$out" | grep -c "^ver=$1\$" || true; }
 v1=$(count v1)

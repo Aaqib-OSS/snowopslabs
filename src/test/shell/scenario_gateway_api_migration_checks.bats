@@ -215,6 +215,13 @@ ROUTE_OK=$'route=200\nbody={"version":"v1"}\nother=404'
 
 # ── canary-split-measured ────────────────────────────────────────────────────
 
+@test "canary-split-measured: a probe still running at the timeout reports the requests that did not arrive" {
+  PROBE_TIMEOUT=1 PROBE_PHASE=Running PROBE_OUT="$(versions v1 40 v2 10)" run "$CHECKS/canary-split-measured.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"only 50 of 200 requests reached v1 or v2"* ]] || false
+  [[ "$output" != *"gave no answers"* ]] || false
+}
+
 @test "split: an 80/20 route measured at 160 and 40 passes" {
   PROBE_OUT="$(versions v1 160 v2 40)" run "$CHECKS/canary-split-measured.sh"
   [ "$status" -eq 0 ]
