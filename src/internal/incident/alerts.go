@@ -23,8 +23,10 @@ type AlertStatus struct {
 	Error    string    `json:"error,omitempty"` // query problems are reported, never fatal
 }
 
-// queryAlert asks the Alertmanager v2 API for an active alert by name.
-func queryAlert(ctx context.Context, client *http.Client, amURL, alertname string) *AlertStatus {
+// queryAlert asks the Alertmanager v2 API for an active alert by name that
+// started at or after since. Alertmanager keeps an alert from an earlier run
+// of the fault active until it expires, and that page is not this run's.
+func queryAlert(ctx context.Context, client *http.Client, amURL, alertname string, since time.Time) *AlertStatus {
 	st := &AlertStatus{Expected: alertname}
 	if amURL == "" {
 		st.Error = "no Alertmanager URL configured (set ALERTMANAGER_URL)"
@@ -61,7 +63,7 @@ func queryAlert(ctx context.Context, client *http.Client, amURL, alertname strin
 	}
 
 	for _, a := range alerts {
-		if a.Status.State == "active" {
+		if a.Status.State == "active" && !a.StartsAt.Before(since) {
 			st.Fired = true
 			if st.Since.IsZero() || a.StartsAt.Before(st.Since) {
 				st.Since = a.StartsAt

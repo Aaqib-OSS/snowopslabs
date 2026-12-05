@@ -31,6 +31,7 @@ func amServer(t *testing.T, body string, status int) *httptest.Server {
 }
 
 func TestQueryAlert(t *testing.T) {
+	injectedAt := time.Date(2026, 6, 12, 17, 0, 0, 0, time.UTC)
 	tests := []struct {
 		name      string
 		body      string
@@ -41,6 +42,16 @@ func TestQueryAlert(t *testing.T) {
 		{
 			name:      "active alert fires",
 			body:      `[{"startsAt":"2026-06-12T17:00:00Z","status":{"state":"active"}}]`,
+			wantFired: true,
+		},
+		{
+			name:      "an alert left from an earlier run does not count",
+			body:      `[{"startsAt":"2026-06-12T16:59:00Z","status":{"state":"active"}}]`,
+			wantFired: false,
+		},
+		{
+			name:      "an alert from this run counts beside one left from an earlier run",
+			body:      `[{"startsAt":"2026-06-12T16:50:00Z","status":{"state":"active"}},{"startsAt":"2026-06-12T17:02:00Z","status":{"state":"active"}}]`,
 			wantFired: true,
 		},
 		{
@@ -75,7 +86,7 @@ func TestQueryAlert(t *testing.T) {
 			srv := amServer(t, tt.body, status)
 			defer srv.Close()
 
-			st := queryAlert(context.Background(), srv.Client(), srv.URL, "LabFaultOOMKill")
+			st := queryAlert(context.Background(), srv.Client(), srv.URL, "LabFaultOOMKill", injectedAt)
 			if tt.wantErr {
 				if st.Error == "" {
 					t.Fatalf("expected error, got %+v", st)
@@ -91,12 +102,15 @@ func TestQueryAlert(t *testing.T) {
 			if tt.wantFired && st.Since.IsZero() {
 				t.Fatal("fired alert must carry its start time")
 			}
+			if tt.wantFired && st.Since.Before(injectedAt) {
+				t.Fatalf("Since = %s, from before the inject at %s", st.Since, injectedAt)
+			}
 		})
 	}
 }
 
 func TestQueryAlert_NoURLConfigured(t *testing.T) {
-	st := queryAlert(context.Background(), http.DefaultClient, "", "X")
+	st := queryAlert(context.Background(), http.DefaultClient, "", "X", time.Time{})
 	if st.Error == "" || !strings.Contains(st.Error, "ALERTMANAGER_URL") {
 		t.Fatalf("expected configuration error, got %+v", st)
 	}
@@ -118,7 +132,9 @@ func TestStatus_ReportsAlertState(t *testing.T) {
 	createApp(t, root, "go-api")
 	writeAlertFault(t, root, "fault-a")
 
-	srv := amServer(t, `[{"startsAt":"2026-06-12T17:00:00Z","status":{"state":"active"}}]`, http.StatusOK)
+	// The alert started after the inject, so it is this run's page.
+	started := time.Now().Add(time.Minute).UTC().Format(time.RFC3339)
+	srv := amServer(t, `[{"startsAt":"`+started+`","status":{"state":"active"}}]`, http.StatusOK)
 	defer srv.Close()
 
 	e := NewEngine(root, "k3d.local")
