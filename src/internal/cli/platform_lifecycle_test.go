@@ -372,7 +372,16 @@ func TestPlatformTeardown_RemovesInventoryAndReportsFailures(t *testing.T) {
 		t.Errorf("report should say 1 of 2 removed: %q", out)
 	}
 	// traefik was removed → its inventory row is marked removed; prometheus stays installed.
-	traefik, _ := st.GetComponent(ctx, "platform:ingress/traefik")
+	// The finish hook records the row after the run turns terminal, so wait for it.
+	var traefik store.Component
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		traefik, _ = st.GetComponent(ctx, "platform:ingress/traefik")
+		if traefik.Status == store.ComponentRemoved || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 	if traefik.Status != store.ComponentRemoved {
 		t.Errorf("traefik status = %q, want removed", traefik.Status)
 	}
