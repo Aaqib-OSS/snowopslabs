@@ -10,6 +10,7 @@ CERT="$DEPLOY-tls"
 SECRET="$DEPLOY-tls-secret"
 GOOD_ISSUER="lab-ca-issuer"
 BROKEN_ISSUER="internal-ca-issuer"
+BROKEN_CA_SECRET="internal-ca-secret"
 CM_NS="cert-manager"
 ENTRYPOINTS='traefik.ingress.kubernetes.io/router.entrypoints'
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -46,7 +47,8 @@ if [ -z "$CA_SECRET" ]; then
 fi
 
 # Objects with these names are somebody else's unless this fault recorded them.
-for existing in "clusterissuer $BROKEN_ISSUER" "-n $NS certificate $CERT" "-n $NS secret $SECRET"; do
+for existing in "clusterissuer $BROKEN_ISSUER" "-n $CM_NS secret $BROKEN_CA_SECRET" \
+  "-n $NS certificate $CERT" "-n $NS secret $SECRET"; do
   # shellcheck disable=SC2086  # the words are kubectl arguments
   if [ -n "$(kubectl get $existing -o name 2>/dev/null || true)" ]; then
     echo "ERROR: $existing already exists and would be overwritten." >&2
@@ -131,7 +133,7 @@ fi
 ORIG_TLS="$(kubectl -n "$NS" get ingress "$DEPLOY" -o 'jsonpath={.spec.tls}' 2>/dev/null || true)"
 ORIG_ENTRYPOINTS="$(kubectl -n "$NS" get ingress "$DEPLOY" \
   -o 'jsonpath={.metadata.annotations.traefik\.ingress\.kubernetes\.io/router\.entrypoints}' 2>/dev/null || true)"
-fault_state_save "$FAULT" "certificate=$CERT" "secret=$SECRET" "issuer=$BROKEN_ISSUER" \
+fault_state_save "$FAULT" "certificate=$CERT" "secret=$SECRET" "issuer=$BROKEN_ISSUER" "ca-secret=$BROKEN_CA_SECRET" \
   "host=$HOST" "orig-tls=$ORIG_TLS" "orig-entrypoints=$ORIG_ENTRYPOINTS"
 
 # Arm the paging rule first so the on-call drill measures real detection.
@@ -142,8 +144,20 @@ render_rule "$SCRIPT_DIR/alerts/rule.yaml" | kubectl apply -n "$MON_NS" -f - >/d
 
 echo "Renewing the certificate for $HOST..."
 kubectl apply -f - <"$SCRIPT_DIR/manifests/broken-issuer.yaml" >/dev/null
+# The Secret carries the annotations cert-manager writes on a certificate it
+# issued, naming the working issuer that signed it before the Certificate moved.
 kubectl -n "$NS" create secret tls "$SECRET" --cert="$TMP/tls.crt" --key="$TMP/tls.key" \
-  --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  --dry-run=client -o yaml | awk -v cert="$CERT" -v host="$HOST" -v issuer="$GOOD_ISSUER" '
+  { print }
+  /^metadata:/ {
+    print "  annotations:"
+    print "    cert-manager.io/certificate-name: " cert
+    print "    cert-manager.io/common-name: " host
+    print "    cert-manager.io/alt-names: " host
+    print "    cert-manager.io/issuer-name: " issuer
+    print "    cert-manager.io/issuer-kind: ClusterIssuer"
+    print "    cert-manager.io/issuer-group: cert-manager.io"
+  }' | kubectl create -f - >/dev/null
 render_targeted "$SCRIPT_DIR/manifests/certificate.yaml" | sed \
   -e "s|\${CERT_NAME}|$CERT|g" -e "s|\${CERT_SECRET}|$SECRET|g" \
   -e "s|\${CERT_HOST}|$HOST|g" -e "s|\${CERT_ISSUER}|$BROKEN_ISSUER|g" |

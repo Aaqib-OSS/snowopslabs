@@ -72,7 +72,8 @@ fi
 if ! openssl verify -CAfile "$TMP/ca.crt" "$TMP/served.crt" >/dev/null 2>&1; then
   echo "FAIL: the certificate served for $HOST was not signed by the lab CA:" >&2
   openssl x509 -in "$TMP/served.crt" -noout -issuer -enddate 2>&1 | sed 's/^/  /' >&2 || true
-  echo "  A hand-made certificate is not renewed by anything. Let $GOOD_ISSUER sign it." >&2
+  echo "  Clients trust the lab CA, not this one, whether the certificate was made by hand or by an issuer with a new CA." >&2
+  echo "  Let $GOOD_ISSUER sign it, or give the issuer the lab CA's key pair." >&2
   exit 1
 fi
 

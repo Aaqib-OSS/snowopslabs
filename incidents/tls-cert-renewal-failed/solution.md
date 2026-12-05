@@ -21,7 +21,7 @@ the certificate is the one users see, and the pods and the rollout are healthy.
 ## Diagnosis path
 
 ```bash
-curl -v https://{{.WorkloadName}}.<domain> 2>&1 | grep -i -e expire -e 'certificate'   # expired
+curl -vk https://{{.WorkloadName}}.<domain> 2>&1 | grep -i -e 'expire date' -e issuer   # expired yesterday
 kubectl -n {{.WorkloadNamespace}} get ingress {{.WorkloadName}} -o yaml                 # spec.tls: the Secret
 kubectl -n {{.WorkloadNamespace}} get secret {{.WorkloadName}}-tls-secret \
   -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -subject -issuer -dates
@@ -29,24 +29,29 @@ kubectl -n {{.WorkloadNamespace}} get secret {{.WorkloadName}}-tls-secret \
 
 kubectl -n {{.WorkloadNamespace}} get certificate                # READY False
 kubectl -n {{.WorkloadNamespace}} describe certificate {{.WorkloadName}}-tls
-kubectl -n {{.WorkloadNamespace}} get certificaterequest         # not approved or not signed
+#   Issuing: the Secret was previously issued by ClusterIssuer lab-ca-issuer
+kubectl -n {{.WorkloadNamespace}} get certificaterequest         # approved, READY False: the issuer is not Ready
 kubectl -n {{.WorkloadNamespace}} describe certificaterequest <name>
 kubectl get clusterissuer                                         # internal-ca-issuer: READY False
 kubectl describe clusterissuer internal-ca-issuer
-#   Message: Error getting keypair for CA issuer: secret "internal-ca-secret" not found
+#   Message: Error getting keypair for CA issuer: secrets "internal-ca-secret" not found
 ```
 
 ## Fix
 
-Point the Certificate back at the issuer that works, and make cert-manager
-issue again:
+Point the Certificate back at the issuer that works, and wait for cert-manager
+to issue:
 
 ```bash
 kubectl -n {{.WorkloadNamespace}} patch certificate {{.WorkloadName}}-tls --type=merge -p \
   '{"spec":{"issuerRef":{"name":"lab-ca-issuer","kind":"ClusterIssuer","group":"cert-manager.io"}}}'
-kubectl -n {{.WorkloadNamespace}} delete certificaterequest <the failed one>   # or: cmctl renew {{.WorkloadName}}-tls -n {{.WorkloadNamespace}}
 kubectl -n {{.WorkloadNamespace}} wait --for=condition=Ready certificate/{{.WorkloadName}}-tls --timeout=180s
 ```
+
+cert-manager replaces the request that was waiting on the broken issuer as soon
+as the Certificate names another one. If the Certificate stays not Ready, delete
+the stale request so a fresh one is made:
+`kubectl -n {{.WorkloadNamespace}} delete certificaterequest <name>`.
 
 Giving `internal-ca-issuer` the CA key pair in `internal-ca-secret` (in the
 `cert-manager` namespace) works too, as long as it is the lab CA, so the
@@ -59,8 +64,10 @@ issuer can sign.
 Pasting a self-signed certificate with a long expiry into the Secret ends the
 browser error and nothing more: no issuer renews it, and it is not signed by the
 CA the lab trusts. Removing `tls` from the ingress serves the host over plain
-HTTP, which is no certificate error because there is no certificate. The
-detection check refuses both. It reads the certificate the ingress serves
+HTTP, which is no certificate error because there is no certificate. Giving
+`internal-ca-issuer` a brand-new CA of its own makes the Certificate Ready, but
+it serves a certificate no client of the lab trusts. The
+detection check refuses all three. It reads the certificate the ingress serves
 from its Secret, which must be unexpired and signed by the lab CA, and it
 needs a Certificate that manages that Secret to be Ready through an issuer that
 is Ready.

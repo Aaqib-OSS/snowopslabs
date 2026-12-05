@@ -29,48 +29,32 @@ if [ -z "$CERT" ]; then
 fi
 SECRET="$(fault_state_get "$FAULT" secret)"
 BROKEN_ISSUER="$(fault_state_get "$FAULT" issuer)"
+CA_SECRET="$(fault_state_get "$FAULT" ca-secret)"
 ORIG_TLS="$(fault_state_get "$FAULT" orig-tls)"
 ORIG_ENTRYPOINTS="$(fault_state_get "$FAULT" orig-entrypoints)"
+CM_NS="cert-manager"
 
-# ready_of <kubectl get args> - the Ready condition's status, or nothing.
-ready_of() {
-  kubectl "$@" -o 'jsonpath={.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true
-}
-
-# A Certificate that is Ready and no longer waits on the issuer that cannot
-# sign was fixed by hand; its certificate, Secret and the ingress stay as the
-# learner left them.
-CURRENT_ISSUER="$(kubectl -n "$NS" get certificate "$CERT" -o 'jsonpath={.spec.issuerRef.name}' 2>/dev/null || true)"
-FIXED=""
-if [ "$(ready_of -n "$NS" get certificate "$CERT")" = True ] &&
-  { [ "$CURRENT_ISSUER" != "$BROKEN_ISSUER" ] || [ "$(ready_of get clusterissuer "$BROKEN_ISSUER")" = True ]; }; then
-  FIXED=1
-fi
-
-if [ -n "$FIXED" ]; then
-  echo "The certificate for $DEPLOY is renewed - leaving it and the ingress as they are."
+# Everything below was made by inject, which refuses to run over objects of
+# these names, so the lab goes back to how it was before, fixed by hand or not.
+echo "Restoring the ingress, then removing the certificate..."
+if [ -n "$ORIG_TLS" ]; then
+  kubectl -n "$NS" patch ingress "$DEPLOY" --type=merge -p "{\"spec\":{\"tls\":$ORIG_TLS}}" >/dev/null 2>&1 || true
 else
-  echo "Restoring the ingress, then removing the certificate..."
-  if [ -n "$ORIG_TLS" ]; then
-    kubectl -n "$NS" patch ingress "$DEPLOY" --type=merge -p "{\"spec\":{\"tls\":$ORIG_TLS}}" >/dev/null 2>&1 || true
-  else
-    kubectl -n "$NS" patch ingress "$DEPLOY" --type=merge -p '{"spec":{"tls":null}}' >/dev/null 2>&1 || true
-  fi
-  if [ -n "$ORIG_ENTRYPOINTS" ]; then
-    kubectl -n "$NS" patch ingress "$DEPLOY" --type=merge \
-      -p "{\"metadata\":{\"annotations\":{\"$ENTRYPOINTS\":\"$ORIG_ENTRYPOINTS\"}}}" >/dev/null 2>&1 || true
-  else
-    kubectl -n "$NS" patch ingress "$DEPLOY" --type=merge \
-      -p "{\"metadata\":{\"annotations\":{\"$ENTRYPOINTS\":null}}}" >/dev/null 2>&1 || true
-  fi
-  kubectl -n "$NS" delete certificate "$CERT" --ignore-not-found >/dev/null
-  kubectl -n "$NS" delete secret "$SECRET" --ignore-not-found >/dev/null
+  kubectl -n "$NS" patch ingress "$DEPLOY" --type=merge -p '{"spec":{"tls":null}}' >/dev/null 2>&1 || true
 fi
-
-# The issuer goes unless the certificate the learner repaired still renews
-# through it.
-if [ -z "$FIXED" ] || [ "$CURRENT_ISSUER" != "$BROKEN_ISSUER" ]; then
-  kubectl delete clusterissuer "$BROKEN_ISSUER" --ignore-not-found >/dev/null
+if [ -n "$ORIG_ENTRYPOINTS" ]; then
+  kubectl -n "$NS" patch ingress "$DEPLOY" --type=merge \
+    -p "{\"metadata\":{\"annotations\":{\"$ENTRYPOINTS\":\"$ORIG_ENTRYPOINTS\"}}}" >/dev/null 2>&1 || true
+else
+  kubectl -n "$NS" patch ingress "$DEPLOY" --type=merge \
+    -p "{\"metadata\":{\"annotations\":{\"$ENTRYPOINTS\":null}}}" >/dev/null 2>&1 || true
+fi
+kubectl -n "$NS" delete certificate "$CERT" --ignore-not-found >/dev/null 2>&1 || true
+kubectl -n "$NS" delete secret "$SECRET" --ignore-not-found >/dev/null 2>&1 || true
+kubectl delete clusterissuer "$BROKEN_ISSUER" --ignore-not-found >/dev/null 2>&1 || true
+# The CA Secret is one a learner may have created to repair the issuer.
+if [ -n "$CA_SECRET" ]; then
+  kubectl -n "$CM_NS" delete secret "$CA_SECRET" --ignore-not-found >/dev/null 2>&1 || true
 fi
 
 fault_state_clear "$FAULT"

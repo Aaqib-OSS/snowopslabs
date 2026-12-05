@@ -1181,6 +1181,15 @@ STUB
   [[ "$output" == *"was not signed by the lab CA"* ]] || false
 }
 
+@test "tls-cert-renewal-failed fails the wrong fix: the broken issuer given a new CA of its own, and says to use the lab CA's key pair" {
+  tls_stub
+  SERVED=fake CERTS='cart-tls|cart-tls-secret|True|ClusterIssuer|internal-ca-issuer' ISSUER_READY=True check tls-cert-renewal-failed
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"was not signed by the lab CA"* ]] || false
+  [[ "$output" == *"give the issuer the lab CA's key pair"* ]] || false
+  [[ "$output" != *"not renewed by anything"* ]] || false
+}
+
 @test "tls-cert-renewal-failed fails the wrong fix: TLS removed from the ingress" {
   tls_stub
   INGRESS_TLS= check tls-cert-renewal-failed

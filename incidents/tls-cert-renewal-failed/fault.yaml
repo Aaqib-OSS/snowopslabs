@@ -1,6 +1,7 @@
 name: tls-cert-renewal-failed
+verified: true
 displayName: "TLS certificate renewal failed: browsers reject the host"
-description: "Users report certificate errors on {{.WorkloadName}}'s HTTPS host: the browser says the certificate has expired, and curl agrees. The pods are Ready and the app answers behind the ingress. cert-manager was supposed to renew this certificate, and nobody touched the ingress."
+description: "Users report certificate errors on {{.WorkloadName}}'s HTTPS host: the browser rejects the certificate, and `curl -vk` shows it expired yesterday. The pods are Ready and the app answers behind the ingress. cert-manager was supposed to renew this certificate, and nobody touched the ingress."
 category: network
 severity: high
 track: kubernetes
