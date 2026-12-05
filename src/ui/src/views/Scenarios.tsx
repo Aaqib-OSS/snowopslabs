@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../api/client'
+import { parseTrafficCommand, trafficPath } from '../lib/trafficLink'
 import { qk } from '../lib/queryClient'
 import { useApiQuery } from '../hooks/useApiQuery'
 import type { Scenario, ScenarioParameter, ScenarioCheck, ScenarioVerifyResult, NotifyFn } from '../types'
@@ -536,13 +538,18 @@ function ScenarioDetailTabs({ detail, verifyResult, onCopy, notify }: {
           {commands.length > 0 && (
             <div className="modal-section">
               <h3>Explore Commands</h3>
-              {commands.map(c => (
-                <div key={c.label} className="cmd-block">
-                  <div className="cmd-label">{c.label}</div>
-                  <code>{c.command}</code>
-                  <button className="cmd-copy" onClick={() => onCopy(c.command)}>Copy</button>
-                </div>
-              ))}
+              {commands.map(c => {
+                // A traffic start command opens the Traffic form with its flags filled in.
+                const traffic = parseTrafficCommand(c.command)
+                return (
+                  <div key={c.label} className="cmd-block">
+                    <div className="cmd-label">{c.label}</div>
+                    <code>{c.command}</code>
+                    {traffic && <Link className="cmd-copy cmd-run" to={trafficPath(traffic)}>Run this</Link>}
+                    <button className="cmd-copy" onClick={() => onCopy(c.command)}>Copy</button>
+                  </div>
+                )
+              })}
             </div>
           )}
 

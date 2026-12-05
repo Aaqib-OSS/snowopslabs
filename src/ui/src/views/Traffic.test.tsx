@@ -5,6 +5,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, it, expect, vi } from 'vitest'
 import { serveContract, type ContractServer } from '../test/contract'
 import { Traffic } from './Traffic'
@@ -22,12 +23,12 @@ const APPS = [
     serviceUrl: 'http://java-api.team-a.svc.cluster.local:9090/' },
 ]
 
-function renderTraffic() {
+function renderTraffic(url = '/traffic') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const notify = vi.fn()
   render(
     <QueryClientProvider client={client}>
-      <Traffic notify={notify} />
+      <MemoryRouter initialEntries={[url]}><Traffic notify={notify} /></MemoryRouter>
     </QueryClientProvider>,
   )
   return { notify }
@@ -49,6 +50,48 @@ function serveTraffic(traffic: object | Error, apps: unknown[] = APPS): Contract
 function startBody(server: ContractServer) {
   return server.calls.find(c => c.method === 'POST' && c.path === '/traffic/start')?.body
 }
+
+describe('Traffic view - prefill from the query string', () => {
+  const PROFILES = { profiles: ['steady', 'spike', 'soak'] }
+  const DEFAULTS = { profile: 'steady', rps: '50', duration: '', app: 'go-api' }
+
+  async function formValues() {
+    await screen.findByRole('option', { name: /go-api/ })
+    return {
+      profile: (screen.getByRole('combobox', { name: /traffic profile/i }) as HTMLSelectElement).value,
+      rps: (screen.getByRole('spinbutton', { name: /requests per second/i }) as HTMLInputElement).value,
+      duration: (screen.getByRole('textbox', { name: 'Duration' }) as HTMLInputElement).value,
+      app: (screen.getByRole('combobox', { name: /traffic target/i }) as HTMLSelectElement).value,
+    }
+  }
+
+  it.each([
+    ['direct visit keeps the defaults', '/traffic', DEFAULTS],
+    ['profile and rps', '/traffic?profile=spike&rps=10', { ...DEFAULTS, profile: 'spike', rps: '10' }],
+    ['every field', '/traffic?profile=soak&rps=20&duration=4h&app=java-api',
+      { profile: 'soak', rps: '20', duration: '4h', app: 'java-api' }],
+    ['unknown profile falls back to the default', '/traffic?profile=nope&rps=10', { ...DEFAULTS, rps: '10' }],
+    ['unknown app falls back to the default', '/traffic?app=nope', DEFAULTS],
+    ['rps above the maximum is ignored', '/traffic?profile=spike&rps=99999', { ...DEFAULTS, profile: 'spike' }],
+    ['rps below the minimum is ignored', '/traffic?rps=0', DEFAULTS],
+    ['rps that is not a number is ignored', '/traffic?rps=lots', DEFAULTS],
+  ])('%s', async (_name, url, want) => {
+    serveTraffic(PROFILES)
+    renderTraffic(url)
+    expect(await formValues()).toEqual(want)
+  })
+
+  it('starts the prefilled run', async () => {
+    const server = serveTraffic(PROFILES)
+    const user = userEvent.setup()
+    renderTraffic('/traffic?profile=spike&rps=10')
+    await formValues()
+    await user.click(screen.getByRole('button', { name: /start traffic/i }))
+    await waitFor(() => expect(startBody(server)).toEqual({
+      profile: 'spike', rps: 10, target: 'http://go-api.go-api.svc.cluster.local:8080/',
+    }))
+  })
+})
 
 describe('Traffic view', () => {
   it('reads the profiles and apps the server reports', async () => {

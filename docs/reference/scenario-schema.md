@@ -54,6 +54,13 @@ show as "Available after you activate this scenario" in the Explore tab until th
 scenario is active, because the dashboard is installed on activation. Other URLs
 are always linked.
 
+An `explore.commands` entry that starts with `labctl traffic start` gets a "Run
+this" link in the UI, next to Copy. It opens `/traffic` with the form prefilled
+from `--profile`, `--rps`, `--duration` and `--app`; other flags are ignored. The
+Traffic page applies the same query parameters (`profile`, `rps`, `duration`,
+`app`) and ignores any value the form would reject (an unknown profile or app,
+or an `rps` outside 1-10000), leaving the default.
+
 ## Track, level and minutes
 
 Three optional fields let a learner browse the catalog by area, difficulty and
