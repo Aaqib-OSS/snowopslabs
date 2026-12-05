@@ -76,9 +76,11 @@ checks:
 
   - name: shop-traffic-flowing
     type: promql
+    # The client sends about 5 requests a second; moving it to the Gateway
+    # restarts its pod, so the rate dips for a minute without traffic stopping.
     query: 'sum(rate(k6_http_reqs_total{client="shop-edge"}[2m]))'
     operator: ">"
-    value: "1"
+    value: "0.5"
     remediation: "The client's requests are not reaching Prometheus. Give it a minute after activation, then check it runs: kubectl -n gw-shop logs deploy/shop-edge-client --tail=20"
 
   - name: gateway-programmed
