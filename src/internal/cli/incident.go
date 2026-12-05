@@ -200,7 +200,7 @@ explicitly named faults.`,
 			}
 			return svc.Inject(ctx, name, target)
 		}); err != nil {
-			return err
+			return injectFailed(err, name, injectSilent)
 		}
 		if err := incEng.MarkInjected(name, injectSilent); err != nil {
 			return fmt.Errorf("recording active incident: %w", err)
@@ -219,6 +219,16 @@ explicitly named faults.`,
 		fmt.Println("  labctl incident resolve   # escape hatch - undo the fault")
 		return nil
 	},
+}
+
+// injectFailed adds to an inject's error how to put the lab back, since a
+// fault script stopped part way can leave its change applied with no incident
+// recorded. In silent mode it points at the run history instead of the name.
+func injectFailed(err error, name string, silent bool) error {
+	if silent {
+		return fmt.Errorf("%w\nThe fault may be partly applied. Find its name with 'labctl runs list' and put the lab back with: labctl incident resolve <name>", err)
+	}
+	return fmt.Errorf("%w\nThe fault may be partly applied. Put the lab back with: labctl incident resolve %s", err, name)
 }
 
 var incidentStatusCmd = &cobra.Command{

@@ -35,6 +35,7 @@ page collects them by symptom. `labctl doctor` checks your machine, and
 | `Not enough memory for <scenario>` | Run the commands it prints: `labctl scenario down` for a scenario, `labctl platform down` for components only it used or nothing uses. Or resize Docker as printed. [Resources](resources.md) lists what each scenario needs. |
 | `platform prerequisite(s) not installed` or `required app(s) not deployed` | Install what it names, or re-run with `--deploy-prereqs`. |
 | `incident inject` says `scenario "<name>" must be active` | The fault breaks something that scenario sets up. Run `labctl scenario up <name>` first, then inject again. |
+| `incident inject` fails or times out, and the app still looks changed | The fault script stopped part way and no incident was recorded. `labctl incident resolve <name>` puts the lab back; the error names the command. |
 | A list warns `... already provided by <dir> - skipped`, or `labctl validate` reports `already provided by` | An item in a `SNOWOPS_CONTENT_PATH` root has the same name as one in the repository or an earlier root, so only the first loads. Rename the directory and its `name:`. |
 | An app pod is in `ImagePullBackOff` | Its image was not built into the cluster. `labctl app build <name>`, or use `--deploy-prereqs`. |
 | URLs end in `:8080` | Something else holds port 80, so the ingress moved to 8080. Every URL and check follows it. To get 80 back, free it and `labctl reset`. |

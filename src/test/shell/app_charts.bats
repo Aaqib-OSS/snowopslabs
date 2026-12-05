@@ -75,6 +75,16 @@ charts() {
   done
 }
 
+@test "go-api keeps a response cache by default, and none when it is set to 0" {
+  needs_helm
+  run helm template t "$ROOT/apps/go-api/deploy/helm" -f "$ROOT/apps/go-api/deploy/helm/values-dev.yaml"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *$'- name: RESPONSE_CACHE_MB\n          value: "8"'* ]] || false
+  run helm template t "$ROOT/apps/go-api/deploy/helm" --set responseCacheMb=0
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" != *"RESPONSE_CACHE_MB"* ]] || false
+}
+
 @test "go-api's behaviour switches each set their variable" {
   needs_helm
   run helm template t "$ROOT/apps/go-api/deploy/helm" \

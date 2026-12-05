@@ -72,5 +72,5 @@ echo "Stopping the traffic generator this fault started..."
 bash "$PROJECT_ROOT/src/services/traffic/stop.sh" >/dev/null 2>&1 || true
 
 echo "Waiting for the rollout to complete..."
-kubectl -n "$NS" rollout status "deploy/$DEPLOY" --timeout=120s || true
+kubectl -n "$NS" rollout status "deploy/$DEPLOY" --timeout="${ROLLOUT_TIMEOUT_SECONDS:-120}s" || true
 echo "Resolved."

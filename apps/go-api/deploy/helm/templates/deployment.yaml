@@ -81,6 +81,10 @@ spec:
         - name: STARTUP_DELAY_SECONDS
           value: {{ . | quote }}
         {{- end }}
+        {{- with .Values.responseCacheMb }}
+        - name: RESPONSE_CACHE_MB
+          value: {{ . | quote }}
+        {{- end }}
         {{- with .Values.cpuWorkMs }}
         - name: CPU_WORK_MS
           value: {{ . | quote }}

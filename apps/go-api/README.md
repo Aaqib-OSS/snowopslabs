@@ -64,6 +64,11 @@ default, and the app behaves exactly as above until one is set:
 
 The chart sets them with `upstreamURL`, `startupDelaySeconds` and `cpuWorkMs`.
 
+`RESPONSE_CACHE_MB` (chart value `responseCacheMb`, 8 by default) is how
+much memory `/` spends keeping its most recent responses, 16 KiB each. Memory
+use starts at a few MiB and climbs with the traffic served until it reaches the
+cap, which is what lets a memory limit that fits at rest fail under load.
+
 ### Command-line Flags
 
 - `-failure` - Enable readiness check failure simulation
