@@ -23,7 +23,7 @@ runtimes:
   - kind
 
 objectives:
-  - "Run Envoy Gateway beside the ingress controller and read the Gateway API status it reports"
+  - "Find what Envoy Gateway adds beside the ingress controller (the eg GatewayClass and the Gateway API kinds), and read the status conditions it reports on your Gateway and routes"
   - "Write a Gateway and an HTTPRoute that serve what the Ingress serves: the same host, the /shop prefix, and the prefix stripped before the app sees it"
   - "Add an HTTPS listener whose certificate the lab CA signed, and prove a client that trusts only that CA connects"
   - "Split traffic 80/20 between shop-v1 and shop-v2 with backendRef weights, and confirm the split by counting responses"
@@ -129,7 +129,7 @@ checks:
     operator: "<"
     value: "0.001"
     pending: true
-    remediation: "Either the client is not sending to the Gateway yet, or requests failed on the way. Move it once the route serves: kubectl -n gw-shop set env deploy/shop-edge-client EDGE=gateway GATEWAY_ADDR=$(kubectl -n envoy-gateway-system get svc -l gateway.envoyproxy.io/owning-gateway-name=shop -o jsonpath='{.items[0].spec.clusterIP}'). Failed requests stay in the count; labctl scenario up gateway-api-migration --force starts a clean run."
+    remediation: "Either the client is not sending to the Gateway yet, or requests failed on the way. Move it once the route serves: kubectl -n gw-shop set env deploy/shop-edge-client EDGE=gateway GATEWAY_ADDR=$(kubectl -n envoy-gateway-system get svc -l gateway.envoyproxy.io/owning-gateway-name=shop -o jsonpath='{.items[0].spec.clusterIP}'). Failed requests stay in the count; labctl scenario up gateway-api-migration --force starts a clean run with the Ingress back and your Gateway kept."
 
   - name: legacy-ingress-removed
     type: script
@@ -217,6 +217,6 @@ explore:
     - "The TLS check connects with a client that trusts only the lab CA and checks the name. A certificate you made with openssl, or one for another name, fails it even though the listener answers."
     - "The split check counts 200 responses by the version each one reports. A 100/0 route, a 50/50 route and a route to v2 alone all fail it. It allows 20 to 60 of 200 requests on v2 for an 80/20 split, so one unlucky run does not fail a correct route."
     - "A route to a Service in another namespace needs two things: the backendRef names the namespace, and that namespace has a ReferenceGrant. Moving the Service next to the route avoids the grant, so the check requires the Service to stay in gw-ops."
-    - "The cut-over check reads the client's failed-request count over the whole run, from activation. A cut-over that went wrong stays on the record until you start a clean run with 'labctl scenario up gateway-api-migration --force'."
+    - "The cut-over check reads the client's failed-request count over the whole run, from activation. A cut-over that went wrong stays on the record until you start a clean run with 'labctl scenario up gateway-api-migration --force'. That puts the Ingress back and the client on it, and keeps your Gateway, routes and certificate, so you redo only the cut-over."
     - "This works with INGRESS_PROVIDER=traefik or nginx: the lab stages the Ingress in the form the active controller understands, and the Gateway side is identical. Any other ingress class stops activation with a message."
     - "Tear down with 'labctl scenario down gateway-api-migration': it removes the shop, the Ingress, and the Gateway, routes and certificate you applied. Envoy Gateway stays installed as a platform component."

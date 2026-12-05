@@ -14,7 +14,7 @@ need_gateway_ip
 script=$(
   cat <<EOF
 curl -s -m 5 -o /tmp/body -w 'route=%{http_code}\n' -H 'Host: $HOST' 'http://$IP/shop/version'
-echo "body=\$(cat /tmp/body)"
+echo "body=\$(cat /tmp/body 2>/dev/null)"
 curl -s -m 5 -o /dev/null -w 'other=%{http_code}\n' -H 'Host: other.invalid' 'http://$IP/shop/version'
 EOF
 )
@@ -44,6 +44,6 @@ case "$body" in
 esac
 
 [ "$other" = 404 ] || fail "a request for Host: other.invalid got '$other' from the Gateway, and the Ingress would answer 404." \
-  "Give the route and the listener the hostname shop host, so only that host reaches the shop."
+  "Set hostnames on the route (or hostname on the listener) to $HOST, so only that host reaches the shop."
 
 echo "OK: the Gateway serves GET /shop/version for $HOST ($body) and refuses another host."

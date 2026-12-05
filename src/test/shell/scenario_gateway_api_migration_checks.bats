@@ -14,15 +14,24 @@ setup() {
   ROOT="$(project_root)"
   CHECKS="$ROOT/scenarios/gateway-api-migration/checks"
   export DOMAIN_SUFFIX=snowops.localhost
+  export PROBE_SCRIPT="$BATS_TEST_TMPDIR/probe-script"
   # A scripted kubectl. SVC_IP is the Envoy Service's address (empty: no
-  # Service). PROBE_OUT is what the curl pod prints and PROBE_RC its exit
-  # status. REFS, OPS_SVC, RESOLVED and INGRESSES are what the cluster holds.
-  # A variable set to FAIL makes that read fail, as an unreachable API would.
+  # Service). PROBE_RC is the exit status of creating the curl pod,
+  # PROBE_PHASE the phase it reaches and PROBE_OUT its log. REFS, OPS_SVC,
+  # RESOLVED and INGRESSES are what the cluster holds. A variable set to FAIL
+  # makes that read fail, as an unreachable API would. The probe pod's
+  # whole command goes to PROBE_SCRIPT, since the call log keeps one line.
   stub_script kubectl <<'STUB'
 case "$*" in
   *" run "*)
-    printf '%s\n' "${PROBE_OUT-}"
+    printf '%s\n' "$*" >"$PROBE_SCRIPT"
     exit "${PROBE_RC:-0}"
+    ;;
+  *"{.status.phase}"*)
+    printf '%s' "${PROBE_PHASE:-Succeeded}"
+    ;;
+  *" logs "*)
+    printf '%s\n' "${PROBE_OUT-}"
     ;;
   *"get svc -l"*)
     [ "${SVC_IP-10.0.0.9}" = FAIL ] && exit 1
@@ -128,6 +137,27 @@ ROUTE_OK=$'route=200\nbody={"version":"v1"}\nother=404'
   [[ "$output" == *"probe pod gave no answer"* ]] || false
 }
 
+@test "route: the probe's answers are read from its finished log, once" {
+  PROBE_OUT="$ROUTE_OK" run "$CHECKS/route-serves-host-and-path.sh"
+  [ "$status" -eq 0 ]
+  assert_called kubectl "logs gw-probe-"
+  refute_called kubectl " -i "
+  assert_called kubectl "delete pod gw-probe-"
+}
+
+@test "route: a probe pod that ends Failed is a failure, never a pass" {
+  PROBE_PHASE=Failed PROBE_OUT="$ROUTE_OK" run "$CHECKS/route-serves-host-and-path.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"probe pod gave no answer"* ]] || false
+}
+
+@test "route: a probe pod that never finishes is a failure, never a pass" {
+  PROBE_TIMEOUT=1 PROBE_PHASE=Pending PROBE_OUT="$ROUTE_OK" run "$CHECKS/route-serves-host-and-path.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"probe pod gave no answer"* ]] || false
+  assert_called kubectl "delete pod gw-probe-"
+}
+
 @test "route: a cluster that cannot list Services fails" {
   SVC_IP=FAIL run "$CHECKS/route-serves-host-and-path.sh"
   [ "$status" -eq 1 ]
@@ -139,7 +169,7 @@ ROUTE_OK=$'route=200\nbody={"version":"v1"}\nother=404'
   PROBE_OUT=$'code=200\nexit=0\nbody={"version":"v1"}' run "$CHECKS/tls-listener-serves-lab-cert.sh"
   [ "$status" -eq 0 ]
   [[ "$output" == *"https://shop.snowops.localhost/shop/version"* ]] || false
-  assert_called kubectl "--resolve 'shop.snowops.localhost:443:10.0.0.9'"
+  grep -qF -- "--resolve 'shop.snowops.localhost:443:10.0.0.9'" "$PROBE_SCRIPT"
 }
 
 @test "tls: no HTTPS listener (connection refused) fails with the apply command" {

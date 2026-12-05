@@ -38,8 +38,22 @@ need_gateway_ip() {
     "Then look for its Service: kubectl -n envoy-gateway-system get svc -l gateway.envoyproxy.io/owning-gateway-name=$GATEWAY"
 }
 
-# probe <snippet> runs the snippet with sh in a curl pod in the shop namespace.
+# probe <snippet> runs the snippet with sh in a curl pod in the shop namespace and
+# prints its log once the pod has finished. Reading the log, not an attached
+# stream, gets every line exactly once.
 probe() {
-  kubectl -n "$NS" run "gw-probe-$$" --rm -i -q --restart=Never --pod-running-timeout=60s \
-    --image="$PROBE_IMAGE" --command -- sh -c "$1"
+  _pod="gw-probe-$$"
+  kubectl -n "$NS" run "$_pod" --restart=Never --image="$PROBE_IMAGE" \
+    --command -- sh -c "$1" >/dev/null 2>&1 || return 1
+  _phase="" _waited=0
+  while [ "$_waited" -lt "${PROBE_TIMEOUT:-90}" ]; do
+    _phase=$(kubectl -n "$NS" get pod "$_pod" -o jsonpath='{.status.phase}' 2>/dev/null) || _phase=""
+    case "$_phase" in Succeeded | Failed) break ;; esac
+    sleep 1
+    _waited=$((_waited + 1))
+  done
+  _rc=1
+  [ "$_phase" = Succeeded ] && kubectl -n "$NS" logs "$_pod" 2>/dev/null && _rc=0
+  kubectl -n "$NS" delete pod "$_pod" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  return "$_rc"
 }

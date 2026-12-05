@@ -40,7 +40,7 @@ need_gateway_ip
 script=$(
   cat <<EOF
 curl -s -m 5 -o /tmp/body -w 'code=%{http_code}\n' -H 'Host: $HOST' 'http://$IP/ops/version'
-echo "body=\$(cat /tmp/body)"
+echo "body=\$(cat /tmp/body 2>/dev/null)"
 EOF
 )
 out=$(probe "$script") || out=""

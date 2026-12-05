@@ -19,7 +19,7 @@ script=$(
 echo '$CA' | base64 -d > /tmp/ca.pem
 curl -s -m 8 --cacert /tmp/ca.pem --resolve '$HOST:443:$IP' -o /tmp/body -w 'code=%{http_code}\n' 'https://$HOST/shop/version'
 echo "exit=\$?"
-echo "body=\$(cat /tmp/body)"
+echo "body=\$(cat /tmp/body 2>/dev/null)"
 EOF
 )
 out=$(probe "$script") || out=""

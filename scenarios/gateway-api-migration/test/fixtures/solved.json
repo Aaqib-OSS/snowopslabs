@@ -1,0 +1,44 @@
+{
+  "vars": {
+    "DomainSuffix": "snowops.localhost",
+    "IngressClass": "traefik",
+    "IngressURLSuffix": "snowops.localhost",
+    "LokiRetentionPeriod": "168h",
+    "MonitoringNamespace": "monitoring",
+    "SinceActivation": "1m",
+    "WorkloadMetric": "http_server_request_duration_seconds",
+    "WorkloadName": "go-api",
+    "WorkloadNamespace": "go-api",
+    "WorkloadPort": "8080",
+    "WorkloadService": "go-api.go-api.svc.cluster.local"
+  },
+  "prometheusURL": "http://prometheus.snowops.localhost",
+  "kubectl": {
+    "get deployment/envoy-gateway --namespace envoy-gateway-system -o jsonpath={.status.readyReplicas}": {
+      "out": "1"
+    },
+    "get deployment/shop-v2 --namespace gw-shop -o jsonpath={.status.readyReplicas}": {
+      "out": "1"
+    },
+    "get gateway/shop --namespace gw-shop -o jsonpath={.status.conditions[?(@.type==\"Programmed\")].status}": {
+      "out": "True"
+    }
+  },
+  "http": {
+    "prometheus/api/v1/query?query=%28sum%28increase%28k6_http_reqs_total%7Bclient%3D%22shop-edge%22%2Cexpected_response%3D%22false%22%7D%5B1m%5D%29%29+or+vector%280%29%29+%2F+sum%28increase%28k6_http_reqs_total%7Bclient%3D%22shop-edge%22%7D%5B1m%5D%29%29+and+on%28%29+%28sum%28rate%28k6_http_reqs_total%7Bclient%3D%22shop-edge%22%2Cedge%3D%22gateway%22%7D%5B1m%5D%29%29+%3E+0%29": {
+      "status": 200,
+      "body": "{\"status\":\"success\",\"data\":{\"resultType\":\"vector\",\"result\":[{\"metric\":{},\"value\":[1796479522.519,\"0\"]}]}}"
+    },
+    "prometheus/api/v1/query?query=sum%28rate%28k6_http_reqs_total%7Bclient%3D%22shop-edge%22%7D%5B2m%5D%29%29": {
+      "status": 200,
+      "body": "{\"status\":\"success\",\"data\":{\"resultType\":\"vector\",\"result\":[{\"metric\":{},\"value\":[1796479510.433,\"1.170875\"]}]}}"
+    }
+  },
+  "results": {
+    "cutover-without-errors": true,
+    "gateway-controller-ready": true,
+    "gateway-programmed": true,
+    "shop-backends-ready": true,
+    "shop-traffic-flowing": true
+  }
+}

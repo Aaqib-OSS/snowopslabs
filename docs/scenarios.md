@@ -572,7 +572,9 @@ HTTPRoute that exists while the Ingress still carries the traffic does not pass.
 The failed-request count covers the run from activation, so deleting the Ingress
 before the Gateway serves, or moving the client before the route works, stays on
 the record until you start a clean run with `labctl scenario up
-gateway-api-migration --force`.
+gateway-api-migration --force`. That puts the Ingress back and the client on
+it, and keeps your Gateway, routes and certificate, so you redo only the
+cut-over.
 
 **Ingress providers:** the scenario works with `INGRESS_PROVIDER=traefik` (the
 k3d default) and `INGRESS_PROVIDER=nginx`: it stages the Ingress in the form the
