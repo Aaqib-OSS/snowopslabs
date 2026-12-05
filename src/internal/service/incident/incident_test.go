@@ -128,6 +128,9 @@ func TestInject_SubmitsLockedRunWithTargetEnv(t *testing.T) {
 	if env["TARGET_NAMESPACE"] != "echo-server" || env["TARGET_WORKLOAD"] != "echo-server" {
 		t.Errorf("target env not passed to inject.sh: %v", env)
 	}
+	if v, ok := env["FAULT_SILENT"]; ok {
+		t.Errorf("FAULT_SILENT = %q on an inject that is not silent; the rule would be renamed", v)
+	}
 }
 
 // A silent inject runs the same script under the same lock, but its run is
@@ -147,6 +150,11 @@ func TestInjectSilently_HidesTheFault(t *testing.T) {
 	}
 	if !h.f.Called("incidents/oom-kill/inject.sh") {
 		t.Errorf("inject.sh not executed; calls: %v", h.f.CallStrings())
+	}
+	// Without FAULT_SILENT the alert rule is named after the fault on
+	// Prometheus' Alerts page.
+	if calls := h.f.Calls(); len(calls) == 0 || calls[0].Env["FAULT_SILENT"] != "1" {
+		t.Errorf("inject.sh did not get FAULT_SILENT=1; calls: %v", h.f.CallStrings())
 	}
 	if _, err := h.svc.InjectSilently(t.Context(), "../escape", oomTarget); err == nil {
 		t.Error("an invalid fault name was accepted")

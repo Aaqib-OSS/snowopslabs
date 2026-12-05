@@ -129,6 +129,10 @@ func (s *Service) submit(ctx context.Context, kind, name, script string, target 
 	env := make(map[string]string, len(s.env)+2)
 	maps.Copy(env, s.env)
 	maps.Copy(env, target.env())
+	// A hidden run tells the script to arm its alert rule under a neutral name.
+	if label == store.HiddenTarget {
+		env["FAULT_SILENT"] = "1"
+	}
 	spec := run.Spec{
 		Kind:    kind,
 		Target:  label,
