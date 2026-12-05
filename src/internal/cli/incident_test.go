@@ -441,9 +441,10 @@ func TestIncident_FailedInjectIsNotRecorded(t *testing.T) {
 	if want := "Put the lab back with: labctl incident resolve " + labtest.Fault; !strings.Contains(r.stderr, want) {
 		t.Errorf("a failed inject does not say how to undo it; want %q in:\n%s", want, r.stderr)
 	}
+	// The run history hides a silent fault's name, so the advice must give it.
 	silent := l.run("incident", "inject", labtest.Fault, "--silent")
-	if silent.err == nil || strings.Contains(silent.stderr, "resolve "+labtest.Fault) || !strings.Contains(silent.stderr, "labctl runs list") {
-		t.Errorf("a failed silent inject must point at the run history without naming the fault:\n%s", silent.stderr)
+	if silent.err == nil || !strings.Contains(silent.stderr, "labctl incident resolve "+labtest.Fault) {
+		t.Errorf("a failed silent inject does not say how to undo it:\n%s", silent.stderr)
 	}
 	if r := l.mustRun("incident", "status"); !strings.Contains(r.stdout, "No incident is active") {
 		t.Errorf("a failed inject left an incident active:\n%s", r.stdout)
