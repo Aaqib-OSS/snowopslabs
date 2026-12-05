@@ -13,7 +13,7 @@ setup() {
   RUN="$ROOT/src/test/cluster/run.sh"
   export LAB="$BATS_TEST_TMPDIR/lab" POLL_SECONDS=0 WAIT_SECONDS=0
   mkdir -p "$LAB"
-  export DETECTION_PASSES_BROKEN=no RESOLVE_LEAVES_ACTIVE=no LEAK_NS="" RECORD_LEFT=no VERIFY_ALWAYS=no
+  export DETECTION_PASSES_BROKEN=no RESOLVE_LEAVES_ACTIVE=no LEAK_NS="" RECORD_LEFT=no VERIFY_ALWAYS=no TIDY_LEAVES=""
 
   stub_script labctl <<'STUB'
 case "$*" in
@@ -26,6 +26,8 @@ case "$*" in
     if [ -f "$LAB/active" ] && { [ -f "$LAB/fixed" ] || [ "$DETECTION_PASSES_BROKEN" = yes ]; }; then
       echo 'RESOLVED - detection check "c" passes. Nice work.'
       rm -f "$LAB/active"
+      # TIDY_LEAVES names what a broken tidy-up leaves: record or rule.
+      [ -z "$TIDY_LEAVES" ] || touch "$LAB/$TIDY_LEAVES"
     elif [ -f "$LAB/active" ]; then
       echo 'NOT RESOLVED - detection check "c" fails'
     else
@@ -57,7 +59,8 @@ case "$*" in
     [ ! -f "$LAB/prereqs" ] || printf 'namespace/traefik\n'
     [ ! -f "$LAB/traffic" ] || printf 'namespace/traffic\n'
     ;;
-  *"get configmap labfault-"*) [ "$RECORD_LEFT" = yes ]; exit $? ;;
+  *"get configmap labfault-"*) [ "$RECORD_LEFT" = yes ] || [ -f "$LAB/record" ]; exit $? ;;
+  "get prometheusrules -A"*) [ ! -f "$LAB/rule" ] || echo labfault-network-blackhole ;;
   "api-resources"*) printf 'pods\nconfigmaps\nscaledobjects.keda.sh\npolicyreports.wgpolicyk8s.io\n' ;;
   "-n go-api get configmaps -o name") echo configmap/kube-root-ca.crt ;;
   "-n go-api get scaledobjects.keda.sh -o name") [ ! -f "$LAB/scaledobject" ] || echo scaledobject.keda.sh/go-api ;;
@@ -75,8 +78,17 @@ STUB
   [[ "$output" == *"PASS  resolve restores the lab"* ]] || false
   [[ "$output" == *"PASS  the detection check passes on the fixed lab"* ]] || false
   assert_called kubectl "-n go-api delete networkpolicy default-deny-ingress"
-  [ "$(calls_for labctl | tail -1)" = "incident resolve network-blackhole" ]
-  [[ "$output" == *"PASS  nothing left behind after a hand fix and resolve"* ]] || false
+  [ "$(calls_for labctl | tail -1)" = "incident status" ]
+  [[ "$output" == *"PASS  nothing left behind after a hand fix"* ]] || false
+}
+
+@test "a hand fix whose tidy-up leaves the fault behind fails" {
+  for left in record rule; do
+    rm -f "$LAB"/*
+    TIDY_LEAVES=$left run "$RUN" incident network-blackhole
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"left behind after a hand fix:"* ]] || false
+  done
 }
 
 @test "the warm-up installs prerequisites before the namespaces are counted" {

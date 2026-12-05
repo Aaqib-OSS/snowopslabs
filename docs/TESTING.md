@@ -300,10 +300,11 @@ item's prerequisites, which stay by design; then:
   `test/solve.sh`, `verify --watch` must pass, `down`;
 - a fault: `inject`, its detection check must fail, `resolve` must restore the
   lab; then `inject` again, the item's `test/solve.sh` (the hand fix from its
-  `solution.md`), the check must pass, and `resolve` tidies up without undoing
-  the fix.
+  `solution.md`), and the check must pass; the passing `status` runs the
+  tidy-up itself, with no `resolve` after it.
 
-After each, nothing may be left behind: no new namespace, no fault record, and
+After each, nothing may be left behind: no new namespace, no fault record, no
+`labfault-*` alert rule, and
 no new object in the workload's namespace (pods, ReplicaSets, events and other
 objects that controllers replace on their own are not counted). A drill object
 the learner applied by hand, such as a ScaledObject, is the scenario's to

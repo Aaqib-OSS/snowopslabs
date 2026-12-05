@@ -144,9 +144,9 @@ It was: demo-fault - Demo fault
 Like finding these? The Kubernetes Incident Response Field Guide has the fix for more of them: https://labs.snowops.net/#updates
 
 Tidying up: running demo-fault's resolve.sh to remove its alert rule and bookkeeping.
-resolve demo-fault started (run <run>). Following output - Ctrl-C stops it.
+tidy up demo-fault started (run <run>). Following output - Ctrl-C stops it.
 
-Run <run> - incident.resolve demo-fault (<state>)
+Run <run> - incident.tidy demo-fault (<state>)
 
 
 Succeeded in <dur>.
