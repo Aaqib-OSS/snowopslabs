@@ -1,5 +1,5 @@
 name: rbac-forbidden-serviceaccount
-verified: false
+verified: true
 displayName: "pod-reporter keeps restarting"
 description: "The pod-reporter in the ops namespace, which reports on the pods and services of {{.WorkloadName}}, started failing and restarting. Nothing in its image changed and nobody touched {{.WorkloadName}} itself."
 category: config
