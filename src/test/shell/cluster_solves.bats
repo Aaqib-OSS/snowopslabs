@@ -442,6 +442,88 @@ STUB
   [ "$(call_count git "push origin main")" -eq 1 ]
 }
 
+# ── llm-inference-serving ────────────────────────────────────────────────────
+
+# llm_root stubs a cluster whose ready replicas follow REPLICAS_SEQ, one value
+# per read and the last one repeated, and a Prometheus that answers the k6
+# rate, the queue and the memory peak from RATE, QUEUE and PEAK.
+llm_root() {
+  solve_copy llm-inference-serving
+  export REPLICAS_FILE="$BATS_TEST_TMPDIR/replicas" REPLICAS_READS="$BATS_TEST_TMPDIR/reads"
+  printf '%s\n' ${REPLICAS_SEQ:-3 1} >"$REPLICAS_FILE"
+  echo 0 >"$REPLICAS_READS"
+  kubectl_with <<'STUB'
+case "$*" in
+  *readyReplicas*)
+    n=$(($(cat "$REPLICAS_READS") + 1))
+    echo "$n" >"$REPLICAS_READS"
+    sed -n "${n}p;\$p" "$REPLICAS_FILE" | head -1
+    ;;
+esac
+exit 0
+STUB
+  stub_script curl <<'STUB'
+case "$*" in
+  *k6_http_reqs_total*) v=${RATE-5} ;;
+  *requests_deferred*) v=${QUEUE-4} ;;
+  *container_memory_working_set_bytes*) v=${PEAK-314572800} ;;
+esac
+[ -n "$v" ] && printf '{"data":{"result":[{"value":[1,"%s"]}]}}' "$v"
+exit 0
+STUB
+}
+
+@test "llm: deploys, sizes memory from the burst's peak, applies the ScaledObject, and waits out and back" {
+  llm_root
+  run "$SOLVE"
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 1p "$APPLIED")" = "rendered: manifests/model-server.yaml" ]
+  [ "$(tail -1 "$APPLIED")" = "rendered: manifests/scaledobject.yaml" ]
+  in_order kubectl "rollout status deployment/llm" \
+    "set resources deployment/llm -c server --requests=memory=301Mi --limits=memory=451Mi" \
+    "rollout status deployment/llm" "get hpa/keda-hpa-llm"
+  [ "$(call_count labctl "traffic start --profile completion --rps 1 --target http://llm.llm-serving.svc.cluster.local:8080/completion")" -eq 2 ]
+}
+
+@test "llm: drives the second burst only after the ScaledObject is in place" {
+  llm_root
+  run "$SOLVE"
+  [ "$status" -eq 0 ]
+  second=$(grep -n "traffic start" "$STUB_LOG" | tail -1 | cut -d: -f1)
+  hpa=$(grep -n "get hpa/keda-hpa-llm" "$STUB_LOG" | cut -d: -f1)
+  [ "$hpa" -lt "$second" ]
+}
+
+@test "llm: does not size memory before a queue builds under the burst" {
+  llm_root
+  QUEUE=0 run "$SOLVE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"a queue building at the server did not happen"* ]] || false
+  refute_called kubectl "set resources"
+}
+
+@test "llm: stops when Prometheus has no memory peak to size from" {
+  llm_root
+  PEAK="" run "$SOLVE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no memory samples"* ]] || false
+  refute_called kubectl "set resources"
+}
+
+@test "llm: fails when KEDA never scales the server out" {
+  REPLICAS_SEQ=1 llm_root
+  run "$SOLVE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"scaling above one replica did not happen"* ]] || false
+}
+
+@test "llm: fails when the server never comes back to one replica" {
+  REPLICAS_SEQ=3 llm_root
+  run "$SOLVE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"back at one replica did not happen"* ]] || false
+}
+
 # ── mesh-traffic-management ──────────────────────────────────────────────────
 
 @test "mesh: applies the split, then the fault route, then STRICT mTLS" {

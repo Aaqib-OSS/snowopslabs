@@ -1,0 +1,111 @@
+# The model server: llama.cpp's HTTP server on CPU, serving SmolLM2-135M-Instruct
+# (Q4_K_M, about 100 MiB) behind a Service. The init container downloads the
+# model from a pinned Hugging Face revision and refuses it unless the sha256
+# matches. No memory request or limit yet: measuring them is the next step.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm
+  namespace: llm-serving
+  labels:
+    app: llm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: llm
+  template:
+    metadata:
+      labels:
+        app: llm
+    spec:
+      initContainers:
+        - name: fetch-model
+          image: curlimages/curl:8.11.1
+          env:
+            - name: MODEL_URL
+              value: "https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/09816acd5d99df7be770d85ea30822623dab342c/SmolLM2-135M-Instruct-Q4_K_M.gguf"
+            - name: MODEL_SHA256
+              value: "2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d"
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -eu
+              curl -fsSL --retry 5 --retry-delay 3 -o /models/model.gguf.part "$MODEL_URL"
+              echo "$MODEL_SHA256  /models/model.gguf.part" | sha256sum -c -
+              mv /models/model.gguf.part /models/model.gguf
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: models
+              mountPath: /models
+      containers:
+        - name: server
+          image: ghcr.io/ggml-org/llama.cpp:server-b13004
+          args:
+            - --model
+            - /models/model.gguf
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8080"
+            # Prometheus metrics at /metrics, including the request queue.
+            - --metrics
+            # One slot and one thread: a second concurrent request waits in the
+            # queue, which is the signal the autoscaler reads.
+            - --parallel
+            - "1"
+            - --threads
+            - "1"
+            - --ctx-size
+            - "2048"
+            - --n-predict
+            - "64"
+            - --no-webui
+          ports:
+            - name: http
+              containerPort: 8080
+          # /health answers 503 while the model loads and 200 once it serves.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          volumeMounts:
+            - name: models
+              mountPath: /models
+              readOnly: true
+      volumes:
+        # Each replica downloads its own copy, so a new replica takes the
+        # download time to become ready.
+        - name: models
+          emptyDir:
+            sizeLimit: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm
+  namespace: llm-serving
+  labels:
+    app: llm
+spec:
+  selector:
+    app: llm
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

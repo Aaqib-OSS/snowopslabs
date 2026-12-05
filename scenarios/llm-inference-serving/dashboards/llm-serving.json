@@ -1,0 +1,269 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "links": [],
+  "panels": [
+    {
+      "title": "Replicas vs requests waiting",
+      "type": "timeseries",
+      "description": "Each replica has one slot: processing is at most one per pod, and deferred is everything waiting behind it. KEDA's desired count follows the queue.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "max(kube_deployment_status_replicas{namespace=\"llm-serving\",deployment=\"llm\"})",
+          "legendFormat": "replicas",
+          "refId": "A"
+        },
+        {
+          "expr": "max(kube_horizontalpodautoscaler_status_desired_replicas{namespace=\"llm-serving\"})",
+          "legendFormat": "desired by KEDA",
+          "refId": "B"
+        },
+        {
+          "expr": "sum(llamacpp:requests_processing{namespace=\"llm-serving\"})",
+          "legendFormat": "processing",
+          "refId": "C"
+        },
+        {
+          "expr": "sum(llamacpp:requests_deferred{namespace=\"llm-serving\"})",
+          "legendFormat": "deferred (queued)",
+          "refId": "D"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Memory working set by pod vs limit",
+      "type": "timeseries",
+      "description": "What each server container uses. Size the request from the line under load and keep the limit above its peak.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "max by (pod) (container_memory_working_set_bytes{namespace=\"llm-serving\",container=\"server\"})",
+          "legendFormat": "{{pod}}",
+          "refId": "A"
+        },
+        {
+          "expr": "max(kube_pod_container_resource_limits{namespace=\"llm-serving\",container=\"server\",resource=\"memory\"})",
+          "legendFormat": "limit",
+          "refId": "B"
+        },
+        {
+          "expr": "max(kube_pod_container_resource_requests{namespace=\"llm-serving\",container=\"server\",resource=\"memory\"})",
+          "legendFormat": "request",
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Completion requests from k6",
+      "type": "timeseries",
+      "description": "Requests the completion profile finished, failed, or could not start because every VU was waiting on a slow answer.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(k6_http_reqs_total{url=~\"https?://llm[.]llm-serving[.:/].*\"}[1m]))",
+          "legendFormat": "completed",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(rate(k6_http_reqs_total{url=~\"https?://llm[.]llm-serving[.:/].*\",expected_response=\"false\"}[1m]))",
+          "legendFormat": "failed",
+          "refId": "B"
+        },
+        {
+          "expr": "sum(rate(k6_dropped_iterations_total[1m]))",
+          "legendFormat": "dropped by k6 (no free VU)",
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Latency as the client saw it",
+      "type": "timeseries",
+      "description": "Time from sending a prompt to the last token. Queueing behind one slot shows up here first.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "max(k6_http_req_duration_p50{url=~\"https?://llm[.]llm-serving[.:/].*\"})",
+          "legendFormat": "p50",
+          "refId": "A"
+        },
+        {
+          "expr": "max(k6_http_req_duration_p99{url=~\"https?://llm[.]llm-serving[.:/].*\"})",
+          "legendFormat": "p99",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Tokens generated per second",
+      "type": "timeseries",
+      "description": "Generation throughput across all replicas.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(llamacpp:tokens_predicted_total{namespace=\"llm-serving\"}[1m]))",
+          "legendFormat": "tokens/s",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "title": "Server container restarts by pod",
+      "type": "timeseries",
+      "description": "A restart with an OOMKilled line means the memory limit is below what the server needed.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "max by (pod) (kube_pod_container_status_restarts_total{namespace=\"llm-serving\",container=\"server\"})",
+          "legendFormat": "{{pod}}",
+          "refId": "A"
+        },
+        {
+          "expr": "max by (pod) (kube_pod_container_status_last_terminated_reason{namespace=\"llm-serving\",container=\"server\",reason=\"OOMKilled\"})",
+          "legendFormat": "{{pod}} OOMKilled",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      }
+    }
+  ],
+  "refresh": "10s",
+  "tags": [
+    "llm",
+    "keda",
+    "scenario"
+  ],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "title": "LLM Inference Serving",
+  "uid": "llm-inference-serving"
+}

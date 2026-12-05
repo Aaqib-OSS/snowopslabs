@@ -81,6 +81,7 @@ func TestVerifiedContentSet(t *testing.T) {
 	unverifiedScenarios := map[string]bool{
 		"gateway-api-migration": true,
 		"supply-chain-security": true,
+		"llm-inference-serving": true,
 	}
 	verifiedScenarios := 0
 	for _, s := range c.Scenarios() {

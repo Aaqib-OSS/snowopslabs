@@ -107,7 +107,7 @@ func TestRepoProfilesExist(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Profiles: %v", err)
 	}
-	for _, want := range []string{"steady", "spike", "soak"} {
+	for _, want := range []string{"steady", "spike", "soak", "completion"} {
 		found := slices.Contains(got, want)
 		if !found {
 			t.Errorf("shipped profile %q missing from %v", want, got)

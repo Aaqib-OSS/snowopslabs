@@ -27,6 +27,7 @@ Docker memory is what a fresh lab needs to run the scenario on its own
 | `observability-sre` | Observability | advanced | 45m | Wire traces through a collector, follow one request across logs, metrics and traces, and fire an SLO alert | 3.3 GB |
 | `autoscaling-under-load` | Scaling | intermediate | 30m | Watch KEDA scale an app on Prometheus request rate through a spike and back | 2.7 GB |
 | `cost-right-sizing` | Cost | intermediate | 30m | Read reserved against used in OpenCost and size requests to the measured peak | 2.4 GB |
+| `llm-inference-serving` | Scaling | intermediate | 45m | Serve a small model with llama.cpp, size its memory from a burst, and scale it with KEDA on the request queue | 3.1 GB |
 | `gitops-cicd` | Delivery | intermediate | 45m | Push to a Git repo Argo CD reconciles, then prove self-heal, prune and a broken release fixed in Git | 3.2 GB |
 | `env-promotion` | Delivery | beginner | 30m | Build versioned images and promote one from dev to staging to prod | 2.4 GB |
 | `mesh-traffic-management` | Networking | advanced | 40m | Run an Istio canary: weighted split, header-matched fault, STRICT mTLS | 2.8 GB |
@@ -420,6 +421,57 @@ unchanged against another application - `--app <name>`.
 - Watch scaling: `kubectl -n <workload-ns> get hpa keda-hpa-<workload> -w`
 - Verify post-spike: `labctl scenario verify autoscaling-under-load`
 
+
+---
+
+### LLM Inference Serving (`llm-inference-serving`)
+
+**Category:** scalability
+
+**What labctl stages:**
+- The `llm-serving` namespace, cleared of anything an earlier run left, and a
+  run marker the checks measure their windows from
+- A ServiceMonitor that scrapes the model server's `/metrics` every 10 seconds
+  once you deploy it
+- A Grafana dashboard (`llm-inference-serving`): replicas against the request
+  queue, memory per pod against the limit, and the completions and latency k6
+  saw
+
+**What you do:** all of the serving work. Deploy llama.cpp's server
+(`ghcr.io/ggml-org/llama.cpp:server-b13004`, CPU) with SmolLM2-135M-Instruct
+(Q4_K_M, about 100 MiB): an init container downloads the model from a pinned
+Hugging Face revision and checks its sha256. Get a completion through the
+Service. Drive a burst of completions with `labctl traffic start --profile
+completion`, read the peak working set, and set the memory request and limit
+from it. Then write a KEDA ScaledObject that scales on
+`llamacpp:requests_deferred` and `llamacpp:requests_processing`, drive another
+burst, and watch it scale out and come back to one replica.
+
+**Prerequisites:**
+- Platform: ingress, monitoring/metrics, monitoring/grafana, autoscaling/keda
+
+**Checks (6):** KEDA operator ready · a POST to `/completion` through the
+Service returns generated text · Prometheus has the server's queue metric ·
+the memory request is at least half the measured peak and the limit sits above
+it, within four times it, and the pods running those settings took a burst
+with no OOMKill · a ScaledObject scales the Deployment from a floor of at least
+one with a prometheus trigger on the llama.cpp queue, with no CPU or memory
+trigger and no other HPA · over this run the KEDA HPA asked for more than the
+floor, the Deployment ran more than the floor, and it is back at the floor.
+
+The first is lab health; the rest are `pending` until you do the work. Each
+replica serves one request at a time (`--parallel 1 --threads 1`), so a burst
+builds a queue, and the queue is what the autoscaler reads. A CPU trigger, a
+plain HPA, or a fixed replica count that copes with the burst all fail the
+scaling checks. The memory check counts OOMKills only on pods of the current
+ReplicaSet, so an OOMKill under an earlier, smaller limit does not count
+against the one you set.
+
+**Explore after activation:**
+- Drive a burst: `labctl traffic start --profile completion --rps 1 --target http://llm.llm-serving.svc.cluster.local:8080/completion`
+- Read the queue: `kubectl -n llm-serving exec deploy/llm -c server -- curl -s localhost:8080/metrics | grep requests_`
+- Watch scaling: `kubectl -n llm-serving get hpa keda-hpa-llm -w`
+- Grade the run: `labctl scenario verify llm-inference-serving`
 
 ---
 
