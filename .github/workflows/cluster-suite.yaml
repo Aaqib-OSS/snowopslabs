@@ -123,7 +123,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Outside the checkout: create-pull-request commits every change in the
+      # Outside the checkout: the publish step commits every change in the
       # working tree, so results downloaded into it would land in the PR.
       - uses: actions/download-artifact@v4
         with:
@@ -134,17 +134,10 @@ jobs:
       - name: Apply the results
         run: sh src/test/cluster/apply-results.sh "$RUNNER_TEMP/results"
 
-      - uses: peter-evans/create-pull-request@v7
-        with:
-          branch: cluster-suite/nightly
-          commit-message: |
-            test(cluster): nightly verified flags and check fixtures
-
-            Tests-Not-Needed: generated from the nightly cluster-suite run
-          title: "Nightly cluster suite: verified flags and check fixtures"
-          body: |
-            The nightly cluster suite ran every item with a `test/solve.sh`.
-            Each item's `verified` flag now follows its result, and each
-            passing scenario's recorded check fixtures replace its old ones
-            (docs/TESTING.md, "Real cluster").
-          signoff: true
+      # Pushes the fixtures branch, then opens or updates its pull request; a
+      # repository that bars Actions from opening one gets a compare link in
+      # the job summary instead.
+      - name: Create or update the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/cluster-suite-pr.sh

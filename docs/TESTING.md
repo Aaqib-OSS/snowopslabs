@@ -350,8 +350,16 @@ shrinks.
 scenario and saves each item's result. Its publish job applies them with
 `src/test/cluster/apply-results.sh`: an item's `verified` flag follows its
 result, a passing scenario's fixtures replace its old ones and it leaves the
-unrecorded list. The changes arrive as a pull request; do not set `verified`
-by hand.
+unrecorded list. `scripts/cluster-suite-pr.sh` pushes them to the
+`cluster-suite/nightly` branch and opens or updates a pull request; do not set
+`verified` by hand.
+
+The repository setting "Allow GitHub Actions to create and approve pull
+requests" (Settings, Actions, General) lets the workflow's token open that
+pull request. With it on, the pull request opens by itself. With it off, the
+branch is still pushed, the job summary shows the branch and a compare link to
+open the pull request by hand, and the run stays green; any other failure to
+open the pull request fails the run.
 
 Also running against a real cluster:
 
