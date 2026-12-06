@@ -128,6 +128,9 @@ type Lab struct {
 	UsedMiB int
 	// Running holds the items already running, which cost nothing more.
 	Running map[Item]bool
+	// NextActive means the activation being judged is already active and is
+	// applied again, so UsedMiB already holds its own workloads.
+	NextActive bool
 	// Installed are the platform components installed beyond the baseline.
 	// They keep running after the scenario that needed them goes down, so
 	// removing one is a way to make room.
@@ -179,7 +182,10 @@ func Evaluate(f Footprints, lab Lab, active []Demand, next Demand) Verdict {
 	declared := f.Baseline + max(0, agents-1)*f.Agent + sharedCost(f, all) + ownCost(all)
 	v.NeedMiB = declared
 	if lab.UsedMiB > 0 {
-		live := lab.UsedMiB + v.AddAgents*f.Agent + next.OwnMiB
+		live := lab.UsedMiB + v.AddAgents*f.Agent
+		if !lab.NextActive {
+			live += next.OwnMiB
+		}
 		for _, item := range uniqueItems([]Demand{next}) {
 			if !lab.Running[item] {
 				live += f.cost(item)

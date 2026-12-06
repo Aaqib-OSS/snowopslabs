@@ -36,6 +36,7 @@ func newAdmissionGate() *admission.Gate {
 		CanAddAgents: cfg.Profile == "k3d",
 		MinAgents:    configuredAgents(),
 		Active:       scenes.ActiveDemands,
+		IsActive:     scenes.IsActive,
 		Running:      itemRunning,
 		Installed:    installedPlatform,
 		Agents:       k8s.AgentCount,

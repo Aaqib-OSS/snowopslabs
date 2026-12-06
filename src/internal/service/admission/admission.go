@@ -36,6 +36,9 @@ type Gate struct {
 
 	// Active returns the Demand of every active scenario except the named one.
 	Active func(except string) []capacity.Demand
+	// IsActive reports whether the named activation is already active, so a
+	// forced re-apply is not charged for the workloads it already runs.
+	IsActive func(name string) bool
 	// Running reports whether item already runs in the lab.
 	Running func(ctx context.Context, item capacity.Item) bool
 	// Installed lists the platform components installed beyond the baseline.
@@ -131,6 +134,7 @@ func (g *Gate) lab(ctx context.Context, res capacity.Resources, next capacity.De
 		Host:         capacity.DetectHost(ctx, g.Runner, g.Platform),
 		UsedMiB:      used,
 		Running:      running,
+		NextActive:   g.IsActive != nil && g.IsActive(next.Name),
 		Agents:       agents,
 		CanAddAgents: g.CanAddAgents,
 	}, nil

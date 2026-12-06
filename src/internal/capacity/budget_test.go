@@ -27,7 +27,7 @@ var (
 	goAPI = Item{Kind: ItemApp, Name: "go-api"}
 )
 
-// lab4GB is a colima VM sized at the floor: 85% of 3.8 GiB ≈ 3309 MiB usable.
+// lab4GB is a colima VM sized at the floor: 85% of 4094 MiB ≈ 3479 MiB usable.
 func lab4GB() Lab {
 	return Lab{
 		Engine:       Resources{CPUs: 2, MemBytes: 4094 << 20},
@@ -216,6 +216,33 @@ func TestEvaluate(t *testing.T) {
 			next:    chaos,
 			allowed: true,
 			needMiB: 2900 + 50,
+		},
+		{
+			name: "applying an active scenario again does not charge its own workloads twice",
+			lab: func() Lab {
+				l := lab4GB()
+				l.UsedMiB = 3200
+				l.Running = map[Item]bool{goAPI: true}
+				l.NextActive = true
+				return l
+			},
+			next:    Demand{Name: "llm-inference-serving", Items: []Item{goAPI}, OwnMiB: 900},
+			allowed: true,
+			needMiB: 3200,
+		},
+		{
+			name: "applying an active scenario again is refused when the lab is already over",
+			lab: func() Lab {
+				l := lab4GB()
+				l.UsedMiB = 3600
+				l.Running = map[Item]bool{goAPI: true}
+				l.NextActive = true
+				return l
+			},
+			next:         Demand{Name: "llm-inference-serving", Items: []Item{goAPI}, OwnMiB: 900},
+			allowed:      false,
+			needMiB:      3600,
+			wantProblems: []string{"Not enough memory for llm-inference-serving", "Give Docker 5 GB"},
 		},
 		{
 			name:         "nothing can run beside an exclusive activation",

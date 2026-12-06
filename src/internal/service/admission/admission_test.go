@@ -47,6 +47,7 @@ func TestGate_Admit(t *testing.T) {
 		next        capacity.Demand
 		agentsErr   error
 		installed   []capacity.Item
+		nextActive  bool
 		wantErr     []string
 		wantOutput  []string
 		wantAgentsN int
@@ -75,6 +76,18 @@ func TestGate_Admit(t *testing.T) {
 			installed: []capacity.Item{kafka},
 			next:      capacity.Demand{Name: "event-driven-arch", Items: []capacity.Item{kafka}, OwnMiB: 400},
 			wantErr:   []string{"Give Docker"},
+		},
+		{
+			name:       "an active scenario applied again is not charged for itself twice",
+			runner:     docker4GB("3000"),
+			next:       capacity.Demand{Name: "llm-inference-serving", OwnMiB: 900},
+			nextActive: true,
+		},
+		{
+			name:    "the same scenario not yet active is charged in full",
+			runner:  docker4GB("3000"),
+			next:    capacity.Demand{Name: "llm-inference-serving", OwnMiB: 900},
+			wantErr: []string{"Not enough memory for llm-inference-serving"},
 		},
 		{
 			name:        "missing agents are added",
@@ -114,6 +127,7 @@ func TestGate_Admit(t *testing.T) {
 				UsageLabel:   "k3d.cluster=snowops",
 				CanAddAgents: true,
 				Active:       func(string) []capacity.Demand { return tt.active },
+				IsActive:     func(name string) bool { return tt.nextActive && name == tt.next.Name },
 				Running:      func(context.Context, capacity.Item) bool { return false },
 				Installed:    func(context.Context) []capacity.Item { return tt.installed },
 				Agents:       func(context.Context) (int, error) { return 1, tt.agentsErr },
