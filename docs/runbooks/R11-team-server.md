@@ -102,6 +102,19 @@ kubeconfig.
 `curl localhost:9090/-/ready` answers `Prometheus Server is Ready.`, and
 `curl localhost:9093/-/ready` answers `OK`.
 
+**10. Users change without a restart.** With the server still running, on the
+lab machine:
+
+```bash
+$ labctl users add <participant-3> --role participant
+$ labctl users remove <participant-1>
+```
+
+**Expect:** `users remove` prints `Ended 1 login session of "<participant-1>"`
+(nothing, if step 6 logged that cookie out). A second later `<participant-3>` can log in with step 5 of the guide, and
+`auth/me` with `<participant-1>`'s cookies answers `"authenticated":false`. The
+server log shows `users file reloaded`.
+
 ## Failure signatures
 
 | Symptom | Cause |
@@ -113,8 +126,8 @@ kubeconfig.
 ## Teardown
 
 ```bash
-$ labctl users remove <participant-1>
 $ labctl users remove <participant-2>
+$ labctl users remove <participant-3>
 $ labctl users remove <facilitator>
 ```
 

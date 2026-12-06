@@ -5,6 +5,7 @@ package httpapi
 import (
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -87,7 +88,7 @@ func TestLoginLimiter_KeysAreIndependent(t *testing.T) {
 func TestAuthLogin_RateLimitsCredentialStuffing(t *testing.T) {
 	s := &Server{
 		authEnabled: true,
-		users:       auth.NewStore(), // empty: every attempt is a failed login
+		users:       watchUsersFile(t, filepath.Join(t.TempDir(), "users.yaml")), // none: every attempt is a failed login
 		sessions:    auth.NewSessionStore(testDB(t), 0),
 		loginLimit:  newLoginLimiter(5, time.Minute),
 		cfg:         &config.Config{ProjectRoot: t.TempDir(), StateDir: t.TempDir()},

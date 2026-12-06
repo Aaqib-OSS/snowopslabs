@@ -64,6 +64,16 @@ func (s *Store) DeleteSession(ctx context.Context, tokenHash string) error {
 	return nil
 }
 
+// DeleteUserSessions removes every session of the named user and returns how
+// many it removed.
+func (s *Store) DeleteUserSessions(ctx context.Context, user string) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE user_name = ?`, user)
+	if err != nil {
+		return 0, fmt.Errorf("deleting the sessions of %s: %w", user, err)
+	}
+	return res.RowsAffected()
+}
+
 // DeleteExpiredSessions removes every session whose expiry is at or before
 // now and returns how many it removed.
 func (s *Store) DeleteExpiredSessions(ctx context.Context, now time.Time) (int64, error) {

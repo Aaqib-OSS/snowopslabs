@@ -62,9 +62,8 @@ type Server struct {
 	// authEnabled is LABCTL_AUTH as it was when the server was built. When
 	// false, the auth middleware passes every request through.
 	authEnabled bool
-	users       *auth.Store
+	users       *auth.UsersWatch
 	sessions    *auth.SessionStore
-	userLoadErr error
 	loginLimit  *loginLimiter
 
 	// metrics is set via WithMetrics when the /metrics endpoint is enabled;
@@ -134,27 +133,29 @@ func NewServer(cfg *config.Config, exec *executor.Executor, registry *platform.R
 			slog.Warn("auth enabled but the lab database did not open; nobody can log in until it does")
 		}
 		s.loginLimit = newLoginLimiter(loginMaxAttempts, loginWindow)
-		// An unreadable users file leaves an empty store; the server logs a
+		// The users file is checked again while the server runs. An
+		// unreadable one leaves no users until it is fixed; the server logs a
 		// warning at start and keeps running.
-		if store, err := auth.LoadStore(auth.DefaultUsersPath(cfg.StateDir)); err == nil {
-			s.users = store
-		} else {
-			s.users = auth.NewStore()
-			s.userLoadErr = err
-		}
+		usersPath := auth.DefaultUsersPath(cfg.StateDir)
+		users, err := auth.WatchUsers(usersPath, usersRecheck)
+		s.users = users
 		switch {
-		case s.userLoadErr != nil:
-			slog.Warn("auth enabled but users file failed to load; nobody can log in",
-				"error", s.userLoadErr, "path", auth.DefaultUsersPath(cfg.StateDir))
-		case s.users.Count() == 0:
+		case err != nil:
+			slog.Warn("auth enabled but users file failed to load; nobody can log in until it is fixed",
+				"error", err, "path", usersPath)
+		case users.Users().Count() == 0:
 			slog.Warn("auth enabled but no users defined; add one with 'labctl users add <name> --role operator'")
 		default:
-			slog.Info("auth enabled", "users", s.users.Count())
+			slog.Info("auth enabled", "users", users.Users().Count())
 		}
 	}
 	s.setupRoutes()
 	return s
 }
+
+// usersRecheck is how often, at most, the server looks at the users file for
+// changes. Tests set it to zero.
+var usersRecheck = time.Second
 
 // shutdownGrace is how long a stopping server waits for requests in flight.
 const shutdownGrace = 10 * time.Second

@@ -134,10 +134,14 @@ Sessions last 12 hours and are kept in the lab database
 (`~/.snowops/snowops.db`), so restarting `labctl ui` keeps everyone logged in;
 logging out ends the session on the server. The database holds a SHA-256 hash
 of each session token, never the token, so a copy of it cannot be used to log
-in. Each request is checked against `users.yaml` as the server read it at
-startup: a session whose user was removed is refused, and a user whose role
-changed gets the new role. If the database cannot be opened, the server logs a
-warning at startup and every login fails until it can.
+in. Each request is checked against `users.yaml`, which the server reads again
+when it changes (it looks at most once a second), so `labctl users add` and
+`labctl users remove` apply without a restart: a session whose user was removed
+is refused, and a user whose role changed gets the new role. `labctl users
+remove` also deletes that user's sessions from the database. A `users.yaml`
+that stops parsing leaves the server with the users it had, and it logs a
+warning. If the database cannot be opened, the server logs a warning at startup
+and every login fails until it can.
 
 > OIDC and SSO are out of scope. Serve behind TLS for anything beyond localhost - the
 > cookie is `HttpOnly` and `SameSite=Strict`, and `Secure` only when the request
@@ -170,8 +174,8 @@ labctl users add <participant> --role participant   # once per participant
 labctl users list
 ```
 
-The server reads `users.yaml` when it starts, so restart it after adding or
-removing someone. Sessions survive the restart.
+A running server picks up `users.yaml` changes within a second, so people can
+be added or removed while it runs. Sessions survive a restart.
 
 **2. Start the server** with auth on, bound to the network, with HTTPS:
 
@@ -248,6 +252,6 @@ curl -s --cacert server.crt -b cookies https://<lab machine address>:3939/api/v2
 
 `auth/me` answers `{"authEnabled":true,"authenticated":true,"user":"<name>","role":"participant"}`.
 
-**Stopping.** Ctrl-C stops the server. `labctl users remove <name>` and a
-restart end a person's access to the UI; deleting `team.kubeconfig` from every
-machine ends their cluster access.
+**Stopping.** Ctrl-C stops the server. `labctl users remove <name>` ends a
+person's access to the UI on their next request; deleting `team.kubeconfig`
+from every machine ends their cluster access.

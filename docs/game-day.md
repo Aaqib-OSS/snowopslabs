@@ -221,13 +221,15 @@ Write those changes down with an owner. They are the point of the day.
 
 ## Clean up
 
-Stop `labctl ui` with Ctrl-C first: a removed user keeps their session until
-the server restarts. Then:
+A removed user is logged out on their next request, so the server can keep
+running while you remove people:
 
 ```bash
 labctl users remove <participant>              # once per participant
 labctl service down pager
 ```
+
+Then stop `labctl ui` with Ctrl-C.
 
 Ask everyone to delete `team.kubeconfig`: it holds the cluster's admin
 credentials. The results stay in the lab's history

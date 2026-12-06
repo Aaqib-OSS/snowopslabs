@@ -31,15 +31,22 @@ func authedServer(t *testing.T) *Server {
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	users, err := auth.LoadStore(path)
+	return &Server{
+		authEnabled: true,
+		users:       watchUsersFile(t, path),
+		sessions:    auth.NewSessionStore(testDB(t), 0),
+	}
+}
+
+// watchUsersFile watches the users file at path, which may be missing, for a
+// test Server.
+func watchUsersFile(t *testing.T, path string) *auth.UsersWatch {
+	t.Helper()
+	users, err := auth.WatchUsers(path, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Server{
-		authEnabled: true,
-		users:       users,
-		sessions:    auth.NewSessionStore(testDB(t), 0),
-	}
+	return users
 }
 
 // testDB opens a lab database in a temp directory for the session store.
@@ -349,6 +356,85 @@ func TestAuthMiddleware_PersistedSessions(t *testing.T) {
 		s.sessions = auth.NewSessionStore(nil, 0)
 		if w := login(t, s, "alice", "pw"); w.Code != http.StatusInternalServerError || sessionCookie(w) != nil {
 			t.Errorf("login with no database = %d, cookie %v; want 500 and no cookie", w.Code, sessionCookie(w))
+		}
+	})
+}
+
+// The server follows users.yaml while it runs: adding, removing or promoting
+// someone needs no restart.
+func TestAuth_UsersFileEditsApplyWithoutARestart(t *testing.T) {
+	recheck := usersRecheck
+	usersRecheck = 0
+	t.Cleanup(func() { usersRecheck = recheck })
+
+	okHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	call := func(s *Server, method, path string, c *http.Cookie) int {
+		r := httptest.NewRequest(method, path, nil)
+		r.AddCookie(c)
+		w := httptest.NewRecorder()
+		s.authMiddleware(okHandler).ServeHTTP(w, r)
+		return w.Code
+	}
+	// edit changes the users file the way `labctl users` does.
+	edit := func(t *testing.T, change func(*auth.UsersFile)) {
+		t.Helper()
+		path := os.Getenv("LABCTL_USERS_FILE")
+		uf, err := auth.LoadUsersFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		change(uf)
+		if err := auth.SaveUsersFile(path, uf); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("a removed user's session is refused on the next request", func(t *testing.T) {
+		s, operator, participant := newAuthedLab(t)
+		edit(t, func(uf *auth.UsersFile) { uf.Remove("pat") })
+		if got := call(s, http.MethodGet, "/api/v2/status", participant); got != http.StatusUnauthorized {
+			t.Errorf("pat after the removal = %d, want 401", got)
+		}
+		if got := call(s, http.MethodGet, "/api/v2/status", operator); got != http.StatusOK {
+			t.Errorf("olive after pat's removal = %d, want 200", got)
+		}
+	})
+
+	t.Run("a user added while the server runs can log in", func(t *testing.T) {
+		s, _, _ := newAuthedLab(t)
+		hash, err := auth.HashPassword("pw")
+		if err != nil {
+			t.Fatal(err)
+		}
+		edit(t, func(uf *auth.UsersFile) {
+			uf.Upsert(auth.User{Name: "sam", PasswordHash: hash, Role: auth.RoleParticipant})
+		})
+		if w := do(s, http.MethodPost, "/auth/login", `{"username":"sam","password":"pw"}`, nil); w.Code != http.StatusOK {
+			t.Errorf("login as sam = %d: %s", w.Code, w.Body)
+		}
+	})
+
+	t.Run("a participant made operator is one on the next request", func(t *testing.T) {
+		s, _, participant := newAuthedLab(t)
+		if got := call(s, http.MethodPost, "/api/v2/platform/up", participant); got != http.StatusForbidden {
+			t.Fatalf("pat as a participant = %d, want 403", got)
+		}
+		edit(t, func(uf *auth.UsersFile) { uf.Users[uf.Find("pat")].Role = auth.RoleOperator })
+		if got := call(s, http.MethodPost, "/api/v2/platform/up", participant); got != http.StatusOK {
+			t.Errorf("pat as an operator = %d, want 200", got)
+		}
+	})
+
+	t.Run("a users file that no longer parses keeps the users it had", func(t *testing.T) {
+		s, operator, _ := newAuthedLab(t)
+		if err := os.WriteFile(os.Getenv("LABCTL_USERS_FILE"), []byte("users: [\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := call(s, http.MethodGet, "/api/v2/status", operator); got != http.StatusOK {
+			t.Errorf("olive with a broken users file = %d, want 200", got)
+		}
+		if w := do(s, http.MethodPost, "/auth/login", `{"username":"olive","password":"pw"}`, nil); w.Code != http.StatusOK {
+			t.Errorf("login as olive with a broken users file = %d: %s", w.Code, w.Body)
 		}
 	})
 }
