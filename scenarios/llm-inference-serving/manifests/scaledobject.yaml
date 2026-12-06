@@ -1,0 +1,32 @@
+# KEDA ScaledObject: scale the model server on requests in its queue rather
+# than on CPU. Each replica has one slot, so requests_processing is at most 1
+# per pod and requests_deferred counts everything waiting behind it.
+#
+# The threshold is requests per replica: desiredReplicas = ceil(total / 2),
+# clamped to [minReplicaCount, maxReplicaCount].
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: llm
+  namespace: llm-serving
+spec:
+  scaleTargetRef:
+    name: llm
+  # Not zero: with no pod there is no queue metric to wake it, and the first
+  # request would wait for a model download.
+  minReplicaCount: 1
+  maxReplicaCount: 3
+  pollingInterval: 10
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 0
+        scaleDown:
+          stabilizationWindowSeconds: 60
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: "http://prometheus-kube-prometheus-prometheus.{{.MonitoringNamespace}}.svc:9090"
+        query: 'sum(llamacpp:requests_processing{namespace="llm-serving"}) + sum(llamacpp:requests_deferred{namespace="llm-serving"})'
+        threshold: "2"

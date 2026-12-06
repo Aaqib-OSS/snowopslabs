@@ -203,3 +203,21 @@ cancel_start() {
   [[ "$output" == *"Could not remove traffic configmap"* ]] || false
   assert_called kubectl "delete namespace traffic-test"
 }
+
+@test "the log hint names the workload an in-cluster --target loads, not the bound app" {
+  export TRAFFIC_PROFILE=completion
+  export TRAFFIC_TARGET=http://llm.llm-serving.svc.cluster.local:8080/completion
+  export WORKLOAD_NAME=go-api WORKLOAD_NAMESPACE=go-api
+  run "$START"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"See it in llm's logs:  kubectl -n llm-serving logs deploy/llm -f"* ]] || false
+  [[ "$output" != *"go-api's logs"* ]] || false
+}
+
+@test "the log hint names the bound app when the target is not a Service URL" {
+  export TRAFFIC_TARGET=http://echo-server.snowops.localhost/
+  export WORKLOAD_NAME=echo-server WORKLOAD_NAMESPACE=echo-server
+  run "$START"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"See it in echo-server's logs:  kubectl -n echo-server logs deploy/echo-server -f"* ]] || false
+}

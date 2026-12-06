@@ -46,6 +46,22 @@ func TestTraffic_Start(t *testing.T) {
 	}
 }
 
+// The help for start names every profile the repository ships, so a profile
+// added without a line there is caught.
+func TestTraffic_StartHelpNamesEveryProfile(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join("..", "..", "services", "traffic", "profiles", "*.js"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no shipped profiles found (err %v)", err)
+	}
+	out := executeHelp(t, "traffic", "start", "--help")
+	for _, f := range files {
+		name := strings.TrimSuffix(filepath.Base(f), ".js")
+		if !strings.Contains(out, "\n  "+name+"  ") {
+			t.Errorf("traffic start --help does not describe profile %q:\n%s", name, out)
+		}
+	}
+}
+
 // Settings from one start do not carry into the next.
 func TestTraffic_StartAgainUsesItsOwnSettings(t *testing.T) {
 	l := newTerminal(t)

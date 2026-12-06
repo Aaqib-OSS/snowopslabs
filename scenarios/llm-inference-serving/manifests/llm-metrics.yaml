@@ -1,0 +1,17 @@
+# Scrapes the model server's /metrics (llama.cpp's --metrics flag) every 10s,
+# so the request queue reaches Prometheus fast enough for KEDA to act on it.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: llm
+  namespace: llm-serving
+  labels:
+    app.kubernetes.io/part-of: llm-inference-serving
+spec:
+  selector:
+    matchLabels:
+      app: llm
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 10s

@@ -36,6 +36,7 @@ Profiles (services/traffic/profiles/):
   browse  weighted read-mix across /, /version, /health
   write   POST a JSON body (best against echo-server /echo)
   errors  toggle go-api into simulated failure under load
+  completion  POST prompts to an LLM server's /completion, 8x burst (~6m fixed shape)
 
 The target defaults to the app chosen with --app (go-api when none is), at
 its in-cluster root (/), which is access-logged. Point anywhere else with

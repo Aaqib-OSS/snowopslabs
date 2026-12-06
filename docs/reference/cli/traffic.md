@@ -43,7 +43,7 @@ labctl traffic start --target http://echo-server.snowops.localhost/ --rps 50
 | Flag | Default | Meaning |
 |---|---|---|
 | `--profile` | `steady` | one of the profiles below |
-| `--rps` | `10` | requests per second; the baseline for `spike` |
+| `--rps` | `10` | requests per second; the baseline for `spike` and `completion` |
 | `--duration` | profile-specific | run length (`30s`, `10m`, `1h30m`). steady 10m, soak 2h, spike fixed |
 | `--app` | go-api | the workload to load, at its in-cluster root. Scenario commands pass the app they were activated for |
 | `--target` | the `--app` workload's `/` | URL to load, overriding `--app`. Multi-endpoint profiles treat it as a base origin |
@@ -64,6 +64,7 @@ to keep that one-to-one.
 | `browse` | weighted read mix across `/`, `/version`, `/health` |
 | `write` | write-heavy mix; the target is a base origin |
 | `errors` | deliberately error-producing mix; the target is a base origin |
+| `completion` | POSTs a prompt to an LLM server's `/completion` (a bare origin gets the path), asking for 64 tokens every time; 8× burst on a fixed ~6-minute shape |
 
 ```bash
 labctl traffic profiles
