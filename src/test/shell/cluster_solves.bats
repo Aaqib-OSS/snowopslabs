@@ -444,9 +444,10 @@ STUB
 
 # ── llm-inference-serving ────────────────────────────────────────────────────
 
-# llm_root stubs a cluster whose ready replicas follow REPLICAS_SEQ, one value
-# per read and the last one repeated, and a Prometheus that answers the k6
-# rate, the queue and the memory peak from RATE, QUEUE and PEAK.
+# llm_root stubs a cluster whose Deployment pods follow REPLICAS_SEQ, one
+# "pods:ready" entry per read (a bare number is all ready) and the last one
+# repeated, and a Prometheus that answers the k6 rate, the queue and the
+# memory peak from RATE, QUEUE and PEAK.
 llm_root() {
   solve_copy llm-inference-serving
   export REPLICAS_FILE="$BATS_TEST_TMPDIR/replicas" REPLICAS_READS="$BATS_TEST_TMPDIR/reads"
@@ -457,7 +458,7 @@ case "$*" in
   *readyReplicas*)
     n=$(($(cat "$REPLICAS_READS") + 1))
     echo "$n" >"$REPLICAS_READS"
-    sed -n "${n}p;\$p" "$REPLICAS_FILE" | head -1
+    sed -n "${n}p;\$p" "$REPLICAS_FILE" | head -1 | awk -F: '{ print $1, ($2 == "" ? $1 : $2) }'
     ;;
 esac
 exit 0
@@ -515,6 +516,13 @@ STUB
   run "$SOLVE"
   [ "$status" -ne 0 ]
   [[ "$output" == *"scaling above one replica did not happen"* ]] || false
+}
+
+@test "llm: a scale-down still in flight is not back at one replica" {
+  REPLICAS_SEQ="3 3:1" llm_root
+  run "$SOLVE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"back at one replica did not happen"* ]] || false
 }
 
 @test "llm: fails when the server never comes back to one replica" {

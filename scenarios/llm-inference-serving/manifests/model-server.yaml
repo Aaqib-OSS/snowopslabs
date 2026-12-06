@@ -66,6 +66,15 @@ spec:
             - --n-predict
             - "64"
             - --no-webui
+            # No host-memory prompt cache: its default of 8 GiB lets the
+            # working set grow with every new prompt, so no limit would hold.
+            - --cache-ram
+            - "0"
+            # Read the model into the process's own memory instead of mapping
+            # the file, so the working set is what the server needs and a limit
+            # below it ends in an OOMKill rather than in page-cache churn.
+            - --load-mode
+            - none
           ports:
             - name: http
               containerPort: 8080

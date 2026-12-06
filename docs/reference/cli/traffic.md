@@ -64,7 +64,7 @@ to keep that one-to-one.
 | `browse` | weighted read mix across `/`, `/version`, `/health` |
 | `write` | write-heavy mix; the target is a base origin |
 | `errors` | deliberately error-producing mix; the target is a base origin |
-| `completion` | POSTs a prompt to an LLM server's `/completion` (a bare origin gets the path); 8× burst on a fixed ~6-minute shape |
+| `completion` | POSTs a prompt to an LLM server's `/completion` (a bare origin gets the path), asking for 64 tokens every time; 8× burst on a fixed ~6-minute shape |
 
 ```bash
 labctl traffic profiles

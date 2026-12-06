@@ -12,12 +12,13 @@ burst() {
   "${LABCTL:-labctl}" traffic start --profile completion --rps 1 --target "$target"
 }
 
-ready() {
-  have=$(kubectl -n "$ns" get deployment/llm -o 'jsonpath={.status.readyReplicas}')
-  echo "${have:-0}"
+# pods prints the Deployment's pods and how many of them are ready. A replica
+# still downloading the model is a pod that is not ready yet.
+pods() {
+  kubectl -n "$ns" get deployment/llm -o 'jsonpath={.status.replicas} {.status.readyReplicas}'
 }
-scaled_out() { [ "$(ready)" -gt 1 ]; }
-back_to_one() { [ "$(ready)" -eq 1 ]; }
+scaled_out() { [ "$(pods | awk '{ print $1 + 0 }')" -gt 1 ]; }
+back_to_one() { [ "$(pods | awk '{ print ($1 + 0) "/" ($2 + 0) }')" = 1/1 ]; }
 
 render llm-inference-serving manifests/model-server.yaml | kubectl apply -f -
 kubectl -n "$ns" rollout status deployment/llm --timeout=600s

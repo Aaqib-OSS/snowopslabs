@@ -41,9 +41,13 @@ export const options = {
   },
 };
 
+// Every request generates the full 64 tokens (ignore_eos), so each costs the
+// server the same time whatever the model answers, and the burst outruns one
+// replica while the baseline does not.
 export default function () {
   const prompt = prompts[__ITER % prompts.length];
-  const res = http.post(target, JSON.stringify({ prompt: prompt, n_predict: 32 }), {
+  const body = { prompt: prompt, n_predict: 64, ignore_eos: true };
+  const res = http.post(target, JSON.stringify(body), {
     headers: { 'Content-Type': 'application/json' },
     timeout: '120s',
   });

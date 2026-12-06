@@ -30,9 +30,9 @@ against:
 | supply-chain-security | 2.7 GB | Kyverno, a lab registry, a Trivy Job while it scans |
 | mesh-traffic-management | 2.8 GB | Istio or Linkerd; best with 4 CPUs |
 | gateway-api-migration | 2.8 GB | Envoy Gateway, cert-manager; an estimate until measured on a lab |
+| llm-inference-serving | 2.9 GB | KEDA, up to three model server replicas of about 290 MiB each |
 | cluster-upgrade-drill | 2.9 GB | adds a second agent node while it runs; runs alone |
 | node-drain-drill | 3.0 GB | adds a second agent node while it runs |
-| llm-inference-serving | 3.1 GB | KEDA, up to three model server replicas; an estimate until measured on a lab |
 | security-compliance | 3.1 GB | Kyverno, cert-manager |
 | chaos-engineering | 3.2 GB | Chaos Mesh, plus the stress it applies |
 | gitops-cicd | 3.2 GB | Argo CD |

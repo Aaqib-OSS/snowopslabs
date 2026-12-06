@@ -215,6 +215,16 @@ echo "  Stop:                labctl traffic stop"
 # namespace with no traffic in it.
 TARGET_WL="${WORKLOAD_NAME:-go-api}"
 TARGET_NS="${WORKLOAD_NAMESPACE:-$TARGET_WL}"
+# An in-cluster Service URL (<service>.<namespace>.svc...) names the workload
+# it loads, which differs from the bound app when --target points elsewhere.
+target_host=$(printf '%s' "$TARGET" | sed -e 's|^[a-zA-Z]*://||' -e 's|[:/].*||')
+case "$target_host" in
+  *.*.svc | *.*.svc.*)
+    TARGET_WL="${target_host%%.*}"
+    target_rest="${target_host#*.}"
+    TARGET_NS="${target_rest%%.*}"
+    ;;
+esac
 echo "  See it in ${TARGET_WL}'s logs:  kubectl -n ${TARGET_NS} logs deploy/${TARGET_WL} -f | grep request"
 echo "  Watch impact in Grafana next to the app's request-rate panels."
 start_complete=1

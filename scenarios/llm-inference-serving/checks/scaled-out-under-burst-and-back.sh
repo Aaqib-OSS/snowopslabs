@@ -1,6 +1,7 @@
 #!/bin/sh
 # Grades the scaling itself, over this run: a k6 burst reached the server, the
-# KEDA autoscaler asked for more replicas than its floor, the Deployment ran
+# KEDA autoscaler asked for more replicas than its floor while requests waited
+# in the queue, the Deployment ran
 # more than its floor, and it is back at the floor now. A fixed replica count
 # fails: it either never rose, or never came back, or no autoscaler asked for it.
 set -eu
@@ -26,6 +27,13 @@ desired=$(prom "max_over_time(kube_horizontalpodautoscaler_status_desired_replic
 [ -n "$desired" ] && gt "$desired" "$MIN" ||
   fail "the KEDA autoscaler never asked for more than $MIN replica(s), so the extra replicas came from somewhere else, such as kubectl scale." \
     "Let the queue drive it: remove any manual replica count, then drive a burst: $BURST"
+
+# A paused ScaledObject also raises the HPA's desired count, with nothing in
+# the queue; the request only counts when requests were waiting at the time.
+asked=$(prom "max_over_time((max(kube_horizontalpodautoscaler_status_desired_replicas{namespace=\"$NS\",horizontalpodautoscaler=\"keda-hpa-$SO\"}) > $MIN and on() sum(llamacpp:requests_deferred{namespace=\"$NS\"}) >= 1)[${WINDOW}s:15s])") || prom_down
+[ -n "$asked" ] ||
+  fail "KEDA asked for more than $MIN replica(s) only while no request was waiting in the queue, so the scale-out did not come from the queue." \
+    "Remove any autoscaling.keda.sh/paused-replicas annotation from ScaledObject $SO, then drive a burst: $BURST"
 
 now=$(kubectl -n "$NS" get deployment "$DEPLOY" -o jsonpath='{.spec.replicas}{"\t"}{.status.replicas}' 2>/dev/null) ||
   fail "deployment/$DEPLOY could not be read." "kubectl -n $NS get deploy $DEPLOY"

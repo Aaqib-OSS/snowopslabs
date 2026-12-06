@@ -14,10 +14,10 @@ prerequisites:
     - autoscaling/keda
   apps: []
 # Memory for this scenario's own workloads: up to three model server replicas
-# and the probe pods its checks start. KEDA and the monitoring stack are
-# counted from config/footprints.yaml.
+# at about 290Mi each under a burst, and the probe pods its checks start. KEDA
+# and the monitoring stack are counted from config/footprints.yaml.
 requirements:
-  memory: 1100Mi
+  memory: 900Mi
 runtimes:
   - k3d
   - kind
@@ -66,10 +66,11 @@ checks:
     remediation: "Deploy the model server and its Service: labctl scenario render llm-inference-serving manifests/model-server.yaml | kubectl apply -f -. The first start downloads the model, so wait for it: kubectl -n llm-serving rollout status deploy/llm --timeout=10m"
 
   # The queue metric has to reach Prometheus before KEDA can scale on it, and
-  # before the dashboard shows anything.
+  # before the dashboard shows anything. Only series from pods running now
+  # count, so a server from an earlier run that Prometheus still holds does not.
   - name: queue-metric-scraped
     type: promql
-    query: 'count(llamacpp:requests_deferred{namespace="llm-serving"})'
+    query: 'count(llamacpp:requests_deferred{namespace="llm-serving"} and on(pod) (kube_pod_status_phase{namespace="llm-serving",phase="Running"} == 1))'
     operator: ">="
     value: "1"
     pending: true
@@ -114,7 +115,7 @@ references:
 
 snippets:
   - label: "1. The model server and its Service"
-    description: "llama.cpp's server on CPU with one slot and one thread, so a second concurrent request queues. The init container fetches the model from a pinned Hugging Face revision and refuses it unless the sha256 matches. It sets no memory request or limit: you measure those next."
+    description: "llama.cpp's server on CPU with one slot and one thread, so a second concurrent request queues. The init container fetches the model from a pinned Hugging Face revision and refuses it unless the sha256 matches. It reads the model into its own memory and keeps no host-side prompt cache, so its memory is a number you can measure. It sets no memory request or limit: you measure those next."
     path: manifests/model-server.yaml
     exercise: true
   - label: "2. Memory request and limit from the measured peak"
@@ -157,9 +158,9 @@ explore:
     - "Each replica runs one slot on one thread, so it answers one prompt at a time and every other request waits in its queue. llamacpp:requests_deferred counts them; that number is what the ScaledObject scales on."
     - "A CPU trigger does not work for this server: one request keeps its thread at full CPU, and so do twenty. The scaling checks fail a ScaledObject with a cpu or memory trigger, and a plain HPA next to it."
     - "Run the burst with the same command each time: the completion profile POSTs prompts to /completion at the --rps you give for a minute, eight times that for two minutes, then back. The UI's Run this link cannot set the target, so start it from a terminal."
-    - "The memory check reads the peak working set over this run from Prometheus, so measure under a burst, not at idle: the model and its KV cache grow as requests arrive. The limit has to sit above that peak and within four times it, and the request at least half of it."
+    - "The memory check reads the peak working set over this run from Prometheus, so measure under a burst, not at idle: a replica holding a full queue uses about a third more than one at rest. The limit has to sit above that peak and within four times it, and the request at least half of it."
     - "Changing the resources rolls new pods, and the check wants those pods to take a burst without an OOMKill. An OOMKill under an earlier, smaller limit does not count against the current one."
     - "Every new replica downloads the model (about 100 MiB) before it serves, so scaling out takes tens of seconds. That is why the floor stays at one: with zero replicas there is no queue metric to wake the server, and the first request waits for the download."
-    - "The scaling check needs three things in this run: the autoscaler asked for more than one replica, the Deployment ran more than one, and it is back at the floor. A fixed replica count fails it, whether it copes with the burst or not."
+    - "The scaling check needs three things in this run: the autoscaler asked for more than one replica while requests waited in the queue, the Deployment ran more than one, and it is back at the floor. A fixed replica count fails it, whether it copes with the burst or not."
     - "The checks measure from activation. 'labctl scenario up llm-inference-serving --force' starts a clean run and removes what you applied."
     - "Tear down with 'labctl scenario down llm-inference-serving': it deletes the llm-serving namespace with the server, Service and ScaledObject. KEDA stays installed as a platform component."

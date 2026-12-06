@@ -56,6 +56,7 @@ fi
 case "$*" in
   *k6_http_reqs_total*) v=${SENT-1200} ;;
   *kube_deployment_status_replicas*) v=${PEAK_REP-3} ;;
+  *desired_replicas*requests_deferred*) v=${ASKED_WHILE_QUEUED-3} ;;
   *desired_replicas*) v=${DESIRED-3} ;;
   *container_memory_working_set_bytes*) v=${PEAK_MEM-314572800} ;;
   *kube_replicaset_created*) v=${RS_AGE-900.5} ;;
@@ -275,6 +276,19 @@ ANSWER=$'code=200\nbody={"content":" Paris, the city of light.","tokens_predicte
   PEAK_REP=3 DESIRED=1 run "$CHECKS/scaled-out-under-burst-and-back.sh"
   [ "$status" -eq 1 ]
   [[ "$output" == *"never asked for more than 1"* ]] || false
+}
+
+@test "scaling: KEDA asking only while nothing was queued (a paused ScaledObject) fails" {
+  ASKED_WHILE_QUEUED="" run "$CHECKS/scaled-out-under-burst-and-back.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no request was waiting"* ]] || false
+  [[ "$output" == *"paused-replicas"* ]] || false
+}
+
+@test "scaling: asks Prometheus whether KEDA wanted more replicas while requests waited" {
+  run "$CHECKS/scaled-out-under-burst-and-back.sh"
+  [ "$status" -eq 0 ]
+  assert_called curl 'requests_deferred{namespace="llm-serving"}) >= 1'
 }
 
 @test "scaling: replicas raised with no KEDA HPA history fails" {
