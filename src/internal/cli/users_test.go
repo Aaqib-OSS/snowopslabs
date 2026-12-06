@@ -3,11 +3,73 @@
 package cli
 
 import (
+	"context"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/snowops-oss/snowopslabs/internal/store"
 )
+
+func TestUsers_RemoveEndsOnlyThatUsersSessions(t *testing.T) {
+	l := newTerminal(t)
+	l.mustRun("users", "add", "olive", "--role", "operator", "--password", "pw")
+	l.mustRun("users", "add", "pat", "--role", "participant", "--password", "pw")
+	dbPath := filepath.Join(l.Home, "snowops.db")
+	open := func() *store.Store {
+		t.Helper()
+		st, err := store.Open(t.Context(), dbPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	st := open()
+	now := time.Now()
+	for hash, user := range map[string]string{"o1": "olive", "o2": "olive", "p1": "pat"} {
+		if err := st.InsertSession(t.Context(), store.Session{TokenHash: hash, User: user, Role: "operator", CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	r := l.mustRun("users", "remove", "olive")
+	if !strings.Contains(r.stdout, `User "olive" removed`) || !strings.Contains(r.stdout, `Ended 2 login sessions of "olive"`) {
+		t.Errorf("remove does not say it ended olive's sessions:\n%s", r.stdout)
+	}
+	st = open()
+	defer func() { _ = st.Close() }()
+	for _, hash := range []string{"o1", "o2"} {
+		if _, err := st.Session(t.Context(), hash); !errors.Is(err, store.ErrSessionNotFound) {
+			t.Errorf("olive's session %s outlived the removal: %v", hash, err)
+		}
+	}
+	if _, err := st.Session(t.Context(), "p1"); err != nil {
+		t.Errorf("removing olive ended pat's session: %v", err)
+	}
+}
+
+func TestUsers_RemoveWhenTheLabDatabaseWillNotOpen(t *testing.T) {
+	l := newTerminal(t)
+	l.mustRun("users", "add", "olive", "--role", "operator", "--password", "pw")
+	original := openStore
+	openStore = func(context.Context) (*store.Store, error) { return nil, io.ErrUnexpectedEOF }
+	t.Cleanup(func() { openStore = original })
+
+	r := l.mustRun("users", "remove", "olive")
+	if !strings.Contains(r.stderr, `Warning: the login sessions of "olive" were not ended: unexpected EOF`) {
+		t.Errorf("remove does not say the sessions were left:\nstderr:\n%s", r.stderr)
+	}
+	if list := l.mustRun("users", "list"); !strings.Contains(list.stdout, "No users defined") {
+		t.Errorf("the user was not removed:\n%s", list.stdout)
+	}
+}
 
 func TestUsers_Journey(t *testing.T) {
 	l := newTerminal(t)

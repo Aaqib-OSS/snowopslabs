@@ -46,6 +46,38 @@ func TestSessions_InsertNeedsAHash(t *testing.T) {
 	}
 }
 
+func TestDeleteUserSessions(t *testing.T) {
+	ctx := t.Context()
+	s := newStore(t)
+	now := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
+	for _, sess := range []Session{
+		{TokenHash: "a1", User: "alice", Role: "operator"},
+		{TokenHash: "a2", User: "alice", Role: "operator"},
+		{TokenHash: "b1", User: "bob", Role: "participant"},
+	} {
+		sess.CreatedAt, sess.ExpiresAt = now, now.Add(time.Hour)
+		if err := s.InsertSession(ctx, sess); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	n, err := s.DeleteUserSessions(ctx, "alice")
+	if err != nil || n != 2 {
+		t.Fatalf("DeleteUserSessions(alice) = %d, %v; want 2", n, err)
+	}
+	for _, hash := range []string{"a1", "a2"} {
+		if _, err := s.Session(ctx, hash); !errors.Is(err, ErrSessionNotFound) {
+			t.Errorf("alice's session %s is still stored: %v", hash, err)
+		}
+	}
+	if _, err := s.Session(ctx, "b1"); err != nil {
+		t.Errorf("bob's session went with alice's: %v", err)
+	}
+	if n, err := s.DeleteUserSessions(ctx, "nobody"); err != nil || n != 0 {
+		t.Errorf("DeleteUserSessions(nobody) = %d, %v; want 0, nil", n, err)
+	}
+}
+
 func TestDeleteExpiredSessions(t *testing.T) {
 	now := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
 	tests := []struct {
@@ -96,6 +128,9 @@ func TestSessions_ContextEnds(t *testing.T) {
 			}
 			if _, err := s.DeleteExpiredSessions(ctx, time.Now()); err == nil {
 				t.Error("DeleteExpiredSessions succeeded")
+			}
+			if _, err := s.DeleteUserSessions(ctx, "u"); err == nil {
+				t.Error("DeleteUserSessions succeeded")
 			}
 		})
 	}

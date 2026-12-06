@@ -113,8 +113,36 @@ var usersRemoveCmd = &cobra.Command{
 			return err
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "User %q removed\n", name)
+		endSessions(cmd, name)
 		return nil
 	},
+}
+
+// endSessions deletes a removed user's login sessions from the lab database,
+// so they end at once and cannot come back if the name is added again. When
+// the database does not open, the user stays removed and a warning says the
+// sessions were left: a running server still refuses them once it sees the
+// changed users file.
+func endSessions(cmd *cobra.Command, name string) {
+	ctx := cmd.Context()
+	st, err := openStore(ctx)
+	if err == nil {
+		var n int64
+		n, err = st.DeleteUserSessions(ctx, name)
+		if closeErr := st.Close(); err == nil {
+			err = closeErr
+		}
+		if err == nil {
+			switch {
+			case n == 1:
+				fmt.Fprintf(cmd.OutOrStdout(), "Ended 1 login session of %q\n", name)
+			case n > 1:
+				fmt.Fprintf(cmd.OutOrStdout(), "Ended %d login sessions of %q\n", n, name)
+			}
+			return
+		}
+	}
+	fmt.Fprintf(cmd.ErrOrStderr(), "Warning: the login sessions of %q were not ended: %v\n", name, err)
 }
 
 // resolvePassword returns the password from --password, else LABCTL_PASSWORD,

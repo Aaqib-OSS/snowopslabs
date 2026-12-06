@@ -53,14 +53,15 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 }
 
 // currentSession returns the caller's session, or auth.ErrNoSession. Sessions
-// outlive a restart, so a session whose user is no longer in the users file
-// is deleted and refused, and the role is the user's current one.
+// outlive a restart and the users file can change while the server runs, so a
+// session whose user is no longer in the file is deleted and refused, and the
+// role is the user's current one.
 func (s *Server) currentSession(r *http.Request) (auth.Session, error) {
 	sess, err := s.sessions.Get(r.Context(), auth.TokenFromRequest(r))
 	if err != nil {
 		return auth.Session{}, err
 	}
-	u, ok := s.users.Lookup(sess.User)
+	u, ok := s.users.Users().Lookup(sess.User)
 	if !ok {
 		return auth.Session{}, errors.Join(auth.ErrNoSession, s.sessions.Delete(r.Context(), sess.Token))
 	}
@@ -157,7 +158,7 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	u, ok := s.users.Authenticate(req.Username, req.Password)
+	u, ok := s.users.Users().Authenticate(req.Username, req.Password)
 	if !ok {
 		respondError(w, r, http.StatusUnauthorized, "invalid_credentials", "invalid username or password")
 		return
