@@ -55,7 +55,9 @@ the larger:
 - the memory in use on the machine that runs the cluster (the Docker VM, or
   the host on native Linux: total minus available in `/proc/meminfo`, so
   reclaimable cache does not count) plus what the new scenario would start
-  that is not already running.
+  that is not already running. Applying an active scenario again with
+  `scenario up --force` adds nothing for its own workloads: they are already
+  in that memory.
 
 The lab may plan to use 85% of Docker's memory; the rest absorbs start-up spikes.
 Over that, the scenario does not start, and you are told what would make room.
