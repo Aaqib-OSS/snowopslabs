@@ -88,3 +88,69 @@ func TestHandleTrafficStart_RejectsBadInput(t *testing.T) {
 		})
 	}
 }
+
+// stubTrafficKubectl puts a kubectl first on PATH that runs script.
+func stubTrafficKubectl(t *testing.T, script string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "kubectl"), []byte("#!/bin/sh\n"+script), 0o755); err != nil { //nolint:gosec // test stub must be executable
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func getTrafficStatus(s *Server) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, "/api/traffic/status", nil)
+	w := httptest.NewRecorder()
+	s.handleTrafficStatus(w, req)
+	return w
+}
+
+// The Traffic page polls this, so it answers from the Job alone: the profile
+// and rate of the run that is on, whatever the form shows.
+func TestHandleTrafficStatus_ReportsTheRunningJob(t *testing.T) {
+	s := newTrafficServer(t)
+	stubTrafficKubectl(t, `cat <<'EOF'
+{"metadata": {"labels": {"traffic-profile": "spike"}},
+ "spec": {"template": {"spec": {"containers": [{"env": [
+   {"name": "TRAFFIC_TARGET", "value": "http://go-api.go-api.svc.cluster.local:8080/"},
+   {"name": "TRAFFIC_RPS", "value": "10"}]}]}}},
+ "status": {"startTime": "2026-12-07T10:00:00Z", "active": 1}}
+EOF
+`)
+	w := getTrafficStatus(s)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /traffic/status = %d, want 200: %s", w.Code, w.Body)
+	}
+	var got traffic.Run
+	if err := json.NewDecoder(w.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	want := traffic.Run{State: "running", Profile: "spike", RPS: 10,
+		Target: "http://go-api.go-api.svc.cluster.local:8080/", StartedAt: "2026-12-07T10:00:00Z"}
+	if got != want {
+		t.Errorf("status = %+v, want %+v", got, want)
+	}
+}
+
+func TestHandleTrafficStatus_NoJobIsNone(t *testing.T) {
+	s := newTrafficServer(t)
+	stubTrafficKubectl(t, "exit 0\n")
+	w := getTrafficStatus(s)
+	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"state":"none"}` {
+		t.Errorf("GET /traffic/status = %d %s, want 200 {\"state\":\"none\"}", w.Code, w.Body)
+	}
+}
+
+// A cluster that does not answer must not read as "no traffic".
+func TestHandleTrafficStatus_UnreachableClusterIsUnavailable(t *testing.T) {
+	s := newTrafficServer(t)
+	stubTrafficKubectl(t, "echo 'Unable to connect to the server: connection refused' >&2\nexit 1\n")
+	w := getTrafficStatus(s)
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("GET /traffic/status = %d, want 503", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "connection refused") {
+		t.Errorf("problem = %s, want kubectl's reason", w.Body)
+	}
+}

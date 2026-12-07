@@ -9,9 +9,28 @@ import { ErrorState } from '../components/ErrorState'
 import { Icon } from '../components/Icon'
 import { useJobRunner } from '../hooks/useJobRunner'
 import { prefillFromQuery } from '../lib/trafficLink'
+import type { TrafficRun } from '../types'
 
 interface TrafficProps {
   notify: NotifyFn
+}
+
+// How often the page re-reads the run in the cluster, so a run that ends by
+// itself, or is started or stopped from the CLI, shows within a few seconds.
+const RUN_POLL_MS = 5000
+
+/** "spike @ 10 rps · started 2m ago", from what the Job itself says. */
+function describeRun(run: TrafficRun): string {
+  let text = run.profile ?? 'unknown profile'
+  if (run.rps) text += ` @ ${run.rps} rps`
+  const then = run.startedAt ? new Date(run.startedAt).getTime() : NaN
+  if (!Number.isNaN(then)) {
+    const m = Math.floor(Math.max(0, Date.now() - then) / 60_000)
+    if (m < 1) text += ' · started just now'
+    else if (m < 60) text += ` · started ${m}m ago`
+    else text += ` · started ${Math.floor(m / 60)}h ${m % 60}m ago`
+  }
+  return text
 }
 
 // Short blurbs so the operator knows what each k6 profile does before running it.
@@ -46,6 +65,10 @@ export function Traffic({ notify }: TrafficProps) {
   const { data: apps } = useApiQuery(qk.apps, api.listApps)
   const targets = (apps ?? []).filter(a => a.serviceUrl)
 
+  // The run that is on in the cluster, read from its Job rather than from the
+  // form, which resets to its defaults whenever the page is opened again.
+  const { data: liveRun, reload: reloadRun } = useApiQuery(qk.trafficStatus, api.getTrafficStatus, { refetchInterval: RUN_POLL_MS })
+
   useEffect(() => {
     if (profile || profiles.length === 0) return
     setProfile(prefill.profile && profiles.includes(prefill.profile) ? prefill.profile : profiles[0])
@@ -72,10 +95,10 @@ export function Traffic({ notify }: TrafficProps) {
       rps,
       duration: duration.trim() || undefined,
       target: resolvedTarget || undefined,
-    }))
+    }), reloadRun)
   }
   function stop() {
-    run('traffic', 'Stop traffic', () => api.stopTraffic())
+    run('traffic', 'Stop traffic', () => api.stopTraffic(), reloadRun)
   }
 
   if (loading) return <div className="loading" role="status">Loading traffic profiles…</div>
@@ -94,6 +117,28 @@ export function Traffic({ notify }: TrafficProps) {
           <span className="banner-body">Refresh failed ({loadError}) - showing last known data.</span>
           <span className="banner-actions">
             <button className="btn btn-sm" onClick={load} disabled={refreshing}>Retry</button>
+          </span>
+        </div>
+      )}
+
+      {liveRun?.state === 'running' && (
+        <div className="banner banner-info" role="status">
+          <Icon name="zap" size={16} className="banner-icon" />
+          <span className="banner-body">
+            {`Running: ${describeRun(liveRun)}`}
+            {liveRun.target && <> against <code>{liveRun.target}</code></>}
+          </span>
+          <span className="banner-actions">
+            <button className="btn btn-sm btn-danger" disabled={running} onClick={stop}>Stop this run</button>
+          </span>
+        </div>
+      )}
+      {(liveRun?.state === 'completed' || liveRun?.state === 'failed') && (
+        <div className={`banner ${liveRun.state === 'failed' ? 'banner-warn' : 'banner-success'}`} role="status">
+          <Icon name={liveRun.state === 'failed' ? 'alert-triangle' : 'check-circle'} size={16} className="banner-icon" />
+          <span className="banner-body">
+            {`Last run ${liveRun.state}: ${describeRun(liveRun)}. `}
+            <code>labctl traffic status</code> shows its k6 output.
           </span>
         </div>
       )}

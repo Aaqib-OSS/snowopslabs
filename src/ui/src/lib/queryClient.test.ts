@@ -16,6 +16,7 @@ describe('qk query-key registry', () => {
     expect(qk.status).toEqual(['status'])
     expect(qk.incidentHistory).toEqual(['incidents', 'history'])
     expect(qk.learnPaths).toEqual(['learn', 'paths'])
+    expect(qk.trafficStatus).toEqual(['traffic', 'status'])
   })
 
   it('scopes a single run by id', () => {

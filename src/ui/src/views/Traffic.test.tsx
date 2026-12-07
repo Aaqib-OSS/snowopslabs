@@ -200,3 +200,87 @@ describe('Traffic view', () => {
     expect(await screen.findByText('http://go-api.go-api.svc.cluster.local:8080/')).toBeInTheDocument()
   })
 })
+
+// The run that is on comes from the cluster, so it shows whatever the form
+// holds and whichever page started it.
+describe('Traffic view - the run in the cluster', () => {
+  const RUNNING = {
+    state: 'running', profile: 'spike', rps: 10,
+    target: 'http://go-api.go-api.svc.cluster.local:8080/',
+    startedAt: new Date(Date.now() - 2 * 60_000).toISOString(),
+  }
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('shows the running profile and rate while the form keeps its defaults', async () => {
+    const server = serveTraffic({ profiles: ['steady', 'spike'] })
+    server.override('GET', '/traffic/status', 200, RUNNING)
+    renderTraffic()
+
+    expect(await screen.findByText(/Running: spike @ 10 rps · started 2m ago/)).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: /traffic profile/i })).toHaveValue('steady')
+  })
+
+  it.each([
+    ['a run started seconds ago', 20_000, /started just now/],
+    ['a run started over an hour ago', 90 * 60_000, /started 1h 30m ago/],
+  ])('says how long ago %s started', async (_name, age, text) => {
+    const server = serveTraffic({ profiles: ['steady'] })
+    server.override('GET', '/traffic/status', 200, { ...RUNNING, startedAt: new Date(Date.now() - age).toISOString() })
+    renderTraffic()
+    expect(await screen.findByText(text)).toBeInTheDocument()
+  })
+
+  it('shows nothing when no run is on', async () => {
+    serveTraffic({ profiles: ['steady'] })
+    renderTraffic()
+    await screen.findByRole('combobox', { name: /traffic profile/i })
+    expect(screen.queryByText(/Running:/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Last run/)).not.toBeInTheDocument()
+  })
+
+  it('clears within one poll after the run stops', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const server = serveTraffic({ profiles: ['steady'] })
+    server.overrideEach('GET', '/traffic/status', 200, [RUNNING, { state: 'none' }])
+    renderTraffic()
+
+    expect(await screen.findByText(/Running: spike/)).toBeInTheDocument()
+    await vi.advanceTimersByTimeAsync(5000)
+    await waitFor(() => expect(screen.queryByText(/Running: spike/)).not.toBeInTheDocument())
+  })
+
+  it('stops the run from the banner', async () => {
+    const server = serveTraffic({ profiles: ['steady'] })
+    server.override('GET', '/traffic/status', 200, RUNNING)
+    const user = userEvent.setup()
+    renderTraffic()
+
+    await user.click(await screen.findByRole('button', { name: 'Stop this run' }))
+    await waitFor(() => expect(server.requests).toContain('POST /traffic/stop'))
+  })
+
+  it.each([
+    ['completed', /Last run completed: spike @ 10 rps/],
+    ['failed', /Last run failed: spike @ 10 rps/],
+  ])('says when the last run %s', async (state, text) => {
+    const server = serveTraffic({ profiles: ['steady'] })
+    server.override('GET', '/traffic/status', 200, { ...RUNNING, state, startedAt: undefined })
+    renderTraffic()
+    expect(await screen.findByText(text)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Stop this run' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the page working when the cluster does not answer', async () => {
+    const server = serveTraffic({ profiles: ['steady'] })
+    server.override('GET', '/traffic/status', 503, {
+      type: 'unavailable', title: 'Service Unavailable', status: 503, detail: 'reading the traffic job: connection refused',
+    })
+    const { notify } = renderTraffic()
+    expect(await screen.findByRole('button', { name: /start traffic/i })).toBeInTheDocument()
+    expect(screen.queryByText(/Running:/)).not.toBeInTheDocument()
+    expect(notify).not.toHaveBeenCalledWith('error', expect.anything(), expect.anything())
+  })
+})

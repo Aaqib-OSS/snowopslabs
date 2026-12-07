@@ -140,6 +140,7 @@ var contract = []contractRow{
 
 	// ── traffic ──
 	{method: get, route: "/traffic", status: ok},
+	{method: get, route: "/traffic/status", status: ok},
 	{method: post, route: "/traffic/start", body: `{"profile":"steady","rps":10}`, status: accept, operatorOnly: true,
 		badBody: `{"profile":"ghost","rps":10}`, problem: "invalid_input", code: http.StatusBadRequest},
 	{method: post, route: "/traffic/stop", status: accept, operatorOnly: true},

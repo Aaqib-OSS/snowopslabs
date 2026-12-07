@@ -189,6 +189,7 @@ describe('api client - every endpoint binds the right verb and path', () => {
     { name: 'getResultsByKind', call: () => api.getResultsByKind('scenario'), method: 'GET', path: '/api/v2/results/scenario' },
     { name: 'getLeaderboard', call: () => api.getLeaderboard(), method: 'GET', path: '/api/v2/leaderboard' },
     { name: 'getTraffic', call: () => api.getTraffic(), method: 'GET', path: '/api/v2/traffic' },
+    { name: 'getTrafficStatus', call: () => api.getTrafficStatus(), method: 'GET', path: '/api/v2/traffic/status' },
     { name: 'startTraffic', call: () => api.startTraffic({ profile: 'steady', rps: 10 }), method: 'POST', path: '/api/v2/traffic/start' },
     { name: 'stopTraffic', call: () => api.stopTraffic(), method: 'POST', path: '/api/v2/traffic/stop' },
     { name: 'listRuns', call: () => api.listRuns(), method: 'GET', path: '/api/v2/runs' },

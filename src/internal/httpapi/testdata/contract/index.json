@@ -336,6 +336,12 @@
     "golden": "GET_traffic.json"
   },
   {
+    "method": "GET",
+    "route": "/traffic/status",
+    "status": 200,
+    "golden": "GET_traffic_status.json"
+  },
+  {
     "method": "POST",
     "route": "/traffic/start",
     "status": 202,
