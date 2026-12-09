@@ -883,6 +883,72 @@ func TestLabVersion(t *testing.T) {
 	}
 }
 
+func TestLabCommit(t *testing.T) {
+	const a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	write := func(t *testing.T, path, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tests := []struct {
+		name  string
+		setup func(t *testing.T, root string)
+		want  string
+	}{
+		{name: "not a clone", setup: func(*testing.T, string) {}, want: ""},
+		{name: "branch with a loose ref", setup: func(t *testing.T, root string) {
+			write(t, filepath.Join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
+			write(t, filepath.Join(root, ".git", "refs", "heads", "main"), a+"\n")
+		}, want: a},
+		{name: "branch with a packed ref", setup: func(t *testing.T, root string) {
+			write(t, filepath.Join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
+			write(t, filepath.Join(root, ".git", "packed-refs"), "# pack-refs\n"+b+" refs/heads/other\n"+a+" refs/heads/main\n")
+		}, want: a},
+		{name: "detached HEAD", setup: func(t *testing.T, root string) {
+			write(t, filepath.Join(root, ".git", "HEAD"), b+"\n")
+		}, want: b},
+		{name: "branch with no ref anywhere", setup: func(t *testing.T, root string) {
+			write(t, filepath.Join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
+		}, want: ""},
+		{name: "HEAD that is not a commit id", setup: func(t *testing.T, root string) {
+			write(t, filepath.Join(root, ".git", "HEAD"), "nonsense\n")
+		}, want: ""},
+		{name: "linked worktree", setup: func(t *testing.T, root string) {
+			common := filepath.Join(root, "main-clone", ".git")
+			wt := filepath.Join(common, "worktrees", "w")
+			write(t, filepath.Join(wt, "HEAD"), "ref: refs/heads/feature\n")
+			write(t, filepath.Join(wt, "commondir"), "../..\n")
+			write(t, filepath.Join(common, "refs", "heads", "feature"), b+"\n")
+			write(t, filepath.Join(root, "work", ".git"), "gitdir: "+wt+"\n")
+		}, want: b},
+		{name: "worktree with a relative gitdir", setup: func(t *testing.T, root string) {
+			write(t, filepath.Join(root, "work", ".git"), "gitdir: ../real\n")
+			write(t, filepath.Join(root, "real", "HEAD"), a+"\n")
+		}, want: a},
+		{name: ".git file that is not a gitdir pointer", setup: func(t *testing.T, root string) {
+			write(t, filepath.Join(root, "work", ".git"), "oops\n")
+		}, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			base := t.TempDir()
+			tt.setup(t, base)
+			root := base
+			if _, err := os.Stat(filepath.Join(base, "work")); err == nil {
+				root = filepath.Join(base, "work")
+			}
+			if got := LabCommit(root); got != tt.want {
+				t.Errorf("LabCommit = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestStateDir(t *testing.T) {
 	t.Setenv("SNOWOPS_HOME", "/srv/snowops")
 	got, err := StateDir("lab")

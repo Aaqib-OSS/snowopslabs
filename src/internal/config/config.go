@@ -414,6 +414,77 @@ func LabVersion(root string) string {
 	return strings.TrimSpace(string(data))
 }
 
+// LabCommit is the commit the clone at root has checked out, read from its
+// .git directory without running git, or "" when root is not a clone or the
+// commit cannot be read. It follows a worktree's .git file and packed refs.
+func LabCommit(root string) string {
+	gitDir, common := gitDirs(root)
+	if gitDir == "" {
+		return ""
+	}
+	head := readTrim(filepath.Join(gitDir, "HEAD"))
+	ref, isRef := strings.CutPrefix(head, "ref: ")
+	if !isRef {
+		return validSHA(head)
+	}
+	for _, dir := range []string{gitDir, common} {
+		if sha := validSHA(readTrim(filepath.Join(dir, filepath.FromSlash(ref)))); sha != "" {
+			return sha
+		}
+	}
+	for line := range strings.Lines(readTrim(filepath.Join(common, "packed-refs"))) {
+		if sha, name, ok := strings.Cut(strings.TrimSpace(line), " "); ok && name == ref {
+			return validSHA(sha)
+		}
+	}
+	return ""
+}
+
+// gitDirs returns the git directory of the clone at root and the directory
+// that holds its shared refs (the same one, except in a linked worktree).
+func gitDirs(root string) (gitDir, common string) {
+	dot := filepath.Join(root, ".git")
+	info, err := os.Stat(dot)
+	if err != nil {
+		return "", ""
+	}
+	if info.IsDir() {
+		return dot, dot
+	}
+	target, ok := strings.CutPrefix(readTrim(dot), "gitdir: ")
+	if !ok {
+		return "", ""
+	}
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(root, target)
+	}
+	common = target
+	if rel := readTrim(filepath.Join(target, "commondir")); rel != "" {
+		common = rel
+		if !filepath.IsAbs(rel) {
+			common = filepath.Join(target, rel)
+		}
+	}
+	return target, common
+}
+
+// readTrim returns the trimmed text of a file, or "" when it cannot be read.
+func readTrim(path string) string {
+	data, err := os.ReadFile(path) //nolint:gosec // path is inside the resolved lab directory
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
+// validSHA returns s when it is a full lowercase hex commit id, else "".
+func validSHA(s string) string {
+	if len(s) != 40 || strings.Trim(s, "0123456789abcdef") != "" {
+		return ""
+	}
+	return s
+}
+
 // StateDir is where labctl keeps the lab state of one cluster (active
 // scenarios and faults, platform intent, history, progress, snapshots):
 // <Home>/state/<cluster>. It sits outside the clone, so every clone on the

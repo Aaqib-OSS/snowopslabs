@@ -115,26 +115,142 @@ func TestWithUserBin(t *testing.T) {
 }
 
 func TestVersionSkew(t *testing.T) {
+	const (
+		built = "e74f3d4aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		other = "9c1d0e2bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	)
 	tests := []struct {
 		name    string
 		binary  string
+		commit  string
 		content string
-		warns   bool
+		head    string
+		want    []string // substrings of the warning; nil means no warning
 	}{
-		{name: "same release", binary: "1.5.0", content: "1.5.0", warns: false},
-		{name: "v prefix on one side", binary: "v1.5.0", content: "1.5.0", warns: false},
-		{name: "different releases", binary: "1.5.0", content: "1.4.0", warns: true},
-		{name: "a lab without lab_version", binary: "1.5.0", content: "", warns: false},
-		{name: "development content with a release binary", binary: "1.5.0", content: "1.6.0-dev", warns: true},
-		{name: "a development build", binary: "dev", content: "1.4.0", warns: false},
-		{name: "a build between releases", binary: "1.4.0-4-ge74f3d4-dirty", content: "1.4.0", warns: false},
+		{name: "release equal", binary: "1.5.0", content: "1.5.0"},
+		{name: "release equal with a v prefix", binary: "v1.5.0", content: "1.5.0"},
+		{name: "release older", binary: "1.4.0", content: "1.5.0", want: []string{"labctl is 1.4.0", "is 1.5.0", "./install.sh"}},
+		{name: "release against development content", binary: "1.5.0", content: "1.6.0-dev",
+			want: []string{"development content (1.6.0-dev)", "make cli-install"}},
+		{name: "lab without LAB_VERSION", binary: "1.5.0"},
+		{name: "dev older", binary: "1.4.0-4-ge74f3d4-dirty", commit: "e74f3d4", content: "1.5.0-dev", head: other,
+			want: []string{"development build of commit e74f3d4", "commit 9c1d0e2", "may be older", "make cli-install"}},
+		{name: "dev equal", binary: "1.4.0-4-ge74f3d4", commit: "e74f3d4", content: "1.5.0-dev", head: built},
+		{name: "dev equal with the full commit", binary: "dev", commit: built, content: "1.5.0-dev", head: built},
+		{name: "dev with no signal", binary: "dev", content: "1.5.0-dev", head: built,
+			want: []string{"development build, so it cannot be checked", "make cli-install"}},
+		{name: "dev in a lab with no readable commit", binary: "dev", commit: built, content: "1.5.0-dev",
+			want: []string{"cannot be checked", "make cli-install"}},
+		{name: "dev against a lab without LAB_VERSION", binary: "dev", commit: built, head: other},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := versionSkew(tt.binary, tt.content, "/lab"); (got != "") != tt.warns {
-				t.Errorf("versionSkew(%q, %q) = %q, want warning %v", tt.binary, tt.content, got, tt.warns)
+			got := versionSkew(tt.binary, tt.commit, tt.content, tt.head, "/lab")
+			if tt.want == nil && got != "" {
+				t.Fatalf("versionSkew = %q, want no warning", got)
+			}
+			if tt.want != nil && got == "" {
+				t.Fatalf("versionSkew said nothing, want a warning with %q", tt.want)
+			}
+			for _, sub := range tt.want {
+				if !strings.Contains(got, sub) {
+					t.Errorf("warning %q lacks %q", got, sub)
+				}
 			}
 		})
+	}
+}
+
+func TestBuildCommit(t *testing.T) {
+	tests := []struct{ version, want string }{
+		{"1.4.0-4-ge74f3d4-dirty", "e74f3d4"},
+		{"v1.4.0-4-ge74f3d4", "e74f3d4"},
+		{"e74f3d4", "e74f3d4"},
+		{"e74f3d4-dirty", "e74f3d4"},
+	}
+	for _, tt := range tests {
+		if got := buildCommit(tt.version); got != tt.want {
+			t.Errorf("buildCommit(%q) = %q, want %q", tt.version, got, tt.want)
+		}
+	}
+	// A test binary carries no stamped revision to read, but a release version
+	// has no commit in it, so the lookup must not invent one.
+	if got := buildCommit("1.4.0"); len(got) != 0 && len(got) != 40 {
+		t.Errorf("buildCommit(1.4.0) = %q, want empty or a full revision", got)
+	}
+}
+
+func TestIsDevBuild(t *testing.T) {
+	tests := map[string]bool{
+		"dev": true, "1.4.0-4-ge74f3d4-dirty": true, "0.0.0-20250101-abc": true, "1.4.0+meta": true,
+		"e74f3d4": true, "1.4.0": false, "1.13.0": false,
+	}
+	for v, want := range tests {
+		if got := isDevBuild(v); got != want {
+			t.Errorf("isDevBuild(%q) = %v, want %v", v, got, want)
+		}
+	}
+}
+
+func TestShortCommit(t *testing.T) {
+	if got := shortCommit("e74f3d4aaaa"); got != "e74f3d4" {
+		t.Errorf("shortCommit = %q", got)
+	}
+	if got := shortCommit("abc"); got != "abc" {
+		t.Errorf("shortCommit(short) = %q", got)
+	}
+}
+
+// Every top-level command is in a help group, except the ones cobra supplies,
+// and the groups print in the order a newcomer reaches for them.
+func TestCommandGroups(t *testing.T) {
+	groupCommands(rootCmd)
+	groupCommands(rootCmd) // a second call adds nothing and changes nothing
+
+	cobraOwn := map[string]bool{"help": true, "completion": true, "version": true}
+	root := rootCmd
+	root.InitDefaultHelpCmd()
+	root.InitDefaultCompletionCmd()
+	for _, c := range root.Commands() {
+		switch {
+		case cobraOwn[c.Name()]:
+			if c.GroupID != "" {
+				t.Errorf("%s is in group %q, want cobra's Additional Commands", c.Name(), c.GroupID)
+			}
+		case c.GroupID == "":
+			t.Errorf("%s has no group: add it to commandGroups so labctl --help lists it", c.Name())
+		case !root.ContainsGroup(c.GroupID):
+			t.Errorf("%s names the missing group %q", c.Name(), c.GroupID)
+		}
+	}
+	for name := range commandGroups {
+		if _, _, err := root.Find([]string{name}); err != nil {
+			t.Errorf("commandGroups names %q, which is not a command: %v", name, err)
+		}
+	}
+
+	var out bytes.Buffer
+	root.SetOut(&out)
+	t.Cleanup(func() { root.SetOut(nil) })
+	if err := root.Help(); err != nil {
+		t.Fatal(err)
+	}
+	help := out.String()
+	last := -1
+	for _, title := range []string{"Learn:", "Lab:", "Author:", "Team:", "Additional Commands:"} {
+		at := strings.Index(help, "\n"+title+"\n")
+		if at < 0 {
+			t.Fatalf("help has no %q heading:\n%s", title, help)
+		}
+		if at < last {
+			t.Errorf("%q is out of order in the help:\n%s", title, help)
+		}
+		last = at
+	}
+	for _, line := range []string{"  learn ", "  init ", "  validate ", "  users "} {
+		if !strings.Contains(help, line) {
+			t.Errorf("help does not list %q", strings.TrimSpace(line))
+		}
 	}
 }
 
