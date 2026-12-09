@@ -94,6 +94,12 @@ func resolveTarget(arg string) (category, provider string, err error) {
 }
 
 func platformUpRun(cmd *cobra.Command, args []string) error {
+	return platformInstall(cmd, args, false)
+}
+
+// platformInstall installs one target when args names it, or the baseline
+// platform otherwise. lean leaves out the metrics stack and Grafana.
+func platformInstall(cmd *cobra.Command, args []string, lean bool) error {
 	// With a target, install that one component through the run engine.
 	if len(args) == 1 {
 		category, provider, err := resolveTarget(args[0])
@@ -116,16 +122,18 @@ func platformUpRun(cmd *cobra.Command, args []string) error {
 	// Metrics and Grafana are both attempted even if one fails, so a single
 	// run reports everything that is wrong.
 	var errs []error
-	if cfg.MetricsProvider != "" {
-		fmt.Printf("Installing metrics (%s)...\n", cfg.MetricsProvider)
-		if err := reg.Install("monitoring/metrics", cfg.MetricsProvider, scriptExec); err != nil {
-			errs = append(errs, fmt.Errorf("metrics (%s): %w", cfg.MetricsProvider, err))
+	if !lean {
+		if cfg.MetricsProvider != "" {
+			fmt.Printf("Installing metrics (%s)...\n", cfg.MetricsProvider)
+			if err := reg.Install("monitoring/metrics", cfg.MetricsProvider, scriptExec); err != nil {
+				errs = append(errs, fmt.Errorf("metrics (%s): %w", cfg.MetricsProvider, err))
+			}
 		}
-	}
 
-	fmt.Println("Installing grafana...")
-	if err := reg.Install("monitoring", "grafana", scriptExec); err != nil {
-		errs = append(errs, fmt.Errorf("grafana: %w", err))
+		fmt.Println("Installing grafana...")
+		if err := reg.Install("monitoring", "grafana", scriptExec); err != nil {
+			errs = append(errs, fmt.Errorf("grafana: %w", err))
+		}
 	}
 
 	if err := errors.Join(errs...); err != nil {

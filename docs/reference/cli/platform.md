@@ -15,6 +15,7 @@ bulk `labctl platform up`, and it has one provider, so no env var is needed.
 
 ```bash
 labctl platform up                          # the full stack
+labctl platform up monitoring/grafana       # monitoring added to a lean lab (`labctl init --lean`)
 MESH_PROVIDER=istio labctl platform up mesh # a category - provider from the env var
 labctl platform up data/kafka               # a specific provider (additive category)
 labctl platform up data/postgres

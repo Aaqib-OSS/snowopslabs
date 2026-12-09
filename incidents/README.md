@@ -179,6 +179,9 @@ to the pager, see `platform/monitoring/metrics/prometheus/values.yaml`).
 `resolve.sh` disarms it, and `labctl incident status` reports whether the
 page fired by querying the Alertmanager API
 (`ALERTMANAGER_URL`, default `http://alertmanager.<DOMAIN_SUFFIX>`).
+On a lean lab (`labctl init --lean`) there is no monitoring stack: the fault
+and its verify work as usual, but no alert fires. Add metrics with
+`labctl platform up monitoring/metrics/prometheus` to get the page.
 Pages land in the in-cluster **pager** (`labctl service up pager`) unless
 `ALERT_WEBHOOK_URL` points Alertmanager somewhere else.
 

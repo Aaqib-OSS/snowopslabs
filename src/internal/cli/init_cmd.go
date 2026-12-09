@@ -28,9 +28,17 @@ const (
 	nodesReadyTimeout = 150 * time.Second
 )
 
+// initLean is the --lean flag: the cluster and ingress only.
+var initLean bool
+
 var initCmd = &cobra.Command{
 	Use:   "init",
 	Short: "Initialize the lab (setup tools + create cluster + install platform)",
+	Long: `Set up the lab: install the tools, create the cluster and install the platform.
+
+With --lean the platform is the ingress only: no metrics stack and no Grafana.
+That starts faster and uses less memory. Add monitoring later with
+'labctl platform up'.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx, out := cmd.Context(), cmd.OutOrStdout()
 
@@ -54,14 +62,14 @@ var initCmd = &cobra.Command{
 
 		// An existing lab has nothing to install, and helm upgrades would race
 		// pods that are still restarting, so it only waits for them instead.
-		if namespaces, ok := baselineDeployed(ctx, baselineComponents()); ok {
+		if namespaces, ok := baselineDeployed(ctx, baselineComponents(initLean)); ok {
 			fmt.Fprintln(out, "\n=== Platform already installed - waiting for it to be ready ===")
 			if err := waitPodsReady(ctx, out, namespaces); err != nil {
 				return err
 			}
 		} else {
 			fmt.Fprintln(out, "\n=== Installing platform ===")
-			if err := platformUpRun(cmd, args); err != nil {
+			if err := platformInstall(cmd, args, initLean); err != nil {
 				return err
 			}
 		}
@@ -71,13 +79,16 @@ var initCmd = &cobra.Command{
 		if err := moveLegacyDomain(out); err != nil {
 			return err
 		}
-		if err := ensureIngressReachable(ctx, out); err != nil {
-			return err
+		// Both checks go through Grafana, which a lean lab does not install.
+		if !initLean {
+			if err := ensureIngressReachable(ctx, out); err != nil {
+				return err
+			}
+			if err := ensureGrafanaQueriesPrometheus(ctx, out); err != nil {
+				return err
+			}
 		}
-		if err := ensureGrafanaQueriesPrometheus(ctx, out); err != nil {
-			return err
-		}
-		printPostInitHints(out)
+		printPostInitHints(out, initLean)
 		return nil
 	},
 }
@@ -113,13 +124,16 @@ type platformComponent struct {
 }
 
 // baselineComponents is the platform `init` installs: Grafana, plus the
-// configured ingress and metrics providers.
-func baselineComponents() []platformComponent {
-	components := []platformComponent{{category: "monitoring", provider: "grafana"}}
+// configured ingress and metrics providers. A lean lab has the ingress only.
+func baselineComponents(lean bool) []platformComponent {
+	var components []platformComponent
+	if !lean {
+		components = append(components, platformComponent{category: "monitoring", provider: "grafana"})
+	}
 	if cfg.IngressProvider != "" {
 		components = append(components, platformComponent{category: "ingress", provider: cfg.IngressProvider})
 	}
-	if cfg.MetricsProvider != "" {
+	if cfg.MetricsProvider != "" && !lean {
 		components = append(components, platformComponent{category: "monitoring/metrics", provider: cfg.MetricsProvider})
 	}
 	return components
@@ -189,14 +203,21 @@ func checkClusterHealthy(ctx context.Context, out io.Writer) error {
 
 // printPostInitHints prints the lab's URLs and next steps. It reloads the
 // ports and domain suffix first, because the runtime records the ones the
-// cluster actually uses.
-func printPostInitHints(out io.Writer) {
+// cluster actually uses. A lean lab has no Grafana or Prometheus to point at,
+// so it says how to add them.
+func printPostInitHints(out io.Writer, lean bool) {
 	if fresh, err := config.Load(cfg.ProjectRoot); err == nil {
 		cfg.HTTPPort, cfg.HTTPSPort, cfg.DomainSuffix = fresh.HTTPPort, fresh.HTTPSPort, fresh.DomainSuffix
 	}
 	fmt.Fprintln(out, "\n=== Lab is up ===")
-	fmt.Fprintf(out, "\n  Grafana:     %s   (admin / admin)\n", cfg.IngressURL("grafana"))
-	fmt.Fprintf(out, "  Prometheus:  %s\n", cfg.IngressURL("prometheus"))
+	if lean {
+		fmt.Fprintln(out, "\n  Lean lab: the cluster and ingress only, no metrics and no Grafana.")
+		fmt.Fprintf(out, "  Add monitoring later:  labctl platform up monitoring/metrics/%s && labctl platform up monitoring/grafana\n", cfg.MetricsProvider)
+		fmt.Fprintln(out, "")
+	} else {
+		fmt.Fprintf(out, "\n  Grafana:     %s   (admin / admin)\n", cfg.IngressURL("grafana"))
+		fmt.Fprintf(out, "  Prometheus:  %s\n", cfg.IngressURL("prometheus"))
+	}
 	fmt.Fprintln(out, "  labctl UI:   run 'labctl ui', then open http://localhost:3939")
 	if cfg.HTTPPort != "" && cfg.HTTPPort != "80" {
 		fmt.Fprintf(out, "\nPort 80 was taken, so the lab's ingress listens on %s; every URL and check uses it.\n", cfg.HTTPPort)
@@ -269,6 +290,7 @@ to prepare a machine without creating a cluster. Equivalent to 'make setup-tools
 }
 
 func init() {
+	initCmd.Flags().BoolVar(&initLean, "lean", false, "cluster and ingress only: no metrics, no Grafana (lighter, faster)")
 	rootCmd.AddCommand(initCmd)
 	rootCmd.AddCommand(teardownCmd)
 	rootCmd.AddCommand(resetCmd)
