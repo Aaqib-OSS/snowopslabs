@@ -4,6 +4,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -236,4 +237,230 @@ func TestStatusTerminal(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestOpenMigratesPreviousSchemaWithoutDataLoss(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "previous-schema.db")
+
+	db, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(ON)")
+	if err != nil {
+		t.Fatalf("open fixture database: %v", err)
+	}
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = db.Close() })
+
+	if _, err := db.ExecContext(ctx, `
+		CREATE TABLE schema_migrations (
+			version INTEGER PRIMARY KEY,
+			name TEXT NOT NULL,
+			applied_at INTEGER NOT NULL
+		)
+	`); err != nil {
+		t.Fatalf("create migration history: %v", err)
+	}
+
+	migrations, err := loadMigrations()
+	if err != nil {
+		t.Fatalf("load migrations: %v", err)
+	}
+	if len(migrations) < 2 {
+		t.Fatal("at least two migrations are required to test an upgrade")
+	}
+	latestVersion := migrations[len(migrations)-1].version
+	previousVersion := migrations[len(migrations)-2].version
+	for _, migration := range migrations {
+		if migration.version > previousVersion {
+			break
+		}
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatalf("begin migration %s: %v", migration.name, err)
+		}
+		if _, err := tx.ExecContext(ctx, migration.sql); err != nil {
+			_ = tx.Rollback()
+			t.Fatalf("apply migration %s: %v", migration.name, err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`,
+			migration.version, migration.name, int64(migration.version)); err != nil {
+			_ = tx.Rollback()
+			t.Fatalf("record migration %s: %v", migration.name, err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatalf("commit migration %s: %v", migration.name, err)
+		}
+	}
+
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO runs (
+			id, kind, target, lock_key, status, actor, argv, script, timeout_ms,
+			queued_at, started_at, ended_at, duration_us, exit_code, error,
+			owner_id, recovery_state, recovery_reason, released_at, released_by
+		) VALUES (
+			'run-before-upgrade', 'scenario.activate', 'demo', 'demo-lock',
+			'succeeded', 'operator', '["activate","demo"]', 'run demo', 30000,
+			100, 110, 120, 10, 0, '', 'owner-1', 'none', '', NULL, ''
+		)
+	`); err != nil {
+		t.Fatalf("seed run: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO run_logs (run_id, seq, ts, stream, text)
+		VALUES ('run-before-upgrade', 1, 115, 'stdout', 'activation complete')
+	`); err != nil {
+		t.Fatalf("seed run log: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO audit (id, ts, actor, action, target, run_id, source, detail)
+		VALUES (41, 125, 'operator', 'scenario.activate', 'demo',
+			'run-before-upgrade', 'cli', 'completed successfully')
+	`); err != nil {
+		t.Fatalf("seed audit record: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO components (
+			id, kind, owner, ref, namespace, status, install_run, remove_run,
+			installed_at, removed_at, updated_at
+		) VALUES (
+			'platform:ingress/traefik', 'platform', '', 'traefik', 'kube-system',
+			'installed', 'run-before-upgrade', NULL, 130, NULL, 140
+		)
+	`); err != nil {
+		t.Fatalf("seed component: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close fixture database: %v", err)
+	}
+
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatalf("open and migrate previous schema: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	version, err := s.SchemaVersion(ctx)
+	if err != nil {
+		t.Fatalf("read migrated schema version: %v", err)
+	}
+	if version != latestVersion {
+		t.Fatalf("schema version = %d, want %d", version, latestVersion)
+	}
+
+	var sessionsTableCount int
+	if err := s.DB().QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'sessions'`,
+	).Scan(&sessionsTableCount); err != nil {
+		t.Fatalf("check sessions table: %v", err)
+	}
+	if sessionsTableCount != 1 {
+		t.Fatalf("sessions table count = %d, want 1", sessionsTableCount)
+	}
+
+	assertRunDataPreserved := func(db *sql.DB) {
+		t.Helper()
+
+		var kind, target, status, actor, argv, script, runError string
+		var timeoutMS, queuedAt, startedAt, endedAt, durationUS, exitCode int64
+		var ownerID, recoveryState, recoveryReason, releasedBy string
+		var releasedAt sql.NullInt64
+		err := db.QueryRowContext(ctx, `
+			SELECT kind, target, status, actor, argv, script, timeout_ms,
+				queued_at, started_at, ended_at, duration_us, exit_code, error,
+				owner_id, recovery_state, recovery_reason, released_at, released_by
+			FROM runs WHERE id = 'run-before-upgrade'
+		`).Scan(
+			&kind, &target, &status, &actor, &argv, &script, &timeoutMS,
+			&queuedAt, &startedAt, &endedAt, &durationUS, &exitCode, &runError,
+			&ownerID, &recoveryState, &recoveryReason, &releasedAt, &releasedBy,
+		)
+		if err != nil {
+			t.Fatalf("read preserved run: %v", err)
+		}
+		if kind != "scenario.activate" || target != "demo" || status != "succeeded" ||
+			actor != "operator" || argv != `["activate","demo"]` || script != "run demo" ||
+			timeoutMS != 30000 || queuedAt != 100 || startedAt != 110 || endedAt != 120 ||
+			durationUS != 10 || exitCode != 0 || runError != "" || ownerID != "owner-1" ||
+			recoveryState != "none" || recoveryReason != "" || releasedAt.Valid || releasedBy != "" {
+			t.Fatalf("run data changed during migration: kind=%q target=%q status=%q actor=%q argv=%q script=%q timeout=%d queued=%d started=%d ended=%d duration=%d exit=%d error=%q owner=%q recovery=%q reason=%q releasedAt=%v releasedBy=%q",
+				kind, target, status, actor, argv, script, timeoutMS, queuedAt, startedAt,
+				endedAt, durationUS, exitCode, runError, ownerID, recoveryState,
+				recoveryReason, releasedAt, releasedBy)
+		}
+
+		var logSeq, logTS int64
+		var logStream, logText string
+		if err := db.QueryRowContext(ctx, `
+			SELECT seq, ts, stream, text FROM run_logs
+			WHERE run_id = 'run-before-upgrade'
+		`).Scan(&logSeq, &logTS, &logStream, &logText); err != nil {
+			t.Fatalf("read preserved run log: %v", err)
+		}
+		if logSeq != 1 || logTS != 115 || logStream != "stdout" || logText != "activation complete" {
+			t.Fatalf("run log changed during migration: seq=%d ts=%d stream=%q text=%q",
+				logSeq, logTS, logStream, logText)
+		}
+
+		var auditID, auditTS int64
+		var auditActor, auditAction, auditTarget, auditRunID, auditSource, auditDetail string
+		if err := db.QueryRowContext(ctx, `
+			SELECT id, ts, actor, action, target, run_id, source, detail
+			FROM audit WHERE id = 41
+		`).Scan(&auditID, &auditTS, &auditActor, &auditAction, &auditTarget,
+			&auditRunID, &auditSource, &auditDetail); err != nil {
+			t.Fatalf("read preserved audit record: %v", err)
+		}
+		if auditID != 41 || auditTS != 125 || auditActor != "operator" ||
+			auditAction != "scenario.activate" || auditTarget != "demo" ||
+			auditRunID != "run-before-upgrade" || auditSource != "cli" ||
+			auditDetail != "completed successfully" {
+			t.Fatalf("audit record changed during migration: id=%d ts=%d actor=%q action=%q target=%q run=%q source=%q detail=%q",
+				auditID, auditTS, auditActor, auditAction, auditTarget,
+				auditRunID, auditSource, auditDetail)
+		}
+
+		var componentID, componentKind, componentOwner, componentRef string
+		var componentNamespace, componentStatus, installRun string
+		var installedAt, updatedAt int64
+		var removeRun sql.NullString
+		var removedAt sql.NullInt64
+		if err := db.QueryRowContext(ctx, `
+			SELECT id, kind, owner, ref, namespace, status, install_run, remove_run,
+				installed_at, removed_at, updated_at
+			FROM components WHERE id = 'platform:ingress/traefik'
+		`).Scan(&componentID, &componentKind, &componentOwner, &componentRef,
+			&componentNamespace, &componentStatus, &installRun, &removeRun,
+			&installedAt, &removedAt, &updatedAt); err != nil {
+			t.Fatalf("read preserved component: %v", err)
+		}
+		if componentID != "platform:ingress/traefik" || componentKind != "platform" ||
+			componentOwner != "" || componentRef != "traefik" ||
+			componentNamespace != "kube-system" || componentStatus != "installed" ||
+			installRun != "run-before-upgrade" || removeRun.Valid ||
+			installedAt != 130 || removedAt.Valid || updatedAt != 140 {
+			t.Fatalf("component changed during migration: id=%q kind=%q owner=%q ref=%q namespace=%q status=%q installRun=%q removeRun=%v installedAt=%d removedAt=%v updatedAt=%d",
+				componentID, componentKind, componentOwner, componentRef,
+				componentNamespace, componentStatus, installRun, removeRun,
+				installedAt, removedAt, updatedAt)
+		}
+	}
+
+	assertRunDataPreserved(s.DB())
+	if err := s.Close(); err != nil {
+		t.Fatalf("close upgraded store: %v", err)
+	}
+
+	reopened, err := Open(ctx, path)
+	if err != nil {
+		t.Fatalf("reopen upgraded store: %v", err)
+	}
+	defer reopened.Close()
+
+	reopenedVersion, err := reopened.SchemaVersion(ctx)
+	if err != nil {
+		t.Fatalf("read schema version after reopen: %v", err)
+	}
+	if reopenedVersion != latestVersion {
+		t.Fatalf("schema version after reopen = %d, want %d", reopenedVersion, latestVersion)
+	}
+	assertRunDataPreserved(reopened.DB())
 }
