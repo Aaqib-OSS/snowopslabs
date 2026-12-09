@@ -12,6 +12,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"syscall"
@@ -77,7 +79,9 @@ var rootCmd = &cobra.Command{
 			return fmt.Errorf("loading config: %w", err)
 		}
 		slog.Debug("config loaded", "root", cfg.ProjectRoot, "profile", cfg.Profile, "cluster", cfg.ClusterName)
-		if msg := versionSkew(cmd.Root().Version, config.LabVersion(cfg.ProjectRoot), cfg.ProjectRoot); msg != "" {
+		binary := cmd.Root().Version
+		if msg := versionSkew(binary, buildCommit(binary), config.LabVersion(cfg.ProjectRoot),
+			config.LabCommit(cfg.ProjectRoot), cfg.ProjectRoot); msg != "" {
 			fmt.Fprintln(cmd.ErrOrStderr(), msg)
 		}
 		legacyState := filepath.Join(cfg.ProjectRoot, ".labctl")
@@ -256,6 +260,45 @@ func skipSharedInit(cmd *cobra.Command) bool {
 	return false
 }
 
+// Command group IDs, in the order `labctl --help` lists them. cobra prints
+// help, completion and the version flag outside every group.
+const (
+	groupLearn  = "learn"
+	groupLab    = "lab"
+	groupAuthor = "author"
+	groupTeam   = "team"
+)
+
+// commandGroups assigns every top-level command to its help group.
+var commandGroups = map[string]string{
+	"learn": groupLearn, "challenge": groupLearn, "incident": groupLearn, "scenario": groupLearn, "results": groupLearn,
+	"init": groupLab, "reset": groupLab, "teardown": groupLab, "setup-tools": groupLab, "status": groupLab,
+	"ui": groupLab, "doctor": groupLab, "check": groupLab, "lab": groupLab, "runtime": groupLab,
+	"platform": groupLab, "service": groupLab, "app": groupLab, "hosts": groupLab, "traffic": groupLab,
+	"compare": groupLab, "runs": groupLab,
+	"validate": groupAuthor,
+	"users":    groupTeam,
+}
+
+// groupCommands adds the help groups to root and puts each top-level command in
+// its group. A command missing from commandGroups stays under "Additional
+// Commands", which TestCommandGroups rejects.
+func groupCommands(root *cobra.Command) {
+	if !root.ContainsGroup(groupLearn) {
+		root.AddGroup(
+			&cobra.Group{ID: groupLearn, Title: "Learn:"},
+			&cobra.Group{ID: groupLab, Title: "Lab:"},
+			&cobra.Group{ID: groupAuthor, Title: "Author:"},
+			&cobra.Group{ID: groupTeam, Title: "Team:"},
+		)
+	}
+	for _, c := range root.Commands() {
+		if id, ok := commandGroups[c.Name()]; ok {
+			c.GroupID = id
+		}
+	}
+}
+
 // SetVersion sets the version `labctl --version` prints. An empty v becomes
 // "dev".
 func SetVersion(v string) {
@@ -270,6 +313,7 @@ func SetVersion(v string) {
 // build-time -X main.version ldflag (see cmd/labctl/main.go).
 func Execute(version string) {
 	SetVersion(version)
+	groupCommands(rootCmd)
 	if err := addUserBinToPath(); err != nil {
 		slog.Warn("could not add ~/.local/bin to PATH; tools installed there may not be found", "err", err)
 	}
@@ -286,21 +330,80 @@ func Execute(version string) {
 
 // versionSkew warns when the labctl binary and the lab at root (its
 // LAB_VERSION) belong to different releases, and says how to bring them in
-// step. It says nothing for a development build of labctl, or for a lab
-// without LAB_VERSION.
-func versionSkew(binary, lab, root string) string {
+// step. A development build carries a commit instead of a release, so it is
+// compared by commit: commit is the one labctl was built from and head the one
+// the lab has checked out. It says nothing for a lab without LAB_VERSION.
+func versionSkew(binary, commit, lab, head, root string) string {
 	binary = strings.TrimPrefix(binary, "v")
 	lab = strings.TrimPrefix(lab, "v")
-	if lab == "" || binary == "dev" || strings.ContainsAny(binary, "-+") || binary == lab {
+	if lab == "" {
+		return ""
+	}
+	if isDevBuild(binary) {
+		return devSkew(commit, head, root)
+	}
+	if binary == lab {
 		return ""
 	}
 	if strings.Contains(lab, "-") {
 		return fmt.Sprintf("Warning: labctl is %s but %s is development content (%s). Use a release:\n"+
 			"  cd %s && git switch stable && ./install.sh\n"+
-			"or build labctl from this checkout: make cli-build", binary, root, lab, root)
+			"or build labctl from this checkout:\n"+
+			"  cd %s && make cli-install", binary, root, lab, root, root)
 	}
 	return fmt.Sprintf("Warning: labctl is %s but the lab in %s is %s. Install the labctl that matches it:\n"+
 		"  cd %s && ./install.sh", binary, root, lab, root)
+}
+
+// devSkew is the warning for a development build of labctl, or "" when the
+// build commit is the lab's checked-out commit. Without both commits the build
+// cannot be checked, and the warning says so.
+func devSkew(commit, head, root string) string {
+	fix := fmt.Sprintf("  cd %s && make cli-install", root)
+	if commit == "" || head == "" {
+		return fmt.Sprintf("Warning: this labctl is a development build, so it cannot be checked against the lab in %s. "+
+			"Rebuild it from that lab to be sure:\n%s", root, fix)
+	}
+	if strings.HasPrefix(head, commit) || strings.HasPrefix(commit, head) {
+		return ""
+	}
+	return fmt.Sprintf("Warning: this labctl is a development build of commit %s, but the lab in %s is at commit %s, "+
+		"so labctl may be older than the lab. Rebuild it:\n%s", shortCommit(commit), root, shortCommit(head), fix)
+}
+
+// isDevBuild reports whether a labctl version names a build rather than a
+// release: "dev", a git-describe string ("1.4.0-4-ge74f3d4-dirty"), a bare
+// commit or a pseudo-version.
+func isDevBuild(version string) bool {
+	return version == "dev" || strings.ContainsAny(version, "-+") || !strings.Contains(version, ".")
+}
+
+// describeCommit matches the commit that `git describe --always` appends to a
+// development build's version, with or without a tag in front of it.
+var describeCommit = regexp.MustCompile(`(?:^|-g)([0-9a-f]{7,40})(?:-dirty)?$`)
+
+// buildCommit is the commit labctl was built from: the one in its version
+// string, else the one the Go toolchain stamped into the binary, else "".
+func buildCommit(version string) string {
+	if m := describeCommit.FindStringSubmatch(version); m != nil {
+		return m[1]
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			if s.Key == "vcs.revision" {
+				return s.Value
+			}
+		}
+	}
+	return ""
+}
+
+// shortCommit is the first seven characters of a commit id.
+func shortCommit(c string) string {
+	if len(c) > 7 {
+		return c[:7]
+	}
+	return c
 }
 
 // addUserBinToPath puts ~/.local/bin, where setup-tools installs kubectl, helm

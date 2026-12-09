@@ -12,6 +12,8 @@ page collects them by symptom. `labctl doctor` checks your machine, and
 | `could not find your lab` | labctl does not know where your clone is. Run `./install.sh` in your clone once (it records it; `make cli-install` does the same for a source build), `cd` into the clone, or set `SNOWOPS_LAB_DIR`. |
 | `the lab recorded in ~/.snowops/lab-dir … is gone` | You moved or deleted your clone. Run `./install.sh` in its new place. |
 | `labctl is X but the lab in … is Y` | Your clone moved to another release (for example after `git merge origin/stable`). Run `./install.sh` in the clone to get the matching labctl. |
+| `this labctl is a development build of commit X, but the lab in … is at commit Y` | You built `labctl` from source and the clone has moved on. Run `make cli-install` in the clone. |
+| `this labctl is a development build, so it cannot be checked against the lab` | The build carries no commit (it was built outside a git checkout), so `labctl` cannot compare it with the clone. Run `make cli-install` in the clone. |
 | `… is development content` | You cloned `main`. Clone `--branch stable`, or `git switch stable`, then `./install.sh`. |
 | `install.sh`: `this checkout is development content` | Same: switch to `stable`, or build labctl from source (CONTRIBUTING). |
 | `kubectl has no context "k3d-<name>", so labctl cannot find this lab's cluster` | The lab was made before labctl kept its own kubeconfig, and your kubeconfig no longer has its context (`kubectl config get-contexts`). Run `labctl init`; it keeps your apps and scenarios where the cluster still exists. |

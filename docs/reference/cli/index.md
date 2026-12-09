@@ -18,6 +18,18 @@ labctl incident hint                          # the next hint
 labctl reset                                  # start again from a clean cluster
 ```
 
+## Command groups
+
+`labctl --help` lists the commands in four groups, then cobra's own
+`completion` and `help`.
+
+| Group | Commands |
+|---|---|
+| Learn | `learn` `challenge` `incident` `scenario` `results` |
+| Lab | `init` `reset` `teardown` `setup-tools` `status` `ui` `doctor` `check` `lab` `runtime` `platform` `service` `app` `hosts` `traffic` `compare` `runs` |
+| Author | `validate` |
+| Team | `users` |
+
 ## Command map
 
 | Page | Commands |
@@ -56,7 +68,13 @@ older labctl kept in the clone's `.labctl/` is moved there on first use.
 
 ```bash
 make cli-build        # builds bin/labctl with the UI embedded
+make cli-install      # builds it and installs it over the labctl on your PATH
 ```
+
+A development build is checked against the clone it runs in. When the commit it
+was built from is not the commit the clone has checked out, or when it carries
+no commit to compare, `labctl` prints one warning on stderr and carries on. Run
+`make cli-install` from the clone to bring it up to date.
 
 ## Shell completion
 
