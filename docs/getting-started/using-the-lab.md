@@ -10,6 +10,7 @@ the guide for your OS.
 | You want to… | Run |
 |---|---|
 | Bring the lab back after a reboot | `labctl init`: it starts Docker, restarts the cluster and waits for it, keeping your apps and scenarios |
+| Build a lighter lab: the cluster and ingress, no metrics or Grafana | `labctl init --lean`; add monitoring later with `labctl platform up monitoring/metrics/prometheus` and `labctl platform up monitoring/grafana` |
 | See what is running and whether it is healthy | `labctl status` (or the dashboard) |
 | Run several scenarios at once | Start them one after another; labctl stops you, with the fix, if Docker has no room left |
 | Start again from a clean cluster | `labctl reset` |

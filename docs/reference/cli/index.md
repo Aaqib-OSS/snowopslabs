@@ -7,6 +7,7 @@ runs scenarios, injects faults and grades your fix.
 
 ```bash
 labctl init                                   # build the lab, or bring it back after a reboot
+labctl init --lean                            # cluster and ingress only, no metrics or Grafana
 labctl status                                 # what is running, and whether it is healthy
 labctl ui                                     # the web dashboard, http://localhost:3939
 labctl scenario up <name> --deploy-prereqs    # start a scenario

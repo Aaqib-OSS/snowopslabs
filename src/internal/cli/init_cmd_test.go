@@ -104,6 +104,47 @@ func TestInit_BuildsTheLab(t *testing.T) {
 	l.golden("init_fresh_lab", r)
 }
 
+// `labctl init --lean` builds the cluster and ingress only. Nothing serves
+// Grafana here, so the run also shows init does not wait on it.
+func TestInit_LeanLeavesOutMonitoring(t *testing.T) {
+	l := newTerminal(t)
+	quickWaits(t)
+
+	r := l.mustRun("init", "--lean")
+	for _, want := range []string{
+		"cluster up", "installing traefik", "API server ready; all nodes Ready.", "=== Lab is up ===",
+		"Lean lab: the cluster and ingress only",
+		"labctl platform up monitoring/metrics/prometheus && labctl platform up monitoring/grafana",
+	} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("init --lean does not print %q:\n%s", want, r.stdout)
+		}
+	}
+	for _, notWant := range []string{"installing prometheus", "installing grafana", "Grafana:", "Prometheus:", "Grafana cannot query"} {
+		if strings.Contains(r.stdout, notWant) {
+			t.Errorf("init --lean printed %q:\n%s", notWant, r.stdout)
+		}
+	}
+}
+
+func TestBaselineComponents(t *testing.T) {
+	l := newTerminal(t)
+	_ = l
+	names := func(lean bool) []string {
+		var got []string
+		for _, c := range baselineComponents(lean) {
+			got = append(got, c.category+"/"+c.provider)
+		}
+		return got
+	}
+	if got := strings.Join(names(false), " "); got != "monitoring/grafana ingress/traefik monitoring/metrics/prometheus" {
+		t.Errorf("default baseline = %q", got)
+	}
+	if got := strings.Join(names(true), " "); got != "ingress/traefik" {
+		t.Errorf("lean baseline = %q, want the ingress only", got)
+	}
+}
+
 // Whatever goes wrong, init exits non-zero and never says the lab is up.
 func TestInit_Failures(t *testing.T) {
 	failing := func(rel, msg string) func(t *testing.T, l *terminal) {

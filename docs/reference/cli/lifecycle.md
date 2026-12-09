@@ -6,7 +6,7 @@ Building the lab, checking the machine, and reading back what labctl did.
 
 | Command | What it does |
 |---|---|
-| `labctl init` | Install tools, start Docker at the lab's size, check Docker's resources, create the cluster, install the platform, then check the cluster is healthy. A lab still on the old `*.k3d.local` or `*.kind.local` hostnames moves to `*.localhost` in place. Safe to re-run: it is also how the lab comes back after a reboot. |
+| `labctl init` | Install tools, start Docker at the lab's size, check Docker's resources, create the cluster, install the platform, then check the cluster is healthy. A lab still on the old `*.k3d.local` or `*.kind.local` hostnames moves to `*.localhost` in place. Safe to re-run: it is also how the lab comes back after a reboot. `labctl init --lean` builds a lighter lab: the cluster and ingress only, with no metrics stack and no Grafana (see [Lean lab](#lean-lab)). |
 | `labctl teardown` | Deactivate scenarios and incidents, destroy apps, remove the platform, delete the cluster. |
 | `labctl reset` | `teardown` followed by `init`. |
 | `labctl status` | Cluster info, platform health and deployed apps in one view. It names the cluster context the lab targets and says when your current kubectl context is another one; labctl itself always uses the lab's own kubeconfig. When the cluster is configured but not answering it says so, with the reason, instead of listing everything as not installed. On a k3d lab it also reports an inotify limit a Docker VM restart reset and nodes `NotReady` while their container is up, with the commands that recover them; it changes nothing itself. |
@@ -23,8 +23,8 @@ Building the lab, checking the machine, and reading back what labctl did.
   that would stop your other containers.
 - **Image downloads.** Cluster images are pulled up front with progress; a
   download that stalls is retried once and then reported, instead of hanging.
-- **Platform.** If Prometheus or Grafana fails to install, `init` exits
-  non-zero and lists what failed. Installs are safe to repeat.
+- **Platform.** If the ingress, Prometheus or Grafana fails to install, `init`
+  exits non-zero and lists what failed. Installs are safe to repeat.
 - **Health.** `init` ends by checking the API server answers and every node is
   Ready. Only then does it print "Lab is up", with the lab's real URLs.
 - **An existing lab is kept.** Re-running `init`, the way back after a reboot,
@@ -51,6 +51,32 @@ Building the lab, checking the machine, and reading back what labctl did.
   `GRAFANA_ADMIN_PASSWORD` in `.env` to the password you chose.
 - **Names.** A cluster name is unique on a machine, across k3d and kind; the
   defaults are `snowops` (k3d) and `snowops-kind` (kind).
+
+### Lean lab
+
+`labctl init --lean` creates the cluster and installs the ingress, and leaves
+out the metrics stack and Grafana. It starts faster and uses less memory, which
+suits a laptop with little memory or a free 2-core Codespace. Everything else
+in `init` runs as usual: the tools, the Docker size check, the node health
+check.
+
+Three checks depend on Grafana, so a lean `init` skips them: that the
+ingress port reaches this lab, that the dashboards have data, and the Grafana
+and Prometheus URLs in the closing summary. It prints how to add monitoring
+instead:
+
+```bash
+labctl platform up monitoring/metrics/prometheus
+labctl platform up monitoring/grafana
+```
+
+A scenario or incident that needs metrics lists them as a prerequisite, so
+`labctl scenario up` stops with the exact `labctl platform up` commands, or
+installs them for you with `--deploy-prereqs`. Faults that only need the ingress
+work on a lean lab, but no alert fires without the metrics stack: see
+[Paging](../../../incidents/README.md#paging-expectalert-on-call-drills).
+Plain `labctl init` is unchanged. Running it on a lean lab, without `--lean`,
+installs what is missing.
 
 ## Preparing a machine
 

@@ -42,6 +42,10 @@ against:
 The lab itself (server node, one agent, Traefik, Prometheus, Grafana) is about
 1.9 GB of that.
 
+`labctl init --lean` leaves out the monitoring stack (Prometheus and Grafana),
+so the lab is lighter than that. Run `scripts/measure-footprints.sh` to measure
+it on your machine. A scenario that needs metrics asks you to add them first.
+
 ## Running several at once
 
 Scenarios share what they can. Two scenarios that both use Loki or the same
