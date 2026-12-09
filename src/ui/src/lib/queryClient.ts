@@ -47,6 +47,7 @@ export const qk = {
   leaderboard: ['leaderboard'] as const,
   comparisons: ['comparisons'] as const,
   traffic: ['traffic'] as const,
+  trafficStatus: ['traffic', 'status'] as const,
   runs: ['runs'] as const,
   run: (id: string) => ['runs', id] as const,
 }

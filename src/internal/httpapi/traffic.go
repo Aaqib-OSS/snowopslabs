@@ -3,8 +3,10 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"path/filepath"
+	"time"
 
 	"github.com/snowops-oss/snowopslabs/internal/traffic"
 )
@@ -35,6 +37,21 @@ func (s *Server) handleTrafficInfo(w http.ResponseWriter, r *http.Request) {
 		"profiles": profiles,
 		"workload": workloadResp(s.boundWorkload("")),
 	})
+}
+
+// handleTrafficStatus reports whether the k6 generator is running, with its
+// profile, rate, target and start time. It reads the Job directly instead of
+// submitting a traffic.status run, so the UI can poll it without filling the
+// run history.
+func (s *Server) handleTrafficStatus(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	run, err := traffic.ReadRun(ctx)
+	if err != nil {
+		respondError(w, r, http.StatusServiceUnavailable, "unavailable", err.Error())
+		return
+	}
+	respondJSON(w, http.StatusOK, run)
 }
 
 // handleTrafficStart validates the request and starts the in-cluster k6

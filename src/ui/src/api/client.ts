@@ -30,6 +30,7 @@ import type {
   RunLogs,
   Comparison,
   WorkloadBinding,
+  TrafficRun,
 } from '../types'
 
 const BASE = '/api/v2'
@@ -230,6 +231,7 @@ export const api = {
 
   // ── Traffic generator ───────────────────────────────────────────────────────
   getTraffic:   ()                        => req<{ profiles: string[]; workload?: WorkloadBinding }>('/traffic'),
+  getTrafficStatus: ()                    => req<TrafficRun>('/traffic/status'),
   startTraffic: (opts: TrafficOptions)    => req<ActionAccepted>('/traffic/start',
     { method: 'POST', body: JSON.stringify(opts), headers: { 'Content-Type': 'application/json' } }, POST_TIMEOUT_MS),
   stopTraffic:  ()                        => post('/traffic/stop'),

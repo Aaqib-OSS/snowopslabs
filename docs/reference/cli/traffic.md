@@ -15,6 +15,11 @@ Start and stop use the run engine's `traffic` lock; status takes no lock.
 The operation timeout is two minutes for start and stop, and 30 seconds for
 status. These limits apply to the command, not to the k6 Job's duration.
 
+The Traffic page in the web UI shows the run that is on from
+`GET /api/v2/traffic/status`, which reads the `traffic-k6` Job directly. It is
+not a recorded operation, so the page polls it every few seconds without adding
+to `labctl runs list`.
+
 Each CLI engine preserves other live owners. A status command in a second
 terminal leaves an active traffic operation running; another start or stop
 reports the run holding the traffic key. See the

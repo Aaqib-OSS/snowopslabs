@@ -401,6 +401,7 @@ func (s *Server) registerAPI(api *mux.Router) {
 	api.HandleFunc("/services/{name}/up", s.handleServiceUp).Methods("POST", "OPTIONS")
 	api.HandleFunc("/services/{name}/down", s.handleServiceDown).Methods("POST", "OPTIONS")
 	api.HandleFunc("/traffic", s.handleTrafficInfo).Methods("GET", "OPTIONS")
+	api.HandleFunc("/traffic/status", s.handleTrafficStatus).Methods("GET", "OPTIONS")
 	api.HandleFunc("/traffic/start", s.handleTrafficStart).Methods("POST", "OPTIONS")
 	api.HandleFunc("/traffic/stop", s.handleTrafficStop).Methods("POST", "OPTIONS")
 	api.HandleFunc("/runs", s.handleRunsList).Methods("GET", "OPTIONS")

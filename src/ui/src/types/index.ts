@@ -575,6 +575,16 @@ export interface WorkloadBinding {
   metric: string
 }
 
+/** The k6 traffic generator as one read of its Job shows it (GET
+ *  /traffic/status). Only `state` is set when no Job exists. */
+export interface TrafficRun {
+  state: 'none' | 'running' | 'completed' | 'failed'
+  profile?: string
+  rps?: number
+  target?: string
+  startedAt?: string
+}
+
 /** The live active-incident record (nil when nothing is injected). */
 export interface IncidentActive {
   fault: string
