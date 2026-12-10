@@ -204,7 +204,7 @@ jobs:
           archive="shellcheck-v${SHELLCHECK_VERSION}.${shellcheck_platform}.tar.gz"
           archive_path="$RUNNER_TEMP/$archive"
           curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/${archive}" -o "$archive_path"
-          printf '%s  %s\\n' "$shellcheck_sha256" "$archive_path" | shasum -a 256 -c -
+          printf '%s  %s\n' "$shellcheck_sha256" "$archive_path" | shasum -a 256 -c -
           tar -xzf "$archive_path" -C "$RUNNER_TEMP"
           install_dir="$HOME/.local/bin"
           mkdir -p "$install_dir"
