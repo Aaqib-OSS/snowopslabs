@@ -70,6 +70,41 @@ func TestPreflightDocker(t *testing.T) {
 	}
 }
 
+func TestPreflightK3DInotify(t *testing.T) {
+	const read = "run --rm --privileged --pid=host alpine cat"
+	const write = "run --rm --privileged --pid=host alpine sysctl -w fs.inotify.max_user_instances=512"
+	t.Run("raises the VM limit before cluster creation", func(t *testing.T) {
+		f := toolchain.NewFake().
+			WhenArgsContain(read, "128\n", 0).
+			WhenArgsContain(write, "", 0)
+		var out bytes.Buffer
+		if err := preflightK3DInotify(t.Context(), &out, f); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), "from 128 to 512") || !f.Called(write) {
+			t.Errorf("preflight output = %q, calls = %v", out.String(), f.CallStrings())
+		}
+	})
+	t.Run("does not write when the VM limit is sufficient", func(t *testing.T) {
+		f := toolchain.NewFake().WhenArgsContain(read, "1024\n", 0)
+		var out bytes.Buffer
+		if err := preflightK3DInotify(t.Context(), &out, f); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), "is 1024") || f.Called("sysctl") {
+			t.Errorf("preflight output = %q, calls = %v", out.String(), f.CallStrings())
+		}
+	})
+	t.Run("fails before cluster creation when the VM cannot be inspected", func(t *testing.T) {
+		f := toolchain.NewFake().WhenArgsContain(read, "", 1)
+		var out bytes.Buffer
+		err := preflightK3DInotify(t.Context(), &out, f)
+		if err == nil || !strings.Contains(err.Error(), "before creating the k3d cluster") {
+			t.Fatalf("preflight error = %v, want an actionable early failure", err)
+		}
+	})
+}
+
 // quickWaits shortens how long init waits for the ingress and for Grafana, so
 // a test of a lab that never answers finishes at once.
 func quickWaits(t *testing.T) {
@@ -88,7 +123,7 @@ func TestInit_BuildsTheLab(t *testing.T) {
 
 	r := l.mustRun("init")
 	want := []string{
-		"tools ready for k3d", "Docker has 8 CPU", "cluster up",
+		"tools ready for k3d", "Docker has 8 CPU", "Docker VM's fs.inotify.max_user_instances is 512", "cluster up",
 		"installing traefik", "installing prometheus", "installing grafana",
 		"API server ready; all nodes Ready.", "=== Lab is up ===",
 		"Grafana:     http://grafana.clitest.localhost:",

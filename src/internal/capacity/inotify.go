@@ -20,6 +20,53 @@ import (
 // watcher start, and a VM restart puts the default back.
 const InotifyInstances = 512
 
+// DockerVMInotifyLimit reads the Docker VM's kernel setting through a
+// short-lived privileged container sharing its PID namespace. It works before
+// k3d has created any node containers.
+func DockerVMInotifyLimit(ctx context.Context, runner toolchain.Runner) (int, error) {
+	docker, err := runner.LookPath("docker")
+	if err != nil {
+		return 0, fmt.Errorf("finding docker: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	var out bytes.Buffer
+	if _, err := runner.Run(ctx, toolchain.Command{
+		Path:   docker,
+		Args:   []string{"run", "--rm", "--privileged", "--pid=host", "alpine", "cat", "/proc/sys/fs/inotify/max_user_instances"},
+		Stdout: &out,
+	}); err != nil {
+		return 0, fmt.Errorf("reading Docker VM's inotify limit: %w", err)
+	}
+	limit, err := strconv.Atoi(strings.TrimSpace(out.String()))
+	if err != nil {
+		return 0, fmt.Errorf("reading Docker VM's inotify limit: %w", err)
+	}
+	return limit, nil
+}
+
+// RaiseDockerVMInotifyLimit raises the Docker VM's kernel setting before k3d
+// creates its first node. It returns the value observed before any change.
+func RaiseDockerVMInotifyLimit(ctx context.Context, runner toolchain.Runner) (int, error) {
+	limit, err := DockerVMInotifyLimit(ctx, runner)
+	if err != nil || limit >= InotifyInstances {
+		return limit, err
+	}
+	docker, err := runner.LookPath("docker")
+	if err != nil {
+		return limit, fmt.Errorf("finding docker: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	if _, err := runner.Run(ctx, toolchain.Command{
+		Path: docker,
+		Args: []string{"run", "--rm", "--privileged", "--pid=host", "alpine", "sysctl", "-w", "fs.inotify.max_user_instances=" + strconv.Itoa(InotifyInstances)},
+	}); err != nil {
+		return limit, fmt.Errorf("raising Docker VM's inotify limit to %d: %w", InotifyInstances, err)
+	}
+	return limit, nil
+}
+
 // StuckNode is a node the API server reports NotReady while its container
 // keeps running, so Docker shows nothing wrong.
 type StuckNode struct {

@@ -11,6 +11,66 @@ import (
 
 const k3dLabel = "k3d.cluster=snowops"
 
+func TestDockerVMInotifyLimit(t *testing.T) {
+	t.Run("reads the VM without a running lab container", func(t *testing.T) {
+		f := toolchain.NewFake().WhenArgsContain(
+			"run --rm --privileged --pid=host alpine cat /proc/sys/fs/inotify/max_user_instances",
+			"128\n", 0,
+		)
+		got, err := DockerVMInotifyLimit(t.Context(), f)
+		if err != nil || got != 128 {
+			t.Fatalf("DockerVMInotifyLimit = %d, %v; want 128, nil", got, err)
+		}
+	})
+	t.Run("reports Docker command failures", func(t *testing.T) {
+		f := toolchain.NewFake().WhenArgsContain("run --rm --privileged --pid=host alpine cat", "", 1)
+		if _, err := DockerVMInotifyLimit(t.Context(), f); err == nil {
+			t.Fatal("expected an error")
+		}
+	})
+	t.Run("rejects an unreadable value", func(t *testing.T) {
+		f := toolchain.NewFake().WhenArgsContain("run --rm --privileged --pid=host alpine cat", "n/a\n", 0)
+		if _, err := DockerVMInotifyLimit(t.Context(), f); err == nil {
+			t.Fatal("expected an error")
+		}
+	})
+}
+
+func TestRaiseDockerVMInotifyLimit(t *testing.T) {
+	read := "run --rm --privileged --pid=host alpine cat"
+	write := "run --rm --privileged --pid=host alpine sysctl -w fs.inotify.max_user_instances=512"
+	t.Run("raises a low limit", func(t *testing.T) {
+		f := toolchain.NewFake().
+			WhenArgsContain(read, "128\n", 0).
+			WhenArgsContain(write, "", 0)
+		got, err := RaiseDockerVMInotifyLimit(t.Context(), f)
+		if err != nil || got != 128 {
+			t.Fatalf("RaiseDockerVMInotifyLimit = %d, %v; want 128, nil", got, err)
+		}
+		if !f.Called(write) {
+			t.Errorf("low limit was not raised; calls: %v", f.CallStrings())
+		}
+	})
+	t.Run("leaves a sufficient limit unchanged", func(t *testing.T) {
+		f := toolchain.NewFake().WhenArgsContain(read, "512\n", 0)
+		got, err := RaiseDockerVMInotifyLimit(t.Context(), f)
+		if err != nil || got != 512 {
+			t.Fatalf("RaiseDockerVMInotifyLimit = %d, %v; want 512, nil", got, err)
+		}
+		if f.Called("sysctl") {
+			t.Errorf("a sufficient limit must not be changed: %v", f.CallStrings())
+		}
+	})
+	t.Run("reports a failed raise", func(t *testing.T) {
+		f := toolchain.NewFake().
+			WhenArgsContain(read, "128\n", 0).
+			WhenArgsContain(write, "", 1)
+		if _, err := RaiseDockerVMInotifyLimit(t.Context(), f); err == nil {
+			t.Fatal("expected an error")
+		}
+	})
+}
+
 // labNodes answers `docker ps` with a k3d lab's containers, the load balancer
 // first as Docker lists the newest container first.
 func labNodes() *toolchain.Fake {
