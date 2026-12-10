@@ -47,7 +47,10 @@ non-zero exit. A Docker engine below 2 CPU / 4 GB, or a stopped daemon other
 than colima, is a problem; its line ends with the command that fixes it. With
 the lab's cluster up and its pods requesting more than 85% of Docker's memory,
 a note says how much they request and how to stop a scenario; it does not
-change the exit code.
+change the exit code. For a k3d lab, doctor also reads the Docker VM's
+`fs.inotify.max_user_instances` before any node container exists. A low value
+is reported as a note; doctor never changes it. `labctl init` raises the
+setting before asking k3d to create the first node.
 
 🔍 Whatever the outcome, check the table itself:
 

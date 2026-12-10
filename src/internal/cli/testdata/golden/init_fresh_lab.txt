@@ -4,6 +4,7 @@ tools ready for k3d
 
 === Checking Docker resources ===
 Docker has 8 CPU / 14.9 GB (minimum 2 CPU / 4 GB).
+Docker VM's fs.inotify.max_user_instances is 512 (required 512).
 
 === Creating runtime ===
 cluster up

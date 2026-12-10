@@ -266,23 +266,23 @@ func memoryRequestsNote(ctx context.Context, runner toolchain.Runner, lab string
 		formatMiB(requested), requested*100/engineMiB, formatMiB(engineMiB))
 }
 
-// inotifyNote warns when a k3d lab's fs.inotify.max_user_instances is back at
-// the Docker VM's default, as a VM restart leaves it. It only reports; the next
-// command that runs scripts against the lab raises it.
+// inotifyNote reports the Docker VM's shared kernel limit even before the
+// first k3d node exists. Doctor only reads the value; init performs the repair.
 func inotifyNote(ctx context.Context, runner toolchain.Runner, lab string) string {
 	cfg, err := config.Load(lab)
 	if err != nil || cfg.Profile != "k3d" {
 		return ""
 	}
-	label, _ := capacity.NodeLabel(cfg.Profile, cfg.ClusterName)
-	limit, err := capacity.InotifyLimit(ctx, runner, label)
-	if err != nil || limit == 0 || limit >= capacity.InotifyInstances {
+	limit, err := capacity.DockerVMInotifyLimit(ctx, runner)
+	if err != nil {
+		return fmt.Sprintf("Could not inspect Docker VM's fs.inotify.max_user_instances before the first build: %v. "+
+			"'labctl init' checks and raises it before creating the k3d cluster.", err)
+	}
+	if limit >= capacity.InotifyInstances {
 		return ""
 	}
-	return fmt.Sprintf("fs.inotify.max_user_instances is %d; the lab needs %d. A Docker VM restart\n"+
-		"    resets it, and k3s on a node then stops with \"too many open files\". The next\n"+
-		"    lab, platform, scenario, incident or traffic command raises it; 'labctl\n"+
-		"    status' lists nodes that need a restart.", limit, capacity.InotifyInstances)
+	return fmt.Sprintf("Docker VM's fs.inotify.max_user_instances is %d; the k3d lab needs %d. "+
+		"'labctl init' raises it before creating the cluster.", limit, capacity.InotifyInstances)
 }
 
 // formatMiB formats MiB as GB with one decimal, the way doctor shows Docker's
