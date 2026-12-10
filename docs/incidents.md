@@ -55,7 +55,7 @@ you want it.
 
 | Fault | Severity | What you walk into |
 |---|---|---|
-| `network-blackhole` | high | Every request through the ingress fails, yet the pods are Running and Ready, the logs are quiet and nothing was deployed. |
+| `network-blackhole` | high | Requests from other pods, and through the ingress where there is one, fail or time out, yet the pods are Running and Ready, the logs are quiet and nothing was deployed. |
 | `stray-pod-behind-service` | high | A steady fraction of requests fails, not all of them. Every pod is Ready and the app's own error panel is flat. |
 | `dns-egress-blocked` | high | After a security hardening, most requests fail with 502. `/health` answers, every pod is Ready, and the dependency the app calls is healthy from anywhere else. |
 | `tls-cert-renewal-failed` | high | Users get certificate errors on the app's HTTPS host: the certificate has expired. Every pod is Ready, the app answers, and cert-manager was supposed to renew it. |
@@ -77,7 +77,7 @@ you want it.
 
 | Fault | Severity | What you walk into |
 |---|---|---|
-| `service-selector-broken` | medium | The Service has no ready endpoints and every request is a 503, but every pod is Running and Ready. |
+| `service-selector-broken` | medium | The Service has no ready endpoints and every request to it is a 503, but every pod is Running and Ready. |
 | `missing-secret-key` | high | After a credential rotation and a node rotation, no pod has started. There are no logs and no restarts. |
 | `helm-release-stuck` | medium | Every deploy fails with `another operation (install/upgrade/rollback) is in progress`. The app still serves the version it had, and every pod is Ready. |
 | `webhook-cert-expired` | high | A routine release is stuck. The old pod keeps serving, but no new pod ever appears: nothing to describe, no logs to read. |
