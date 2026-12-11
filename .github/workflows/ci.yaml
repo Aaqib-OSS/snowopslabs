@@ -179,11 +179,42 @@ jobs:
         run: make test-shell
 
       - name: Install shell linters
+        env:
+          SHELLCHECK_VERSION: '0.11.0'
         run: |
+          case "$(uname -s)/$(uname -m)" in
+            Linux/x86_64)
+              shellcheck_platform=linux.x86_64
+              shellcheck_sha256=b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6
+              ;;
+            Darwin/arm64)
+              shellcheck_platform=darwin.aarch64
+              shellcheck_sha256=339b930feb1ea764467013cc1f72d09cd6b869ebf1013296ba9055ab2ffbd26f
+              ;;
+            Darwin/x86_64)
+              shellcheck_platform=darwin.x86_64
+              shellcheck_sha256=c2c15e08df0e8fbc374c335b230a7ee958c313fa5714817a59aa59f1aa594f51
+              ;;
+            *)
+              echo "::error::Unsupported ShellCheck runner: $(uname -s)/$(uname -m)"
+              exit 1
+              ;;
+          esac
+
+          archive="shellcheck-v${SHELLCHECK_VERSION}.${shellcheck_platform}.tar.gz"
+          archive_path="$RUNNER_TEMP/$archive"
+          curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/${archive}" -o "$archive_path"
+          printf '%s  %s\n' "$shellcheck_sha256" "$archive_path" | shasum -a 256 -c -
+          tar -xzf "$archive_path" -C "$RUNNER_TEMP"
+          install_dir="$HOME/.local/bin"
+          mkdir -p "$install_dir"
+          install "$RUNNER_TEMP/shellcheck-v${SHELLCHECK_VERSION}/shellcheck" "$install_dir/shellcheck"
+          echo "$install_dir" >> "$GITHUB_PATH"
+          "$install_dir/shellcheck" --version
+
           if [ "$RUNNER_OS" = "macOS" ]; then
-            brew install shellcheck shfmt
+            brew install shfmt
           else
-            sudo apt-get update && sudo apt-get install -y shellcheck
             go install mvdan.cc/sh/v3/cmd/shfmt@latest
           fi
 

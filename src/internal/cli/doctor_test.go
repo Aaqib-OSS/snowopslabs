@@ -28,6 +28,7 @@ func fakeEnv(dockerInfo string) *toolchain.Fake {
 		"docker": "/usr/bin/docker", "k3d": "/usr/bin/k3d", "kind": "/usr/bin/kind",
 	}
 	f.WhenArgsContain("info", dockerInfo+"\n", 0)
+	f.WhenArgsContain("run --rm --privileged --pid=host alpine cat /proc/sys/fs/inotify/max_user_instances", "512\n", 0)
 	f.WhenArgsContain("/bin/bash", "GNU bash, version 5.2.21(1)-release\n", 0)
 	f.WhenArgsContain("kubectl", `{"clientVersion":{"gitVersion":"v1.31.0"}}`+"\n", 0)
 	f.WhenArgsContain("helm", "v3.16.0\n", 0)
@@ -391,15 +392,12 @@ func TestInotifyNote(t *testing.T) {
 	}
 	t.Setenv("SNOWOPS_HOME", t.TempDir())
 	t.Setenv("CLUSTER_NAME", "")
-
-	fake := func(limit string) *toolchain.Fake {
-		f := toolchain.NewFake()
-		f.Available = map[string]string{"docker": "/usr/bin/docker"}
-		f.WhenArgsContain("ps --filter label=k3d.cluster=snowops", "k3d-snowops-server-0\n", 0)
-		f.WhenArgsContain("cat /proc/sys/fs/inotify/max_user_instances", limit, 0)
-		return f
+	fake := func(limit string, exit int) *toolchain.Fake {
+		return toolchain.NewFake().WhenArgsContain(
+			"run --rm --privileged --pid=host alpine cat /proc/sys/fs/inotify/max_user_instances",
+			limit, exit,
+		)
 	}
-
 	tests := []struct {
 		name     string
 		profile  string
@@ -407,12 +405,19 @@ func TestInotifyNote(t *testing.T) {
 		wantNote string
 	}{
 		{
-			name: "a limit a VM restart reset warns", profile: "k3d", fake: fake("128\n"),
-			wantNote: "fs.inotify.max_user_instances is 128; the lab needs 512",
+			name:     "a low VM limit warns before any cluster exists",
+			profile:  "k3d",
+			fake:     fake("128\n", 0),
+			wantNote: "Docker VM's fs.inotify.max_user_instances is 128; the k3d lab needs 512",
 		},
-		{name: "the raised limit says nothing", profile: "k3d", fake: fake("512\n")},
-		{name: "a lab that is down says nothing", profile: "k3d", fake: toolchain.NewFake().WhenArgsContain("ps", "", 0)},
-		{name: "kind says nothing", profile: "kind", fake: fake("128\n")},
+		{name: "a sufficient VM limit says nothing", profile: "k3d", fake: fake("512\n", 0)},
+		{
+			name:     "an unreadable VM limit is reported",
+			profile:  "k3d",
+			fake:     fake("", 1),
+			wantNote: "Could not inspect Docker VM's fs.inotify.max_user_instances",
+		},
+		{name: "kind says nothing", profile: "kind", fake: fake("128\n", 0)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -4,5 +4,10 @@
 [ -n "${STUB_LOG:-}" ] && printf '%s\t%s\n' docker "$*" >>"$STUB_LOG"
 case "$1" in
   info) echo "8 16000000000" ;;
+  run)
+    case "$*" in
+      *"cat /proc/sys/fs/inotify/max_user_instances"*) echo "512" ;;
+    esac
+    ;;
 esac
 exit 0

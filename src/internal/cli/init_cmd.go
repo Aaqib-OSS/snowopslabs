@@ -61,8 +61,14 @@ func runInit(cmd *cobra.Command, args []string, lean bool) error {
 
 	if cfg.Profile != "incluster" {
 		platform := capacity.Platform{GOOS: runtime.GOOS, WSL: isWSL()}
-		if err := preflightDocker(ctx, out, toolchain.NewExec(), platform); err != nil {
+		runner := toolchain.NewExec()
+		if err := preflightDocker(ctx, out, runner, platform); err != nil {
 			return err
+		}
+		if cfg.Profile == "k3d" {
+			if err := preflightK3DInotify(ctx, out, runner); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -124,6 +130,23 @@ func preflightDocker(ctx context.Context, out io.Writer, runner toolchain.Runner
 			"Resize it, then re-run 'labctl init':\n  %s", short, host.ResizeHint(capacity.Floor))
 	}
 	fmt.Fprintf(out, "Docker has %s (minimum %s).\n", res, capacity.Floor)
+	return nil
+}
+
+// preflightK3DInotify checks the Docker VM's shared kernel before k3d creates
+// its first node. Unlike the existing per-container repair, this works on a
+// fresh VM where no k3d container exists yet.
+func preflightK3DInotify(ctx context.Context, out io.Writer, runner toolchain.Runner) error {
+	limit, err := capacity.RaiseDockerVMInotifyLimit(ctx, runner)
+	if err != nil {
+		return fmt.Errorf("checking Docker VM's fs.inotify.max_user_instances before creating the k3d cluster: %w\n"+
+			"Make sure Docker can run privileged containers and pull the alpine image, then re-run 'labctl init'", err)
+	}
+	if limit < capacity.InotifyInstances {
+		fmt.Fprintf(out, "Raised Docker VM's fs.inotify.max_user_instances from %d to %d.\n", limit, capacity.InotifyInstances)
+	} else {
+		fmt.Fprintf(out, "Docker VM's fs.inotify.max_user_instances is %d (required %d).\n", limit, capacity.InotifyInstances)
+	}
 	return nil
 }
 
