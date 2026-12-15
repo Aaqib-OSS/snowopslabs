@@ -1,0 +1,59 @@
+# The upstream the app calls: one pod behind a headless Service, so the name
+# resolves to the pod's IP. Applied by inject.sh, which fills in the placeholders.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inventory
+  namespace: ${TARGET_NAMESPACE}
+  labels:
+    app: inventory
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: inventory
+  template:
+    metadata:
+      labels:
+        app: inventory
+    spec:
+      containers:
+        - name: inventory
+          image: ${UPSTREAM_IMAGE}
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: SERVICE_NAME
+              value: inventory
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 2
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: inventory
+  namespace: ${TARGET_NAMESPACE}
+spec:
+  clusterIP: None
+  selector:
+    app: inventory
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

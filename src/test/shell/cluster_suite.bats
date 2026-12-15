@@ -252,6 +252,7 @@ rbac-forbidden-serviceaccount|-n go-api patch rolebinding pod-reporter --type=js
 stray-pod-behind-service|-n go-api delete pod go-api-debug --ignore-not-found
 envoy-upstream-reset|-n go-api patch svc go-api-canary --type=json
 tls-cert-renewal-failed|-n go-api patch certificate go-api-tls --type=merge
+stale-upstream-ip|-n go-api set env deploy/go-api UPSTREAM_RESOLVE=per-request
 TABLE
 }
 

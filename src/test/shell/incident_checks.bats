@@ -1993,3 +1993,151 @@ STUB
   DEPLOY_EXISTS=no check postgres-too-many-clients
   [[ "$status" -ne 0 && "$output" == *"deployment shop/cart not found"* ]] || false
 }
+
+# ── stale-upstream-ip ────────────────────────────────────────────────────────
+
+# UP_URL, RESOLVE and the Service the URL names (SVC_IP is its clusterIP,
+# SVC_SELECTOR its selector, BACKENDS the pods that selector finds) describe the
+# app's settings; BAD_EVERY makes every Nth request through the Service fail,
+# BODY is what the app answers.
+upstream_stub() {
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
+  *"get deploy"*"jsonpath={.spec.replicas}"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    echo "${REPLICAS:-2}"
+    ;;
+  *"get deploy"*"jsonpath={.status.readyReplicas}"*) echo "${READY-2}" ;;
+  *'env[?(@.name=="UPSTREAM_URL")].value}'*) printf '%s' "${UP_URL-http://inventory.shop.svc.cluster.local:8080/}" ;;
+  *'env[?(@.name=="UPSTREAM_RESOLVE")].value}'*) printf '%s' "${RESOLVE-once}" ;;
+  *"get svc cart"*"ports[0].port}"*) printf '%s' "${APP_PORT-8080}" ;;
+  *"get svc"*"clusterIP}"*)
+    [ -z "${SVC_GONE-}" ] || exit 1
+    printf '%s' "${SVC_IP-None}"
+    ;;
+  *"get svc"*"go-template"*) printf '%s' "${SVC_SELECTOR-app=inventory,}" ;;
+  *"get pods -l"*"-o name"*) printf '%s' "${BACKENDS-pod/inventory-abc}" ;;
+  *"get --raw /api/v1/namespaces/shop/services/cart:8080/proxy/"*)
+    echo x >>"$STUB_DIR/requests"
+    n="$(wc -l <"$STUB_DIR/requests" | tr -d ' ')"
+    if [ -n "${BAD_EVERY-}" ] && [ $((n % BAD_EVERY)) -eq 0 ]; then exit 1; fi
+    printf '%s' "${BODY-{\"service\":\"cart\",\"upstreamStatus\":200\}}"
+    ;;
+  *"get pods"*) echo "cart-a   true   <none>   0" ;;
+esac
+STUB
+}
+
+@test "stale-upstream-ip passes when the app looks the upstream up on every request" {
+  upstream_stub
+  RESOLVE=per-request check stale-upstream-ip
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  RESOLVE="" check stale-upstream-ip
+  [ "$status" -eq 0 ]
+}
+
+@test "stale-upstream-ip passes when the app calls a Service with a stable IP, whatever it resolves" {
+  upstream_stub
+  SVC_IP=10.43.7.7 UP_URL=http://inventory-stable:8080/ check stale-upstream-ip
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "stale-upstream-ip fails while the fault is in: the app resolves once and the name gives pod IPs" {
+  upstream_stub
+  check stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"looks up inventory.shop.svc.cluster.local once"* ]] || false
+}
+
+@test "stale-upstream-ip fails the wrong fix: the app restarted and the settings left as they were" {
+  upstream_stub
+  # A restart gives the new pods the current IP, so every request is answered.
+  check stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"until the upstream's pod is replaced again"* ]] || false
+}
+
+@test "stale-upstream-ip fails the wrong fix: UPSTREAM_URL removed" {
+  upstream_stub
+  UP_URL="" RESOLVE=per-request check stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no longer calls its upstream"* ]] || false
+}
+
+@test "stale-upstream-ip fails the wrong fix: UPSTREAM_URL set to the upstream pod's IP" {
+  upstream_stub
+  UP_URL=http://10.42.0.7:8080/ RESOLVE=per-request check stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"calls the address 10.42.0.7"* ]] || false
+}
+
+@test "stale-upstream-ip fails the wrong fix: UPSTREAM_URL set to another namespace's Service" {
+  upstream_stub
+  UP_URL=http://echo-server.echo-server.svc.cluster.local:8080/ RESOLVE=per-request check stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"namespace echo-server"* ]] || false
+}
+
+@test "stale-upstream-ip fails the wrong fix: a stable Service that routes somewhere other than the upstream" {
+  upstream_stub
+  SVC_IP=10.43.7.7 BACKENDS="pod/other-abc" UP_URL=http://other:8080/ check stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"does not route to the pods of inventory"* ]] || false
+  SVC_IP=10.43.7.7 BACKENDS="" check stale-upstream-ip
+  [ "$status" -ne 0 ]
+  SVC_IP=10.43.7.7 SVC_SELECTOR="" check stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"does not route to the pods of inventory"* ]] || false
+}
+
+@test "stale-upstream-ip fails when requests through the Service still fail" {
+  upstream_stub
+  BAD_EVERY=4 RESOLVE=per-request check stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"2 of 10 requests"* ]] || false
+}
+
+@test "stale-upstream-ip fails an app that answers without calling its upstream" {
+  upstream_stub
+  BODY='{"service":"cart"}' RESOLVE=per-request check stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"labctl app build cart"* ]] || false
+}
+
+@test "stale-upstream-ip sends ten requests through the Service and changes nothing" {
+  upstream_stub
+  RESOLVE=per-request check stale-upstream-ip
+  [ "$status" -eq 0 ]
+  [ "$(call_count kubectl 'services/cart:8080/proxy/')" -eq 10 ]
+  check stale-upstream-ip
+  # Nothing but reads and rollout status: no patch, set, delete, apply or restart.
+  if calls_for kubectl | grep -v -e ' get ' -e '^get ' -e 'rollout status' | grep .; then
+    echo "the check changed or ran something other than a read"
+    return 1
+  fi
+}
+
+@test "stale-upstream-ip fails with a reason when the cluster cannot answer" {
+  upstream_stub
+  SVC_GONE=1 RESOLVE=per-request check stale-upstream-ip
+  [[ "$status" -ne 0 && "$output" == *"no Service inventory"* ]] || false
+  APP_PORT="" RESOLVE=per-request check stale-upstream-ip
+  [[ "$status" -ne 0 && "$output" == *"could not read the port"* ]] || false
+  stub_script kubectl <<'STUB'
+exit 1
+STUB
+  check stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [ -n "$output" ]
+}
+
+@test "stale-upstream-ip fails with a reason when the app is stuck, scaled to zero or gone" {
+  upstream_stub
+  ROLLED_OUT=no READY=0 RESOLVE=per-request check stale-upstream-ip
+  [[ "$status" -ne 0 && "$output" == *"rollout of shop/cart has not completed"* ]] || false
+  REPLICAS=0 RESOLVE=per-request check stale-upstream-ip
+  [[ "$status" -ne 0 && "$output" == *"scaled to 0 replicas"* ]] || false
+  DEPLOY_EXISTS=no RESOLVE=per-request check stale-upstream-ip
+  [[ "$status" -ne 0 && "$output" == *"deployment shop/cart not found"* ]] || false
+}

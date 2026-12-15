@@ -66,6 +66,7 @@ var shippedFaults = []string{
 	"probe-misconfigured",
 	"rbac-forbidden-serviceaccount",
 	"service-selector-broken",
+	"stale-upstream-ip",
 	"stray-pod-behind-service",
 	"tls-cert-renewal-failed",
 	"webhook-cert-expired",
@@ -120,6 +121,7 @@ helm_release() {
 case "$*" in
   *"get ingress"*"rules[0].host"*) printf 'app.lab.test' ;;
   *"get node"*"nodeInfo.architecture"*) printf 'arm64' ;;
+  *"get deploy"*"containers[0].image}"*) printf 'echo-server:latest' ;;
   *"get secret -l owner=helm"*"status in ("*) ;;
   *"get secret -l owner=helm"*) printf '1\n' ;;
   *"get secret sh.helm.release.v1."*".data.release"*) helm_release ;;
