@@ -1993,3 +1993,184 @@ STUB
   DEPLOY_EXISTS=no check postgres-too-many-clients
   [[ "$status" -ne 0 && "$output" == *"deployment shop/cart not found"* ]] || false
 }
+
+# ── liveness-checks-dependency ────────────────────────────────────────────────
+
+# MAINT_POLICY=no removes the maintenance policy, DB_REACHABLE=yes lets "/" use
+# the database, FAILING_PATHS are the pod paths that answer with an error,
+# SVC_VERSION=fail breaks /version through the Service, and FINISHED holds
+# "<pod>|<deletion time>|<last termination times>" rows; RECORDED_POLICY is the
+# policy name in the record. CHECK_NOW_EPOCH fixes the clock at 10:00:00 UTC.
+ldep_stub() {
+  export CHECK_NOW_EPOCH=1797415200
+  stub_script kubectl <<'STUB'
+default_probe='{"httpGet":{"path":"/health","port":"http"}}'
+case "$*" in
+  *"get configmap labfault-liveness-checks-dependency"*"data.policy}"*) printf '%s' "${RECORDED_POLICY-db-maintenance-window}" ;;
+  *"get networkpolicy db-maintenance-window"*) [ "${MAINT_POLICY:-yes}" = yes ] || exit 1 ;;
+  *'env[?(@.name=="DATABASE_URL")].name}'*) printf '%s' "${DB_ENV-DATABASE_URL}" ;;
+  *"livenessProbe.httpGet.path}"*) printf '%s' "${PROBE_PATH-/health}" ;;
+  *"livenessProbe.httpGet.port}"*) printf 'http' ;;
+  *"livenessProbe.httpGet.scheme}"*) printf 'HTTP' ;;
+  *"livenessProbe}"*) printf '%s' "${PROBE-$default_probe}" ;;
+  *'ports[?(@.name=="http")].containerPort}'*) printf '8080' ;;
+  *"containers[0].ports[0].containerPort}"*) printf '8080' ;;
+  *"go-template"*) printf 'app.kubernetes.io/name=cart,' ;;
+  *"get pods"*"status.phase=Running"*) printf '%s' "${RUNNING-cart-abc}" ;;
+  *"finishedAt"*) printf '%s\n' "${FINISHED-cart-abc||}" ;;
+  *"get --raw /api/v1/namespaces/shop/services/cart:8080/proxy/version"*) [ "${SVC_VERSION:-ok}" = ok ] || exit 1 ;;
+  *"get --raw /api/v1/namespaces/shop/pods/"*)
+    args="$*"
+    path="${args#*/proxy}"
+    path="${path%% *}"
+    if [ "$path" = / ]; then
+      [ "${DB_REACHABLE-}" = yes ] || exit 1
+      printf '{"service":"cart","database":"ok"}'
+    else
+      case " ${FAILING_PATHS-} " in *" $path "*) exit 1 ;; esac
+    fi
+    ;;
+  *"get svc cart"*"ports[0].port}"*) printf '8080' ;;
+  *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
+  *"get deploy"*"jsonpath={.spec.replicas}"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    echo "${REPLICAS:-2}"
+    ;;
+  *"get deploy"*"jsonpath={.status.readyReplicas}"*) echo "${READY-2}" ;;
+  *"get pods"*) echo "cart-abc   false   <none>   4" ;;
+esac
+STUB
+}
+
+@test "liveness-checks-dependency passes when the probe answers with the database down, nothing restarted and /version answers" {
+  ldep_stub
+  check liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "get --raw /api/v1/namespaces/shop/pods/cart-abc:8080/proxy/health"
+  assert_called kubectl "get --raw /api/v1/namespaces/shop/services/cart:8080/proxy/version"
+}
+
+@test "liveness-checks-dependency passes a liveness probe moved to a path that does not use the database" {
+  ldep_stub
+  PROBE_PATH=/ready FAILING_PATHS="/health" check liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "pods/cart-abc:8080/proxy/ready"
+}
+
+@test "liveness-checks-dependency passes a probe that is not an HTTP request when nothing restarts" {
+  ldep_stub
+  PROBE='{"tcpSocket":{"port":"http"}}' PROBE_PATH="" check liveness-checks-dependency
+  [ "$status" -eq 0 ]
+}
+
+@test "liveness-checks-dependency passes when the record is lost, using the policy's usual name" {
+  ldep_stub
+  RECORDED_POLICY="" check liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "get networkpolicy db-maintenance-window"
+}
+
+@test "liveness-checks-dependency fails while the fault is in: the probe's path needs the database" {
+  ldep_stub
+  FAILING_PATHS="/health" check liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"(GET /health on port 8080) fails on cart-abc while the database is down"* ]] || false
+}
+
+@test "liveness-checks-dependency fails the wrong fix: the policy removed" {
+  ldep_stub
+  MAINT_POLICY=no DB_REACHABLE=yes check liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"the database is down for maintenance; the app must survive it"* ]] || false
+}
+
+@test "liveness-checks-dependency fails the wrong fix: the policy changed so that the database answers again" {
+  ldep_stub
+  DB_REACHABLE=yes check liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"the maintenance window is not in effect"* ]] || false
+}
+
+@test "liveness-checks-dependency fails the wrong fix: the liveness probe deleted" {
+  ldep_stub
+  PROBE="" PROBE_PATH="" check liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"has no liveness probe"* ]] || false
+}
+
+@test "liveness-checks-dependency fails the wrong fix: the deployment restarted and the probe unchanged" {
+  ldep_stub
+  FAILING_PATHS="/health" FINISHED="cart-new||" check liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"fails on cart-abc"* ]] || false
+}
+
+@test "liveness-checks-dependency fails the wrong fix: the probe slowed down but still on the path that needs the database" {
+  ldep_stub
+  FAILING_PATHS="/health" PROBE='{"httpGet":{"path":"/health"},"periodSeconds":600,"failureThreshold":30}' \
+    check liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"fails on cart-abc"* ]] || false
+}
+
+@test "liveness-checks-dependency fails the wrong fix: DATABASE_URL removed" {
+  ldep_stub
+  DB_ENV="" check liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no longer has a DATABASE_URL"* ]] || false
+}
+
+@test "liveness-checks-dependency fails when a container was killed in the last two minutes" {
+  ldep_stub
+  FINISHED="cart-abc||2026-12-16T09:58:30Z" check liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"killed in the last 120s: cart-abc (90s ago)"* ]] || false
+}
+
+@test "liveness-checks-dependency passes when the last kill was more than two minutes ago" {
+  ldep_stub
+  FINISHED="cart-abc||2026-12-16T09:57:59Z" check liveness-checks-dependency
+  [ "$status" -eq 0 ]
+}
+
+@test "liveness-checks-dependency ignores a pod that is being deleted, and reads every container's last kill" {
+  ldep_stub
+  FINISHED="$(printf 'cart-old|2026-12-16T09:59:50Z|2026-12-16T09:59:40Z\ncart-abc||2026-12-16T08:00:00Z 2026-12-16T09:59:00Z')" \
+    check liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cart-abc (60s ago)"* ]] || false
+  [[ "$output" != *"cart-old"* ]] || false
+}
+
+@test "liveness-checks-dependency reads a kill that crosses a month and year boundary" {
+  ldep_stub
+  CHECK_NOW_EPOCH=1767225610 FINISHED="cart-abc||2025-12-31T23:59:50Z" check liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cart-abc (20s ago)"* ]] || false
+}
+
+@test "liveness-checks-dependency fails when /version does not answer through the Service" {
+  ldep_stub
+  SVC_VERSION=fail check liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"GET /version through the Service shop/cart does not answer"* ]] || false
+}
+
+@test "liveness-checks-dependency fails with a reason when no pod is running, the rollout is stuck, scaled to zero or gone" {
+  ldep_stub
+  RUNNING="" check liveness-checks-dependency
+  [[ "$status" -ne 0 && "$output" == *"no pod of shop/cart is running"* ]] || false
+  ROLLED_OUT=no READY=0 check liveness-checks-dependency
+  [[ "$status" -ne 0 && "$output" == *"rollout of shop/cart has not completed"* ]] || false
+  REPLICAS=0 check liveness-checks-dependency
+  [[ "$status" -ne 0 && "$output" == *"scaled to 0 replicas"* ]] || false
+  DEPLOY_EXISTS=no check liveness-checks-dependency
+  [[ "$status" -ne 0 && "$output" == *"deployment shop/cart not found"* ]] || false
+}
+
+@test "liveness-checks-dependency fails when the cluster cannot answer" {
+  stub_command kubectl
+  stub_exit kubectl 1
+  check liveness-checks-dependency
+  [ "$status" -ne 0 ]
+}

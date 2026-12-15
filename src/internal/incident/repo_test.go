@@ -56,6 +56,7 @@ var shippedFaults = []string{
 	"envoy-upstream-reset",
 	"exec-format-error",
 	"helm-release-stuck",
+	"liveness-checks-dependency",
 	"liveness-probe-kill",
 	"missing-secret-key",
 	"network-blackhole",

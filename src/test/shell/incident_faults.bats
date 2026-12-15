@@ -216,6 +216,11 @@ case "$*" in
     [ "${POD_GET:-ok}" = ok ] || exit 1
     printf '%s' "${READY_BODY-{\"status\":\"ready\",\"upstream\":\"ok\",\"database\":\"configured\"\}}"
     ;;
+  # liveness-checks-dependency: VERSION_BODY is what a pod's /version answers
+  *"get --raw"*"/proxy/version"*)
+    [ "${POD_GET:-ok}" = ok ] || exit 1
+    printf '%s' "${VERSION_BODY-{\"app\":\"cart\",\"features\":[\"database\",\"health-database\",\"resolve-once\",\"stream\"]\}}"
+    ;;
   *"get --raw"*) [ "${POD_GET:-ok}" = ok ] || exit 1 ;;
   *"get svc cart"*"ports[0].port}"*) printf '8080' ;;
 
@@ -277,6 +282,11 @@ case "$*" in
   *"get node "*) printf '%s' "${NODE_CPU-4}" ;;
   *"get ns"*"jsonpath={.status.phase}"*) printf '%s' "${NS_PHASE-}" ;;
   *"get ns"*) [ -z "${NS_PHASE-}" ] && exit 1 ;;
+
+  # liveness-checks-dependency: MAINT_POLICY says the maintenance policy is in
+  # the namespace; HEALTH_ENV_NOW is the app's HEALTH_CHECK_DATABASE
+  *"get networkpolicy db-maintenance-window"*) [ -n "${MAINT_POLICY-}" ] || exit 1 ;;
+  *'env[?(@.name=="HEALTH_CHECK_DATABASE")].value}'*) printf '%s' "${HEALTH_ENV_NOW-}" ;;
 esac
 exit 0
 STUB
@@ -313,6 +323,7 @@ stray-pod-behind-service|run cart-debug
 envoy-upstream-reset|-n shop patch svc cart-canary --type=json
 helm-release-stuck|-n shop create -f -
 exec-format-error|set image deploy/cart
+liveness-checks-dependency|apply -n shop -f -
 EOF
 }
 
@@ -2735,4 +2746,204 @@ STUB
   FAIL_ON="delete secret" HELM_PENDING=sh.helm.release.v1.cart.v3 RECORD_revision=2 resolve helm-release-stuck
   [ "$status" -eq 0 ]
   assert_called kubectl "-n kube-system delete configmap labfault-helm-release-stuck"
+}
+
+# ── liveness-checks-dependency ───────────────────────────────────────────────
+
+@test "liveness-checks-dependency: inject puts the app on the database, turns the database check on and sets the liveness probe" {
+  inject liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop create secret generic cart-db --from-literal=DATABASE_URL=postgres://x:x@lab-postgres-rw.postgres.svc.cluster.local:5432/x"
+  assert_called kubectl "-n shop set env deploy/cart --from=secret/cart-db --keys=DATABASE_URL"
+  assert_called kubectl "-n shop set env deploy/cart HEALTH_CHECK_DATABASE=true"
+  assert_called kubectl '"path":"/spec/template/spec/containers/0/livenessProbe","value":{"httpGet":{"path":"/health","port":"http","scheme":"HTTP"},"initialDelaySeconds":10,"periodSeconds":10,"timeoutSeconds":3,"failureThreshold":3}'
+}
+
+@test "liveness-checks-dependency: inject closes the database off only after the app is rolled out on it" {
+  inject liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  health="$(line_of "HEALTH_CHECK_DATABASE=true")"
+  rolled="$(line_of "rollout status deploy/cart --timeout=180s")"
+  policy="$(line_of "apply -n shop -f -")"
+  restart="$(line_of "rollout restart deploy/cart")"
+  [ -n "$health" ] && [ "$health" -lt "$rolled" ] && [ "$rolled" -lt "$policy" ] && [ "$policy" -lt "$restart" ]
+}
+
+@test "liveness-checks-dependency: inject leaves a database setting and Secret the app already had" {
+  DB_URL_SECRET=old-db DB_SECRET_EXISTS=yes inject liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  refute_called kubectl "create secret generic"
+  refute_called kubectl "--from=secret/"
+  assert_called kubectl "HEALTH_CHECK_DATABASE=true"
+}
+
+@test "liveness-checks-dependency: inject records the app's settings before it changes anything" {
+  DB_URL_SECRET=old-db HEALTH_ENV_NOW=false inject liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n kube-system create configmap labfault-liveness-checks-dependency"
+  assert_called kubectl "--from-literal=policy=db-maintenance-window"
+  assert_called kubectl "--from-literal=original-database-secret=old-db"
+  assert_called kubectl "--from-literal=original-health-check=false"
+  assert_called kubectl '--from-literal=original-probe={"httpGet":{"path":"/health","port":"http"}}'
+  [ "$(line_of "create configmap labfault-liveness-checks-dependency")" -lt "$(line_of "set env")" ]
+}
+
+@test "liveness-checks-dependency: inject records an app with no database, no health setting and no probe as none" {
+  LIVENESS_PROBE="" inject liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "--from-literal=original-database-url=none"
+  assert_called kubectl "--from-literal=original-health-check=none"
+  assert_called kubectl "--from-literal=original-probe=none"
+  assert_called kubectl "--from-literal=secret-existed=no"
+}
+
+@test "liveness-checks-dependency: the maintenance policy allows every namespace but the database's, for the workload's pods" {
+  : >"$STUB_DIR/applied.yaml"
+  inject liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  grep -q '^kind: NetworkPolicy$' "$STUB_DIR/applied.yaml"
+  grep -q '^  name: db-maintenance-window$' "$STUB_DIR/applied.yaml"
+  grep -q '^  namespace: shop$' "$STUB_DIR/applied.yaml"
+  grep -q '^        app.kubernetes.io/name: "cart"$' "$STUB_DIR/applied.yaml"
+  grep -q '^    - Egress$' "$STUB_DIR/applied.yaml"
+  grep -q 'operator: NotIn' "$STUB_DIR/applied.yaml"
+  grep -q '^                  - postgres$' "$STUB_DIR/applied.yaml"
+}
+
+@test "liveness-checks-dependency: inject restarts the pods so they meet the closed database, and starts traffic" {
+  inject liveness-checks-dependency
+  assert_called kubectl "-n shop rollout restart deploy/cart"
+  assert_called kubectl "delete job traffic-k6"
+  grep -q 'http://cart.shop.svc.cluster.local:8080/' "$STUB_DIR/applied.yaml"
+}
+
+@test "liveness-checks-dependency: inject refuses an image without the database health check, and undoes itself" {
+  VERSION_BODY='{"app":"cart","features":["database"]}' inject liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"labctl app build cart && labctl app deploy cart"* ]] || false
+  [[ "$output" == *"Undoing the change"* ]] || false
+  if grep -q 'kind: NetworkPolicy' "$STUB_DIR/applied.yaml" 2>/dev/null; then return 1; fi
+  assert_call_count kubectl 0 "rollout restart"
+  assert_called kubectl "delete configmap labfault-liveness-checks-dependency"
+}
+
+@test "liveness-checks-dependency: inject refuses an image that predates /version features" {
+  VERSION_BODY='{"app":"cart","version":"1.0.0"}' inject liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"predates it"* ]] || false
+}
+
+@test "liveness-checks-dependency: inject undoes itself when the app does not finish rolling out" {
+  FAIL_ON="rollout status" inject liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"did not finish rolling out"* ]] || false
+  [[ "$output" == *"Undoing the change"* ]] || false
+  assert_call_count kubectl 0 "rollout restart"
+}
+
+@test "liveness-checks-dependency: inject stops before changing anything when there is no database" {
+  PG_PRIMARY="" inject liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"labctl platform up data/postgres"* ]] || false
+  refute_called kubectl "set env"
+  refute_called kubectl "create configmap"
+}
+
+@test "liveness-checks-dependency: a second inject changes nothing" {
+  RECORD_policy=db-maintenance-window MAINT_POLICY=yes HEALTH_ENV_NOW=true inject liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  refute_called kubectl "set env"
+  refute_called kubectl "patch"
+  refute_called kubectl "create configmap"
+}
+
+@test "liveness-checks-dependency: injecting again after the policy was removed keeps what the first inject recorded" {
+  RECORD_policy=db-maintenance-window RECORD_original_database_url=none RECORD_original_health_check=none \
+    RECORD_original_probe='{"httpGet":{"path":"/health","port":"http"}}' RECORD_secret_existed=no \
+    HEALTH_ENV_NOW=true DB_URL_SECRET=cart-db inject liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "--from-literal=original-health-check=none"
+  assert_called kubectl "--from-literal=original-database-secret="
+  assert_called kubectl "--from-literal=secret-existed=no"
+  assert_called kubectl "--from-literal=original-probe={\"httpGet\":{\"path\":\"/health\",\"port\":\"http\"}}"
+  assert_called kubectl "apply -n shop -f -"
+  grep -q '^  name: db-maintenance-window$' "$STUB_DIR/applied.yaml"
+}
+
+@test "liveness-checks-dependency: inject says nothing about probes or the database" {
+  inject liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  case "$output" in
+    *iveness* | *probe* | *atabase* | *HEALTH* | *olicy* | *aintenance*) echo "gives the cause away: $output"; return 1 ;;
+  esac
+}
+
+@test "liveness-checks-dependency: resolve removes the policy and puts back the probe, the health setting and the database setting" {
+  RECORD_policy=db-maintenance-window RECORD_secret=cart-db RECORD_secret_existed=no \
+    RECORD_original_database_url=none RECORD_original_health_check=none \
+    RECORD_original_probe='{"httpGet":{"path":"/health","port":"http"}}' resolve liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "delete networkpolicy db-maintenance-window -n shop --ignore-not-found"
+  assert_called kubectl "-n shop set env deploy/cart DATABASE_URL-"
+  assert_called kubectl "-n shop set env deploy/cart HEALTH_CHECK_DATABASE-"
+  assert_called kubectl '"op":"add","path":"/spec/template/spec/containers/0/livenessProbe","value":{"httpGet":{"path":"/health","port":"http"}}'
+  assert_called kubectl "-n shop delete secret cart-db --ignore-not-found"
+  assert_called kubectl "-n kube-system delete configmap labfault-liveness-checks-dependency"
+}
+
+@test "liveness-checks-dependency: resolve puts back the database setting the app had and keeps its Secret" {
+  RECORD_policy=db-maintenance-window RECORD_secret=cart-db RECORD_secret_existed=yes \
+    RECORD_original_database_secret=old-db RECORD_original_database_url=none \
+    RECORD_original_health_check=false RECORD_original_probe='{"httpGet":{"path":"/ready","port":"http"}}' \
+    resolve liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop set env deploy/cart --from=secret/old-db --keys=DATABASE_URL"
+  assert_called kubectl "-n shop set env deploy/cart HEALTH_CHECK_DATABASE=false"
+  assert_called kubectl '"value":{"httpGet":{"path":"/ready","port":"http"}}'
+  refute_called kubectl "delete secret"
+}
+
+@test "liveness-checks-dependency: resolve puts back a plain DATABASE_URL the app had" {
+  RECORD_policy=db-maintenance-window RECORD_secret_existed=yes RECORD_original_database_url=postgres://a@db/x \
+    RECORD_original_health_check=none RECORD_original_probe=none resolve liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop set env deploy/cart DATABASE_URL=postgres://a@db/x"
+}
+
+@test "liveness-checks-dependency: resolve removes a probe the app did not have" {
+  RECORD_policy=db-maintenance-window RECORD_secret_existed=yes RECORD_original_database_url=none \
+    RECORD_original_health_check=none RECORD_original_probe=none resolve liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl '"op":"remove","path":"/spec/template/spec/containers/0/livenessProbe"'
+}
+
+@test "liveness-checks-dependency: resolve succeeds when the policy, the probe and the settings are already gone" {
+  FAIL_ON="delete networkpolicy" RECORD_policy=db-maintenance-window RECORD_secret_existed=no RECORD_secret=cart-db \
+    RECORD_original_database_url=none RECORD_original_health_check=none \
+    RECORD_original_probe='{"httpGet":{"path":"/health","port":"http"}}' resolve liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n kube-system delete configmap labfault-liveness-checks-dependency"
+}
+
+@test "liveness-checks-dependency: resolve does not touch the Postgres cluster" {
+  RECORD_policy=db-maintenance-window RECORD_secret=cart-db RECORD_secret_existed=no \
+    RECORD_original_database_url=none RECORD_original_health_check=none RECORD_original_probe=none \
+    resolve liveness-checks-dependency
+  refute_called kubectl "-n postgres"
+}
+
+@test "liveness-checks-dependency: resolve with no record leaves the app alone and says how to put it back" {
+  resolve liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"No record"* ]] || false
+  [[ "$output" == *"kubectl -n shop delete networkpolicy db-maintenance-window"* ]] || false
+  refute_called kubectl "set env"
+  refute_called kubectl "patch"
+  refute_called kubectl "delete networkpolicy"
+}
+
+@test "liveness-checks-dependency: resolve stops the traffic inject started" {
+  resolve liveness-checks-dependency
+  assert_called kubectl "delete job traffic-k6"
 }
