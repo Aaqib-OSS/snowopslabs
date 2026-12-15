@@ -54,6 +54,7 @@ var shippedFaults = []string{
 	"crashloop-bad-config",
 	"dns-egress-blocked",
 	"envoy-upstream-reset",
+	"helm-release-stuck",
 	"liveness-probe-kill",
 	"missing-secret-key",
 	"network-blackhole",

@@ -18,6 +18,11 @@ setup() {
   export PKI_DIR="$BATS_FILE_TMPDIR/pki"
   mkdir -p "$PKI_DIR"
   stub_command sleep
+  # helm-release-stuck reads and rolls back a release; no test reaches a real helm.
+  stub_command helm
+  RELEASE_JSON='{"name":"cart","info":{"first_deployed":"2026-12-01T10:00:00Z","last_deployed":"2026-12-01T10:00:00Z","deleted":"","description":"Install complete","status":"deployed"},"chart":{"metadata":{"name":"cart","version":"0.1.0","description":"A chart"}},"manifest":"kind: Deployment\n","version":2,"namespace":"shop"}'
+  HELM_PAYLOAD="$(printf '%s' "$RELEASE_JSON" | gzip -c | base64 | tr -d '\n' | base64 | tr -d '\n')"
+  export RELEASE_JSON HELM_PAYLOAD
   lab_stub
 }
 
@@ -96,6 +101,15 @@ case "$*" in
   *"get clusterissuer internal-ca-issuer"*"Ready"*) printf '%s' "${BROKEN_ISSUER_READY-False}" ;;
   *"get certificate cart-tls"*"issuerRef.name"*) printf '%s' "${CERT_ISSUER-internal-ca-issuer}" ;;
   *"get certificate cart-tls"*"Ready"*) printf '%s' "${CERT_READY-False}" ;;
+
+  # helm-release-stuck: HELM_DEPLOYED and HELM_HIGHEST are the revisions on the
+  # release's Secrets, HELM_PENDING the names of the pending ones, and
+  # HELM_PAYLOAD the release as Helm stores it
+  *"get secret -l owner=helm,name=cart,status in"*) printf '%s' "${HELM_PENDING-}" ;;
+  *"get secret -l owner=helm,name=cart,status=deployed"*) printf '%s\n' "${HELM_DEPLOYED-2}" ;;
+  *"get secret -l owner=helm,name=cart -o"*) printf '%s\n' "${HELM_HIGHEST-2}" ;;
+  *"get secret sh.helm.release.v1.cart."*"metadata.uid"*) printf 'uid-2' ;;
+  *"get secret sh.helm.release.v1.cart."*"jsonpath={.data.release}"*) printf '%s' "$HELM_PAYLOAD" ;;
 
   # service-selector-broken
   *"get svc"*"jsonpath={.spec.selector}"*) printf '%s' "${SELECTOR-$healthy_selector}" ;;
@@ -261,12 +275,13 @@ tls-cert-renewal-failed|-n shop create secret tls cart-tls-secret
 rbac-forbidden-serviceaccount|-n shop patch rolebinding pod-reporter --type=json
 stray-pod-behind-service|run cart-debug
 envoy-upstream-reset|-n shop patch svc cart-canary --type=json
+helm-release-stuck|-n shop apply -f -
 EOF
 }
 
 # Faults that arm a PrometheusRule.
 paged_faults() {
-  faults
+  faults | grep -v -e '^helm-release-stuck'
 }
 
 # Faults that keep a record of what resolve must undo.
@@ -2056,4 +2071,171 @@ STUB
   MESH_PROTO=grpc FAIL_ON="patch svc" resolve envoy-upstream-reset
   [ "$status" -eq 0 ]
   [[ "$output" == *"by hand"* ]] || false
+# ── helm-release-stuck ────────────────────────────────────────────────────────
+
+# release_history <"rev status">... - what `helm history -o json` prints.
+release_history() {
+  local out="" sep="" row
+  for row in "$@"; do
+    out="$out$sep{\"revision\":${row% *},\"updated\":\"2026-12-15T10:00:00Z\",\"status\":\"${row#* }\",\"chart\":\"cart-0.1.0\",\"app_version\":\"1\",\"description\":\"x\"}"
+    sep=,
+  done
+  printf '[%s]' "$out"
+}
+
+# helm_history_stub makes helm print HELM_HISTORY for `history`, and record
+# every other call.
+helm_history_stub() {
+  stub_script helm <<'STUB'
+case "$*" in
+  *history*) printf '%s' "${HELM_HISTORY-}" ;;
+esac
+STUB
+}
+
+# applied_release prints the release payload of the Secret inject applied,
+# decoded back to JSON the way Helm reads it.
+applied_release() {
+  awk '$1 == "release:" { print $2 }' "$STUB_DIR/applied.yaml" | tail -1 |
+    base64 -d | base64 -d | gunzip
+}
+
+@test "helm-release-stuck: inject adds the next revision as a pending-upgrade release Secret" {
+  inject helm-release-stuck
+  [ "$status" -eq 0 ]
+  grep -q '^  name: sh.helm.release.v1.cart.v3$' "$STUB_DIR/applied.yaml"
+  grep -q '^type: helm.sh/release.v1$' "$STUB_DIR/applied.yaml"
+  grep -q '^    owner: helm$' "$STUB_DIR/applied.yaml"
+  grep -q '^    name: cart$' "$STUB_DIR/applied.yaml"
+  grep -q '^    status: pending-upgrade$' "$STUB_DIR/applied.yaml"
+  grep -q '^    version: "3"$' "$STUB_DIR/applied.yaml"
+}
+
+@test "helm-release-stuck: the payload inject writes is the deployed release set to pending-upgrade at the next version" {
+  inject helm-release-stuck
+  [ "$status" -eq 0 ]
+  decoded="$(applied_release)"
+  [[ "$decoded" == *'"status":"pending-upgrade"'* ]] || false
+  [[ "$decoded" == *'"description":"Preparing upgrade"'* ]] || false
+  [[ "$decoded" == *',"version":3,"namespace":"shop"'* ]] || false
+  [[ "$decoded" != *'"status":"deployed"'* ]] || false
+  # Everything else the release carries is untouched.
+  [[ "$decoded" == *'"description":"A chart"'* ]] || false
+  [[ "$decoded" == *'"version":"0.1.0"'* ]] || false
+  [[ "$decoded" == *'"manifest":"kind: Deployment'* ]] || false
+}
+
+@test "helm-release-stuck: inject records the revision it leaves deployed, the pending Secret and the original's UID" {
+  inject helm-release-stuck
+  assert_called kubectl "-n kube-system create configmap labfault-helm-release-stuck"
+  assert_called kubectl "--from-literal=revision=2"
+  assert_called kubectl "--from-literal=pending=sh.helm.release.v1.cart.v3"
+  assert_called kubectl "--from-literal=uid=uid-2"
+}
+
+@test "helm-release-stuck: a second inject changes nothing" {
+  HELM_PENDING=sh.helm.release.v1.cart.v3 inject helm-release-stuck
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  refute_called kubectl "apply"
+  refute_called kubectl "create configmap"
+}
+
+@test "helm-release-stuck: inject numbers the pending revision after the highest one, whatever its status" {
+  HELM_DEPLOYED=2 HELM_HIGHEST=4 inject helm-release-stuck
+  [ "$status" -eq 0 ]
+  grep -q '^  name: sh.helm.release.v1.cart.v5$' "$STUB_DIR/applied.yaml"
+  [[ "$(applied_release)" == *',"version":5,"namespace"'* ]] || false
+}
+
+@test "helm-release-stuck: inject fails and changes nothing when the release is not deployed" {
+  HELM_DEPLOYED= HELM_HIGHEST= inject helm-release-stuck
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"labctl app deploy cart"* ]] || false
+  refute_called kubectl "apply"
+}
+
+@test "helm-release-stuck: inject fails and changes nothing when the release payload cannot be read" {
+  HELM_PAYLOAD=bm90IGd6aXA= inject helm-release-stuck
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cannot read the release payload"* ]] || false
+  refute_called kubectl "apply"
+  refute_called kubectl "create configmap"
+}
+
+@test "helm-release-stuck: inject fails and changes nothing when the payload is not in the shape it edits" {
+  HELM_PAYLOAD="$(printf '{"name":"cart"}' | gzip -c | base64 | tr -d '\n' | base64 | tr -d '\n')" inject helm-release-stuck
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"not in the shape"* ]] || false
+  refute_called kubectl "apply"
+}
+
+@test "helm-release-stuck: resolve removes the pending revision and only that one" {
+  RECORD_revision=2 HELM_PENDING=sh.helm.release.v1.cart.v3 resolve helm-release-stuck
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop delete secret sh.helm.release.v1.cart.v3 --ignore-not-found"
+  assert_call_count kubectl 1 "delete secret"
+  assert_called kubectl "-n kube-system delete configmap labfault-helm-release-stuck"
+}
+
+@test "helm-release-stuck: resolve after a rollback leaves the history and the release alone" {
+  helm_history_stub
+  HELM_HISTORY="$(release_history '2 superseded' '3 superseded' '4 deployed')" RECORD_revision=2 \
+    resolve helm-release-stuck
+  [ "$status" -eq 0 ]
+  refute_called kubectl "delete secret"
+  refute_called helm "rollback"
+  assert_called kubectl "-n kube-system delete configmap labfault-helm-release-stuck"
+}
+
+@test "helm-release-stuck: resolve after a rollback tidies the leftover pending revision and does not roll back again" {
+  helm_history_stub
+  HELM_HISTORY="$(release_history '2 superseded' '3 pending-upgrade' '4 deployed')" RECORD_revision=2 \
+    HELM_PENDING=sh.helm.release.v1.cart.v3 resolve helm-release-stuck
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop delete secret sh.helm.release.v1.cart.v3 --ignore-not-found"
+  refute_called helm "rollback"
+}
+
+@test "helm-release-stuck: resolve rolls back to the recorded revision when the release is still not deployed" {
+  helm_history_stub
+  HELM_HISTORY="$(release_history '2 superseded' '3 failed')" RECORD_revision=2 resolve helm-release-stuck
+  [ "$status" -eq 0 ]
+  assert_called helm "-n shop rollback cart 2"
+}
+
+@test "helm-release-stuck: resolve says so when the recorded revision is gone from the history" {
+  helm_history_stub
+  HELM_HISTORY="$(release_history '1 failed')" RECORD_revision=2 resolve helm-release-stuck
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"cannot be restored"* ]] || false
+  refute_called helm "rollback"
+  assert_called kubectl "-n kube-system delete configmap labfault-helm-release-stuck"
+}
+
+@test "helm-release-stuck: resolve leaves the app as it is when the history is wiped" {
+  helm_history_stub
+  HELM_HISTORY= RECORD_revision=2 resolve helm-release-stuck
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"nothing to restore"* ]] || false
+  refute_called helm "rollback"
+}
+
+@test "helm-release-stuck: resolve with no record and no helm still removes the pending revision and succeeds" {
+  rm "$STUB_BIN/helm"
+  if PATH="/usr/bin:/bin" command -v helm >/dev/null; then skip "helm is in a system directory"; fi
+  PATH="$STUB_BIN:/usr/bin:/bin" HELM_PENDING=sh.helm.release.v1.cart.v3 resolve helm-release-stuck
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"helm is not installed"* ]] || false
+  assert_called kubectl "delete secret sh.helm.release.v1.cart.v3"
+  assert_called kubectl "delete configmap labfault-helm-release-stuck"
+}
+
+@test "helm-release-stuck: resolve succeeds when helm and a pending delete both fail" {
+  stub_script helm <<'STUB'
+exit 1
+STUB
+  FAIL_ON="delete secret" HELM_PENDING=sh.helm.release.v1.cart.v3 RECORD_revision=2 resolve helm-release-stuck
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n kube-system delete configmap labfault-helm-release-stuck"
 }

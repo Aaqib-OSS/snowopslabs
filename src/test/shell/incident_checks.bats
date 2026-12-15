@@ -1528,6 +1528,38 @@ case "$*" in
       *) [ "$code" = 200 ] || exit 1 ;;
     esac
     ;;
+# ── helm-release-stuck ────────────────────────────────────────────────────────
+
+# release_history <"rev status">... - what `helm history -o json` prints.
+release_history() {
+  local out="" sep="" row
+  for row in "$@"; do
+    out="$out$sep{\"revision\":${row% *},\"updated\":\"2026-12-15T10:00:00Z\",\"status\":\"${row#* }\",\"chart\":\"cart-0.1.0\",\"app_version\":\"1\",\"description\":\"x\"}"
+    sep=,
+  done
+  printf '[%s]' "$out"
+}
+
+# HELM_HISTORY is what helm prints, HELM_FAILS=yes makes it report no such
+# release. The fault's record holds revision 2 and the UID of its Secret;
+# SECRET_UID is the UID the cluster reports now.
+helm_release_stub() {
+  stub_script helm <<'STUB'
+case "$*" in
+  *history*)
+    [ "${HELM_FAILS-}" != yes ] || { echo "Error: release: not found" >&2; exit 1; }
+    printf '%s' "$HELM_HISTORY"
+    ;;
+esac
+STUB
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *"get configmap"*"{.data.revision}"*) printf '%s' "${RECORD_revision-2}" ;;
+  *"get configmap"*"{.data.uid}"*) printf '%s' "${RECORD_uid-uid-2}" ;;
+  *"get secret sh.helm.release"*"metadata.uid"*) printf '%s' "${SECRET_UID-uid-2}" ;;
+  *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
+  *"get deploy"*"jsonpath={.spec.replicas}"*) echo 1 ;;
+  *"get deploy"*"jsonpath={.status.readyReplicas}"*) echo "${READY-1}" ;;
 esac
 STUB
 }
@@ -1604,4 +1636,96 @@ STUB
   CURL="" WGET="" check envoy-upstream-reset
   [ "$status" -ne 0 ]
   [[ "$output" == *"neither curl in istio-proxy nor wget in k6"* ]] || false
+@test "helm-release-stuck passes when the release is deployed at its recorded revision" {
+  helm_release_stub
+  HELM_HISTORY="$(release_history '1 superseded' '2 deployed')" check helm-release-stuck
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"revision 2"* ]] || false
+}
+
+@test "helm-release-stuck passes after a rollback, which deploys a new revision past the pending one" {
+  helm_release_stub
+  HELM_HISTORY="$(release_history '1 superseded' '2 superseded' '3 superseded' '4 deployed')" check helm-release-stuck
+  [ "$status" -eq 0 ]
+}
+
+@test "helm-release-stuck passes after a rollback that leaves the old pending revision in the history" {
+  helm_release_stub
+  HELM_HISTORY="$(release_history '1 superseded' '2 superseded' '3 pending-upgrade' '4 deployed')" check helm-release-stuck
+  [ "$status" -eq 0 ]
+}
+
+@test "helm-release-stuck passes after a later upgrade, and when the record is gone" {
+  helm_release_stub
+  HELM_HISTORY="$(release_history '2 superseded' '3 superseded' '4 deployed')" check helm-release-stuck
+  [ "$status" -eq 0 ]
+  RECORD_revision= RECORD_uid= HELM_HISTORY="$(release_history '1 superseded' '2 deployed')" check helm-release-stuck
+  [ "$status" -eq 0 ]
+}
+
+@test "helm-release-stuck fails while the latest revision is pending, saying so" {
+  helm_release_stub
+  HELM_HISTORY="$(release_history '1 superseded' '2 deployed' '3 pending-upgrade')" check helm-release-stuck
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"is 3, with status pending-upgrade, not deployed"* ]] || false
+}
+
+@test "helm-release-stuck fails when the latest revision failed" {
+  helm_release_stub
+  HELM_HISTORY="$(release_history '2 superseded' '3 failed')" check helm-release-stuck
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"status failed"* ]] || false
+}
+
+@test "helm-release-stuck fails the wrong fix: the release removed and installed again, so the history starts over" {
+  helm_release_stub
+  HELM_HISTORY="$(release_history '1 deployed')" check helm-release-stuck
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"history was lost or restarted"* ]] || false
+}
+
+@test "helm-release-stuck fails the wrong fix: a new history that has grown past the recorded revision" {
+  helm_release_stub
+  SECRET_UID=uid-new HELM_HISTORY="$(release_history '1 superseded' '2 superseded' '3 deployed')" check helm-release-stuck
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"history was lost or restarted"* ]] || false
+}
+
+@test "helm-release-stuck fails the wrong fix: every release Secret deleted and one revision restored by a deploy" {
+  helm_release_stub
+  SECRET_UID= HELM_HISTORY="$(release_history '1 deployed' '2 deployed')" check helm-release-stuck
+  [ "$status" -ne 0 ]
+}
+
+@test "helm-release-stuck fails with a reason when the release does not exist" {
+  helm_release_stub
+  HELM_FAILS=yes check helm-release-stuck
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"helm cannot read release cart in namespace shop: Error: release: not found"* ]] || false
+}
+
+@test "helm-release-stuck fails with a reason when helm reports no revisions" {
+  helm_release_stub
+  HELM_HISTORY='[]' check helm-release-stuck
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"has no revisions"* ]] || false
+}
+
+@test "helm-release-stuck fails with a reason when helm is not installed" {
+  helm_release_stub
+  rm "$STUB_BIN/helm"
+  if PATH="/usr/bin:/bin" command -v helm >/dev/null; then skip "helm is in a system directory"; fi
+  PATH="$STUB_BIN:/usr/bin:/bin" check helm-release-stuck
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"helm is not installed"* ]] || false
+}
+
+@test "helm-release-stuck fails when the release is deployed but the Deployment is not available" {
+  helm_release_stub
+  HELM_HISTORY="$(release_history '1 superseded' '2 deployed')" ROLLED_OUT=no check helm-release-stuck
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"rollout of shop/cart has not completed"* ]] || false
+  HELM_HISTORY="$(release_history '2 deployed')" READY=0 check helm-release-stuck
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"0/1 replicas ready"* ]] || false
 }

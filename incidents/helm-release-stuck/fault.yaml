@@ -1,0 +1,30 @@
+name: helm-release-stuck
+displayName: "Helm release stuck: a deploy that never finished"
+description: "A deploy of go-api was cancelled halfway when its CI job timed out. The app still serves the version it had, every pod is Ready, and nothing is crashing. But every new deploy now fails: `labctl app deploy go-api` and `helm upgrade` both end with `Error: UPGRADE FAILED: another operation (install/upgrade/rollback) is in progress`."
+category: config
+severity: medium
+track: kubernetes
+level: intermediate
+minutes: 15
+target:
+  namespace: go-api
+  workload: go-api
+prerequisites:
+  apps:
+    - go-api
+detection:
+  name: release-deployed-with-history
+  type: script
+  script: checks/resolved.sh
+  timeoutSeconds: 40
+
+references:
+  - label: "Helm - helm status"
+    url: "https://helm.sh/docs/helm/helm_status/"
+    note: "Shows the state of the release's latest revision."
+  - label: "Helm - helm history"
+    url: "https://helm.sh/docs/helm/helm_history/"
+    note: "Lists every revision of a release with its status and description."
+  - label: "Helm - helm rollback"
+    url: "https://helm.sh/docs/helm/helm_rollback/"
+    note: "Creates a new revision from an earlier one, so the history keeps growing."
