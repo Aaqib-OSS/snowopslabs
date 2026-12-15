@@ -1500,3 +1500,108 @@ STUB
   [ "$status" -ne 0 ]
   [[ "$output" == *"did not answer whether"* ]] || false
 }
+
+# ── envoy-upstream-reset ──────────────────────────────────────────────────────
+
+# SVC_EXISTS, ENDPOINTS (addresses), POD_LIST (pods behind the Service, one
+# "<pod>=<containers>" per line), CLIENT (the meshed load client's pod) and
+# CURL and WGET (where its containers have them) describe the lab. MESH_CODE is the status
+# every request gets; MESH_FLAKY fails every fourth request.
+mesh_stub() {
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *"get svc cart-canary"*"ports[0].port}"*) printf '80' ;;
+  *"get svc cart-canary"*) [ "${SVC_EXISTS:-yes}" = yes ] || exit 1 ;;
+  *"get endpoints cart-canary"*) printf '%s' "${ENDPOINTS-10.42.0.7}" ;;
+  *"get pods"*"app=cart-canary-client"*) printf '%s' "${CLIENT-cart-canary-client-abc}" ;;
+  *"get pods"*"app=cart-canary"*) printf '%s\n' "${POD_LIST-cart-v1-abc=cart istio-proxy}" ;;
+  *"exec"*"-c istio-proxy"*"command -v curl"*) printf '%s' "${CURL-/usr/bin/curl}" ;;
+  *"exec"*"-c k6"*"command -v wget"*) printf '%s' "${WGET-/usr/bin/wget}" ;;
+  *"exec"*)
+    code="${MESH_CODE-200}"
+    if [ -n "${MESH_FLAKY-}" ]; then
+      echo x >>"$STUB_DIR/requests"
+      [ $(($(wc -l <"$STUB_DIR/requests") % 4)) -ne 0 ] || code=502
+    fi
+    case "$*" in
+      *" curl "*) printf '%s' "$code" ;;
+      *) [ "$code" = 200 ] || exit 1 ;;
+    esac
+    ;;
+esac
+STUB
+}
+
+@test "envoy-upstream-reset passes when every request from the meshed client returns 200" {
+  mesh_stub
+  check envoy-upstream-reset
+  [ "$status" -eq 0 ]
+  assert_call_count kubectl 10 "-c istio-proxy -- curl -s -o /dev/null"
+}
+
+@test "envoy-upstream-reset passes with the k6 container's wget when the sidecar has no curl" {
+  mesh_stub
+  CURL="" check envoy-upstream-reset
+  [ "$status" -eq 0 ]
+  assert_called kubectl "exec cart-canary-client-abc -c k6 -- wget"
+}
+
+@test "envoy-upstream-reset fails while the fault is in: the mesh answers 502" {
+  mesh_stub
+  MESH_CODE=502 check envoy-upstream-reset
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"10 of 10 requests"* ]] || false
+  [[ "$output" == *"did not return 200 (last: HTTP 502)"* ]] || false
+  [[ "$output" != *appProtocol* && "$output" != *grpc* ]] || false
+  CURL="" MESH_CODE=502 check envoy-upstream-reset
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"10 of 10 requests"* ]] || false
+}
+
+@test "envoy-upstream-reset fails when only some requests succeed" {
+  mesh_stub
+  MESH_FLAKY=1 check envoy-upstream-reset
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"2 of 10 requests"* ]] || false
+}
+
+@test "envoy-upstream-reset fails the wrong fix: the pods taken out of the mesh" {
+  mesh_stub
+  POD_LIST="cart-v1-abc=cart" check envoy-upstream-reset
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no istio-proxy sidecar: cart-v1-abc"* ]] || false
+  POD_LIST="$(printf 'cart-v1-abc=cart istio-proxy\ncart-v2-def=cart')" check envoy-upstream-reset
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cart-v2-def"* ]] || false
+}
+
+@test "envoy-upstream-reset fails the wrong fix: the Service deleted or left with no endpoints" {
+  mesh_stub
+  SVC_EXISTS=no check envoy-upstream-reset
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Service shop/cart-canary not found"* ]] || false
+  ENDPOINTS="" check envoy-upstream-reset
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"has no endpoints"* ]] || false
+}
+
+@test "envoy-upstream-reset fails with a reason when no pod is running behind the Service" {
+  mesh_stub
+  POD_LIST="" check envoy-upstream-reset
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no Running pod of shop/cart-canary"* ]] || false
+}
+
+@test "envoy-upstream-reset fails with a reason when the load client pod is missing" {
+  mesh_stub
+  CLIENT="" check envoy-upstream-reset
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no Running pod of cart-canary-client in shop"* ]] || false
+}
+
+@test "envoy-upstream-reset fails with a reason when the client has no tool to send a request" {
+  mesh_stub
+  CURL="" WGET="" check envoy-upstream-reset
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"neither curl in istio-proxy nor wget in k6"* ]] || false
+}

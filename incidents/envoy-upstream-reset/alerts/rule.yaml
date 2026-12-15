@@ -1,0 +1,26 @@
+# Applied by inject.sh into the monitoring namespace; the `release: prometheus`
+# label is required by kube-prometheus-stack's rule selector, and the `labfault`
+# alert label routes it to the pager.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: labfault-envoy-upstream-reset
+  labels:
+    release: prometheus
+    labfault: "true"
+spec:
+  groups:
+    - name: labfault-envoy-upstream-reset
+      rules:
+        # The destination proxy reports the failure between itself and the app.
+        - alert: LabFaultMeshRequestsFailing
+          expr: |
+            sum(rate(istio_requests_total{reporter="destination",destination_service_name="${TARGET_WORKLOAD}-canary",destination_service_namespace="${TARGET_NAMESPACE}",response_code="502"}[2m]))
+              / sum(rate(istio_requests_total{reporter="destination",destination_service_name="${TARGET_WORKLOAD}-canary",destination_service_namespace="${TARGET_NAMESPACE}"}[2m])) > 0.2
+          for: 1m
+          labels:
+            labfault: "true"
+            severity: critical
+          annotations:
+            summary: "More than 20% of mesh calls to ${TARGET_WORKLOAD}-canary return 502"
+            description: "Callers inside the mesh get 502 from ${TARGET_NAMESPACE}/${TARGET_WORKLOAD}-canary while its pods are Ready. Read the response flags on the failing requests."

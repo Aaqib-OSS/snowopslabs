@@ -1,0 +1,47 @@
+name: envoy-upstream-reset
+displayName: "Mesh 502: the sidecar and the app disagree on the protocol"
+description: "Calls to {{.WorkloadName}}-canary from the meshed load client now fail with 502 and a body that starts 'upstream connect error or disconnect/reset before headers'. Every pod is Running and Ready, nothing restarted, and the app's own logs show no errors. The app answers when you call it without the mesh."
+category: network
+severity: high
+track: kubernetes
+level: intermediate
+minutes: 20
+target:
+  namespace: "{{.WorkloadNamespace}}"
+  workload: "{{.WorkloadName}}"
+prerequisites:
+  platform:
+    - mesh/istio
+  scenarios:
+    - mesh-traffic-management
+  apps:
+    - "{{.WorkloadName}}"
+detection:
+  name: mesh-calls-succeed
+  type: script
+  script: checks/resolved.sh
+  timeoutSeconds: 60
+expectAlert: LabFaultMeshRequestsFailing
+
+references:
+  - label: "Istio - Protocol selection"
+    url: "https://istio.io/latest/docs/ops/configuration/traffic-management/protocol-selection/"
+    note: "How a sidecar picks HTTP, HTTP/2 or gRPC for a Service port: the appProtocol field first, then a port name prefix."
+  - label: "Envoy - Response flags"
+    url: "https://www.envoyproxy.io/docs/envoy/latest/configuration/observability/access_log/usage#config-access-log-format-response-flags"
+    note: "What UPE, UR, UC and the other flags on istio_requests_total say about where a request failed."
+  - label: "Istio - Debugging Envoy and Istiod"
+    url: "https://istio.io/latest/docs/ops/diagnostic-tools/proxy-cmd/"
+    note: "Reading a sidecar's listeners and clusters with istioctl proxy-config."
+  - label: "Kubernetes - Service: application protocol"
+    url: "https://kubernetes.io/docs/concepts/services-networking/service/#application-protocol"
+    note: "What appProtocol on a Service port declares and who reads it."
+
+snippets:
+  - label: "Declare the port as plain HTTP"
+    description: "Strategic-merge patch for the Service's port. Apply with: kubectl -n {{.WorkloadNamespace}} patch svc {{.WorkloadName}}-canary -p '<this, as JSON>'"
+    yaml: |
+      spec:
+        ports:
+          - port: 80
+            appProtocol: http

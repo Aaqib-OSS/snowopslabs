@@ -38,6 +38,7 @@ healthy_selector='{"app.kubernetes.io/name":"cart","tier":"web"}'
 healthy_probe='{"httpGet":{"path":"/health","port":"http"}}'
 healthy_readiness_probe='{"httpGet":{"path":"/ready","port":"http"}}'
 healthy_refs="$(printf 'PORT||\nAPI_TOKEN|cart-secret|api-token')"
+mesh_ports='[{"name":"http","port":80,"protocol":"TCP","targetPort":8080}]'
 case "$*" in
   *"apply -n monitoring -f -"*) cat >>"$STUB_DIR/applied-monitoring.yaml" ;;
   *"apply"*"-f -"*) cat >>"$STUB_DIR/applied.yaml" ;;
@@ -49,6 +50,19 @@ case "$*" in
     var="RECORD_$(printf '%s' "$key" | tr '-' '_')"
     printf '%s' "${!var:-}"
     ;;
+
+  # envoy-upstream-reset: the mesh scenario's canary Service. MESH_SVC_GONE
+  # removes it, MESH_PROTO is the appProtocol its port declares, MESH_PORTS its
+  # ports as the API prints them
+  *"get svc cart-canary"*)
+    [ -z "${MESH_SVC_GONE-}" ] || exit 1
+    case "$*" in
+      *"appProtocol}"*) printf '%s' "${MESH_PROTO-}" ;;
+      *"jsonpath={.spec.ports}"*) printf '%s' "${MESH_PORTS-$mesh_ports}" ;;
+      *"ports[0].port}"*) printf '80' ;;
+    esac
+    ;;
+  *"get pods"*"app=cart-canary-client"*) printf 'cart-canary-client-abc' ;;
 
   # stale bookkeeping: DEPLOY_ANNOTATIONS and RS_ANNOTATIONS are the
   # annotation keys, one per line, on the Deployment and on each ReplicaSet
@@ -246,6 +260,7 @@ webhook-cert-expired|-n shop rollout restart deploy/cart
 tls-cert-renewal-failed|-n shop create secret tls cart-tls-secret
 rbac-forbidden-serviceaccount|-n shop patch rolebinding pod-reporter --type=json
 stray-pod-behind-service|run cart-debug
+envoy-upstream-reset|-n shop patch svc cart-canary --type=json
 EOF
 }
 
@@ -1976,4 +1991,69 @@ STUB
   [[ "$output" == *"leaving it in place"* ]] || false
   refute_called kubectl "delete rolebinding"
   refute_called kubectl "delete namespace"
+}
+
+# ── envoy-upstream-reset ──────────────────────────────────────────────────────
+
+@test "envoy-upstream-reset: inject declares grpc on the canary Service's first port and records the ports first" {
+  inject envoy-upstream-reset
+  [ "$status" -eq 0 ]
+  called_with '-n shop patch svc cart-canary --type=json -p [{"op":"add","path":"/spec/ports/0/appProtocol","value":"grpc"}]'
+  called_with '--from-literal=original-ports=[{"name":"http","port":80,"protocol":"TCP","targetPort":8080}]'
+}
+
+@test "envoy-upstream-reset: inject stops with the scenario to run when the canary Service is missing" {
+  MESH_SVC_GONE=1 inject envoy-upstream-reset
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"labctl scenario up mesh-traffic-management"* ]] || false
+  refute_called kubectl "patch svc"
+  refute_called kubectl "create configmap"
+}
+
+@test "envoy-upstream-reset: a second inject changes nothing and keeps the first record" {
+  MESH_PROTO=grpc inject envoy-upstream-reset
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  refute_called kubectl "patch svc"
+  refute_called kubectl "create configmap"
+  refute_called kubectl "apply"
+}
+
+@test "envoy-upstream-reset: inject waits for a request from the load client to fail" {
+  FAULT_WAIT_SECONDS=3 inject envoy-upstream-reset
+  [ "$status" -eq 0 ]
+  assert_called kubectl "exec cart-canary-client-abc -c istio-proxy -- curl"
+}
+
+@test "envoy-upstream-reset: resolve puts the recorded ports back" {
+  RECORD_original_ports='[{"name":"http","port":80,"protocol":"TCP","targetPort":8080}]' MESH_PROTO=grpc resolve envoy-upstream-reset
+  [ "$status" -eq 0 ]
+  called_with '-n shop patch svc cart-canary --type=json -p [{"op":"replace","path":"/spec/ports","value":[{"name":"http","port":80,"protocol":"TCP","targetPort":8080}]}]'
+}
+
+@test "envoy-upstream-reset: resolve with no record removes the declared protocol" {
+  MESH_PROTO=grpc resolve envoy-upstream-reset
+  [ "$status" -eq 0 ]
+  called_with '-n shop patch svc cart-canary --type=json -p [{"op":"remove","path":"/spec/ports/0/appProtocol"}]'
+}
+
+@test "envoy-upstream-reset: resolve after a hand fix leaves the learner's Service alone and tidies up" {
+  RECORD_original_ports='[{"name":"http","port":80}]' MESH_PROTO=http resolve envoy-upstream-reset
+  [ "$status" -eq 0 ]
+  refute_called kubectl "patch svc"
+  assert_called kubectl "-n kube-system delete configmap labfault-envoy-upstream-reset"
+  assert_called kubectl "delete prometheusrule labfault-envoy-upstream-reset labfault-silent -n monitoring"
+}
+
+@test "envoy-upstream-reset: resolve tolerates a Service that was deleted" {
+  RECORD_original_ports='[{"name":"http","port":80}]' MESH_SVC_GONE=1 resolve envoy-upstream-reset
+  [ "$status" -eq 0 ]
+  refute_called kubectl "patch svc"
+  assert_called kubectl "-n kube-system delete configmap labfault-envoy-upstream-reset"
+}
+
+@test "envoy-upstream-reset: resolve succeeds and says what to do when the restore fails" {
+  MESH_PROTO=grpc FAIL_ON="patch svc" resolve envoy-upstream-reset
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"by hand"* ]] || false
 }

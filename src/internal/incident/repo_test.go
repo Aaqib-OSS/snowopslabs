@@ -53,6 +53,7 @@ var shippedFaults = []string{
 	"cpu-throttling",
 	"crashloop-bad-config",
 	"dns-egress-blocked",
+	"envoy-upstream-reset",
 	"liveness-probe-kill",
 	"missing-secret-key",
 	"network-blackhole",
