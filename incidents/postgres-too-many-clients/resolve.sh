@@ -17,9 +17,22 @@ ORIG_URL="$(fault_state_get "$FAULT" original-database-url)"
 ORIG_URL_SECRET="$(fault_state_get "$FAULT" original-database-secret)"
 ORIG_POOL="$(fault_state_get "$FAULT" original-pool)"
 ORIG_REPLICAS="$(fault_state_get "$FAULT" original-replicas)"
+ROLE="$(fault_state_get "$FAULT" role)"
+ORIG_ROLE_LIMIT="$(fault_state_get "$FAULT" original-role-limit)"
 
 # The database is a platform component and is left as it is: only the app's
-# own settings, the Secret this fault made and the replica count go back.
+# own settings, the Secret this fault made, the replica count and the app's
+# role connection limit go back.
+if [ -n "$ROLE" ] && [ -n "$ORIG_ROLE_LIMIT" ]; then
+  PG_NS="${POSTGRES_NAMESPACE:-postgres}"
+  PG_CLUSTER="${POSTGRES_CLUSTER:-lab-postgres}"
+  PRIMARY="$(kubectl -n "$PG_NS" get cluster "$PG_CLUSTER" -o 'jsonpath={.status.currentPrimary}' 2>/dev/null || true)"
+  if [ -z "$PRIMARY" ] || ! kubectl -n "$PG_NS" exec "$PRIMARY" -c postgres -- psql -U postgres -tAc \
+    "ALTER ROLE \"$ROLE\" CONNECTION LIMIT $ORIG_ROLE_LIMIT" >/dev/null 2>&1; then
+    echo "Could not put the connection limit of role $ROLE back to $ORIG_ROLE_LIMIT (-1 means none)."
+    echo "  Set it from the primary: ALTER ROLE \"$ROLE\" CONNECTION LIMIT $ORIG_ROLE_LIMIT"
+  fi
+fi
 if [ -z "$SECRET" ]; then
   echo "No record of what the app was set to before - leaving its database settings in place."
   echo "  To take the app off the database: kubectl -n $NS set env deploy/$DEPLOY DATABASE_URL- DB_POOL_SIZE-"

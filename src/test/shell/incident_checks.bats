@@ -1860,18 +1860,22 @@ STUB
 
 # ── postgres-too-many-clients ─────────────────────────────────────────────────
 
-# RUNNING_PODS are the running pods, BAD_PODS the ones whose "/" fails; PG_COUNTS is
-# "<in use>|<max_connections>|<reserved>" from the primary; DB_ENV the name of
-# the app's database variable; RECORDED_REPLICAS what the fault's record says.
+# RUNNING_PODS are the running pods, BAD_PODS the ones whose "/" fails;
+# ROLE_LIMIT is the app role's rolconnlimit on the primary and RECORDED_LIMIT the
+# quota inject set; POOL_NOW the app's DB_POOL_SIZE; DB_ENV the name of the
+# app's database variable; RECORDED_REPLICAS what the fault's record says.
 pg_stub() {
   stub_script kubectl <<'STUB'
 case "$*" in
   *"get configmap labfault-postgres-too-many-clients"*"data.original-replicas}"*) printf '%s' "${RECORDED_REPLICAS-1}" ;;
+  *"get configmap labfault-postgres-too-many-clients"*"data.role-limit}"*) printf '%s' "${RECORDED_LIMIT-40}" ;;
   *'env[?(@.name=="DATABASE_URL")].name}'*) printf '%s' "${DB_ENV-DATABASE_URL}" ;;
+  *'env[?(@.name=="DB_POOL_SIZE")].value}'*) printf '%s' "${POOL_NOW-10}" ;;
+  *"get secret lab-postgres-app"*) printf 'appuser' ;;
   *"get cluster lab-postgres"*) printf '%s' "${PG_PRIMARY-lab-postgres-1}" ;;
   *" exec "*)
     [ -z "${PG_FAIL-}" ] || { printf '%s\n' "${PG_FAIL_MSG-}" >&2; exit 1; }
-    printf '%s\n' "${PG_COUNTS-12|100|3}"
+    printf '%s\n' "${ROLE_LIMIT-40}"
     ;;
   *"go-template"*) printf 'app.kubernetes.io/name=cart,' ;;
   *"get pods"*"status.phase=Running"*) printf '%s\n' "${RUNNING_PODS-$(printf 'cart-a\ncart-b')}" ;;
@@ -1902,14 +1906,22 @@ STUB
 
 @test "postgres-too-many-clients fails while the fault is in: one pod has no connection" {
   pg_stub
-  BAD_PODS="cart-b" PG_COUNTS="97|100|3" check postgres-too-many-clients
+  BAD_PODS="cart-b" POOL_NOW=50 check postgres-too-many-clients
   [ "$status" -ne 0 ]
   [[ "$output" == *"requests to / fail on: cart-b"* ]] || false
 }
 
+@test "postgres-too-many-clients fails the wrong fix: restart alone, the pods come back with the same pool" {
+  pg_stub
+  # Even if a restart left every pod one connection, the pool asks for more than the quota.
+  POOL_NOW=50 check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"ask for 100 connections; role appuser may open 40"* ]] || false
+}
+
 @test "postgres-too-many-clients fails the wrong fix: scaled to one pod" {
   pg_stub
-  REPLICAS=1 READY=1 RUNNING_PODS=cart-a PG_COUNTS="97|100|3" check postgres-too-many-clients
+  REPLICAS=1 READY=1 RUNNING_PODS=cart-a POOL_NOW=50 check postgres-too-many-clients
   [ "$status" -ne 0 ]
   [[ "$output" == *"runs 1 replica(s) and needs at least 2"* ]] || false
 }
@@ -1935,36 +1947,49 @@ STUB
   [[ "$output" == *"cart-c cart-d"* ]] || false
 }
 
-@test "postgres-too-many-clients fails when connections are at the limit although pods answer" {
+@test "postgres-too-many-clients fails the wrong fix: the role's limit removed, although every pod answers" {
   pg_stub
-  PG_COUNTS="97|100|3" check postgres-too-many-clients
+  ROLE_LIMIT=-1 POOL_NOW=50 check postgres-too-many-clients
   [ "$status" -ne 0 ]
-  [[ "$output" == *"97 connections in use out of the 97"* ]] || false
+  [[ "$output" == *"has been removed"* ]] || false
+  [[ "$output" == *"the quota is the DBA's"* ]] || false
 }
 
-@test "postgres-too-many-clients passes when max_connections was raised and the server accepted it" {
+@test "postgres-too-many-clients fails the wrong fix: the role's limit raised, although every pod answers" {
   pg_stub
-  PG_COUNTS="130|300|3" check postgres-too-many-clients
+  ROLE_LIMIT=200 POOL_NOW=50 check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"was raised to 200 from 40"* ]] || false
+}
+
+@test "postgres-too-many-clients fails when the pool times the replicas is over the limit although pods answer" {
+  pg_stub
+  POOL_NOW=21 check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"ask for 42 connections; role appuser may open 40"* ]] || false
+}
+
+@test "postgres-too-many-clients passes when the pool times the replicas exactly fits the limit" {
+  pg_stub
+  POOL_NOW=20 check postgres-too-many-clients
   [ "$status" -eq 0 ]
+}
+
+@test "postgres-too-many-clients fails when the app has no numeric pool size" {
+  pg_stub
+  POOL_NOW="" check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no numeric DB_POOL_SIZE"* ]] || false
 }
 
 @test "postgres-too-many-clients fails with a reason when the primary cannot be asked" {
   pg_stub
   PG_FAIL=1 check postgres-too-many-clients
   [ "$status" -ne 0 ]
-  [[ "$output" == *"could not read the connection counts"* ]] || false
+  [[ "$output" == *"could not read the connection limit"* ]] || false
   PG_PRIMARY="" check postgres-too-many-clients
   [ "$status" -ne 0 ]
-  [[ "$output" == *"could not read the connection counts"* ]] || false
-}
-
-@test "postgres-too-many-clients says so when the full server refuses even the check's own connection" {
-  pg_stub
-  PG_FAIL=1 PG_FAIL_MSG='psql: error: connection to server on socket "/controller/run/.s.PGSQL.5432" failed: FATAL:  sorry, too many clients already' \
-    check postgres-too-many-clients
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"refused even a superuser connection"* ]] || false
-  [[ "$output" != *"could not read the connection counts"* ]] || false
+  [[ "$output" == *"could not read the connection limit"* ]] || false
 }
 
 @test "postgres-too-many-clients fails an app that answers without using the database" {

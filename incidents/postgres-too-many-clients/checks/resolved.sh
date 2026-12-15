@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Passes (exit 0) when the fault is resolved: the app still uses the database,
 # it still runs the replicas it needs, every pod answers "/" through a working
-# connection, and the server has a free connection left.
+# connection, the app's role keeps the connection limit the fault set, and the
+# pool times the replicas fits under it.
 #
-# It grades the outcome, so a smaller pool and a higher max_connections both
-# pass. Taking the database away, scaling to one pod and replacing only the
-# pods that fail all leave a pod without a connection, or the app without a
-# database, and fail.
+# Raising or removing the role's limit, taking the database away, scaling to
+# one pod and replacing only the pods that fail all leave a pod without a
+# connection, the quota changed, or the app without a database, and fail.
 set -euo pipefail
 NS="${TARGET_NAMESPACE:-go-api}"
 DEPLOY="${TARGET_WORKLOAD:-go-api}"
@@ -82,41 +82,48 @@ if [ -n "$BAD" ]; then
   exit 1
 fi
 
-# The server must have room left: a pod can answer from a few connections
-# while the rest of the pool is still refused.
+# The role's connection limit is the DBA's quota for this service. It has to
+# be as the fault left it (not removed, not raised), and the pool times the
+# replicas has to fit under it.
+ROLE="$(kubectl -n "$PG_NS" get secret "$PG_CLUSTER-app" -o 'go-template={{.data.username | base64decode}}' 2>/dev/null || true)"
 PRIMARY="$(kubectl -n "$PG_NS" get cluster "$PG_CLUSTER" -o 'jsonpath={.status.currentPrimary}' 2>/dev/null || true)"
-COUNTS=""
-PSQL_OUT=""
-if [ -n "$PRIMARY" ]; then
-  if PSQL_OUT="$(kubectl -n "$PG_NS" exec "$PRIMARY" -c postgres -- psql -U postgres -tAc \
-    "select count(*) filter (where backend_type = 'client backend' and pid <> pg_backend_pid()), current_setting('max_connections'), current_setting('superuser_reserved_connections') from pg_stat_activity" 2>&1)"; then
-    COUNTS="$(printf '%s' "$PSQL_OUT" | tr -d ' \r')"
-  fi
+LIMIT=""
+if [ -n "$ROLE" ] && [ -n "$PRIMARY" ]; then
+  LIMIT="$(kubectl -n "$PG_NS" exec "$PRIMARY" -c postgres -- psql -U postgres -tAc \
+    "select rolconnlimit from pg_roles where rolname = '$ROLE'" 2>/dev/null | tr -d ' \r' || true)"
 fi
-USED="$(printf '%s' "$COUNTS" | awk -F'|' '{ print $1 }')"
-MAX="$(printf '%s' "$COUNTS" | awk -F'|' '{ print $2 }')"
-RESERVED="$(printf '%s' "$COUNTS" | awk -F'|' '{ print $3 }')"
-for n in "$USED" "$MAX" "$RESERVED"; do
-  case "$n" in
-    '' | *[!0-9]*)
-      # A server with every slot taken, the reserved ones too, refuses even
-      # the superuser this check connects as.
-      case "$PSQL_OUT" in
-        *"too many clients"* | *53300*)
-          echo "FAIL: Postgres refused even a superuser connection: every slot it has, the reserved ones too, is in use." >&2
-          exit 1
-          ;;
-      esac
-      echo "FAIL: could not read the connection counts from the Postgres primary of $PG_CLUSTER in $PG_NS." >&2
-      echo "  Is the database Ready? kubectl -n $PG_NS get cluster $PG_CLUSTER" >&2
-      exit 1
-      ;;
-  esac
-done
-LIMIT=$((MAX - RESERVED))
-if [ "$USED" -ge "$LIMIT" ]; then
-  echo "FAIL: Postgres has $USED connections in use out of the $LIMIT it gives clients: nothing is left for a new one." >&2
+case "$LIMIT" in
+  '' | *[!0-9-]* | -)
+    echo "FAIL: could not read the connection limit of the app's database role from the Postgres primary of $PG_CLUSTER in $PG_NS." >&2
+    echo "  Is the database Ready? kubectl -n $PG_NS get cluster $PG_CLUSTER" >&2
+    exit 1
+    ;;
+esac
+QUOTA="$(fault_state_get "$FAULT" role-limit)"
+case "$QUOTA" in '' | *[!0-9]*) QUOTA="" ;; esac
+if [ "$LIMIT" -lt 0 ]; then
+  echo "FAIL: the connection limit of role $ROLE has been removed: the quota is the DBA's, not the app's to lift." >&2
+  echo "  Size the app to the quota instead: DB_POOL_SIZE times the replicas has to fit under it." >&2
+  exit 1
+fi
+if [ -n "$QUOTA" ] && [ "$LIMIT" -gt "$QUOTA" ]; then
+  echo "FAIL: the connection limit of role $ROLE was raised to $LIMIT from $QUOTA: the quota is the DBA's, not the app's to lift." >&2
+  echo "  Size the app to the quota instead: DB_POOL_SIZE times the replicas has to fit under it." >&2
+  exit 1
+fi
+
+POOL="$(kubectl -n "$NS" get deploy "$DEPLOY" \
+  -o 'jsonpath={.spec.template.spec.containers[0].env[?(@.name=="DB_POOL_SIZE")].value}' 2>/dev/null || true)"
+case "$POOL" in
+  '' | *[!0-9]*)
+    echo "FAIL: $NS/$DEPLOY has no numeric DB_POOL_SIZE, so what it asks the database for cannot be told." >&2
+    echo "  Set it: kubectl -n $NS set env deploy/$DEPLOY DB_POOL_SIZE=<connections per pod>" >&2
+    exit 1
+    ;;
+esac
+if [ $((POOL * DESIRED_REPLICAS)) -gt "$LIMIT" ]; then
+  echo "FAIL: $DESIRED_REPLICAS pods with a pool of $POOL ask for $((POOL * DESIRED_REPLICAS)) connections; role $ROLE may open $LIMIT." >&2
   echo "  Pods answer from the connections they got. The next pod, or the next rollout, finds none." >&2
   exit 1
 fi
-echo "OK: every pod of $NS/$DEPLOY answers through the database, with $USED of $LIMIT connections in use."
+echo "OK: every pod of $NS/$DEPLOY answers through the database, and $DESIRED_REPLICAS pods of $POOL connections fit the $LIMIT its role may open."
