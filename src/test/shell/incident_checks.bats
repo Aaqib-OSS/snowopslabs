@@ -2041,6 +2041,32 @@ upstream_stub() {
   stub_script kubectl <<'STUB'
 case "$*" in
   *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
+# ── configmap-mount-shadows-dir ───────────────────────────────────────────────
+
+# The Deployment and pods as a lab leaves them. COUNTS is the rollout's
+# generation|observed|desired|total|updated|available; SETTINGS_VOLUMES and
+# SETTINGS_MOUNTS are the Deployment's volumes ("name|configmap") and the first
+# container's mounts ("name|mountPath|subPath"); STUCK is a pod that cannot
+# start; CM_GONE removes the ConfigMap, HIDDEN is a file the mount covers and
+# POD_FILE what the pods read from the settings file.
+mount_stub() {
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *"get configmap labfault-configmap-mount-shadows-dir"*)
+    [ "${NO_RECORD-}" != yes ] || exit 0
+    args="$*"
+    key="${args##*jsonpath=\{.data.}"
+    key="${key%%\}*}"
+    case "$key" in
+      settings-configmap) printf 'cart-settings' ;;
+      config-key) printf 'config.yaml' ;;
+      known-file) printf 'app' ;;
+      mount-dir) printf '/app' ;;
+      replicas) printf '%s' "${RECORDED_REPLICAS-2}" ;;
+    esac
+    ;;
+  *"get cm cart-settings"*"jsonpath"*) printf 'log_level: info' ;;
+  *"get cm cart-settings"*) [ -z "${CM_GONE-}" ] || exit 1 ;;
   *"get deploy"*"jsonpath={.spec.replicas}"*)
     [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
     echo "${REPLICAS:-2}"
@@ -2063,6 +2089,18 @@ case "$*" in
     printf '%s' "${BODY-{\"service\":\"cart\",\"upstreamStatus\":200\}}"
     ;;
   *"get pods"*) echo "cart-a   true   <none>   0" ;;
+  *"get deploy"*"go-template"*) printf 'app.kubernetes.io/name=cart,' ;;
+  *"get deploy"*"jsonpath={.metadata.generation}"*) printf '%s' "${COUNTS-7|7|2|2|2|2}" ;;
+  *"get deploy"*"configMap.items[0].path"*) printf '%s' "${ITEM-}" ;;
+  *"get deploy"*"volumeMounts[*]"*) printf '%s\n' "${SETTINGS_MOUNTS-settings|/app/config.yaml|config.yaml}" ;;
+  *"get deploy"*"volumes[*]"*) printf '%s\n' "${SETTINGS_VOLUMES-$(printf 'tmp|\nsettings|cart-settings')}" ;;
+  *"get deploy"*"containers[0].name}"*) printf 'app' ;;
+  *"get deploy"*"containerPort}"*) printf '8080' ;;
+  *"get pods"*"waiting.reason"*) printf '%s\n' "${STUCK-}" ;;
+  *"get pods"*"status.phase=Running"*) printf '%s\n' "${RUNNING_PODS-$(printf 'cart-a\ncart-b')}" ;;
+  *"get --raw"*) [ "${POD_GET:-ok}" = ok ] || exit 1 ;;
+  *" exec "*"test -e /app/"*) [ -z "${HIDDEN-}" ] || exit 1 ;;
+  *" exec "*" cat "*) printf '%s\n' "${POD_FILE-log_level: info}" ;;
 esac
 STUB
 }
@@ -2310,4 +2348,117 @@ STUB
   [[ "$status" -ne 0 && "$output" == *"scaled to 0 replicas"* ]] || false
   DEPLOY_EXISTS=no RESOLVE=per-request check stale-upstream-ip
   [[ "$status" -ne 0 && "$output" == *"deployment shop/cart not found"* ]] || false
+@test "configmap-mount-shadows-dir passes when the settings are mounted as one file and /app is intact" {
+  mount_stub
+  check configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"/app/config.yaml"* ]] || false
+  [ "$(call_count kubectl 'exec cart-a -c app -- test -e /app/app')" -eq 1 ]
+  [ "$(call_count kubectl 'exec cart-b -c app -- cat /app/config.yaml')" -eq 1 ]
+}
+
+@test "configmap-mount-shadows-dir passes when the ConfigMap is mounted at a directory of its own" {
+  mount_stub
+  SETTINGS_MOUNTS="settings|/etc/cart|" check configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  [ "$(call_count kubectl 'cat /etc/cart/config.yaml')" -eq 2 ]
+}
+
+@test "configmap-mount-shadows-dir reads the file where an items entry puts it" {
+  mount_stub
+  SETTINGS_MOUNTS="settings|/etc/cart|" ITEM=app.yaml check configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  [ "$(call_count kubectl 'cat /etc/cart/app.yaml')" -eq 2 ]
+}
+
+@test "configmap-mount-shadows-dir fails while the fault is in: the new pod cannot start" {
+  mount_stub
+  COUNTS="7|7|2|2|1|1" STUCK="cart-new RunContainerError" SETTINGS_MOUNTS="settings|/app|" check configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"rollout of shop/cart has not completed"* ]] || false
+}
+
+@test "configmap-mount-shadows-dir fails when a pod is still failing although the counts look complete" {
+  mount_stub
+  STUCK="cart-new CrashLoopBackOff" check configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cart-new CrashLoopBackOff"* ]] || false
+}
+
+@test "configmap-mount-shadows-dir fails the wrong fix: the mount removed" {
+  mount_stub
+  SETTINGS_VOLUMES="tmp|" SETTINGS_MOUNTS="" check configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no longer mounts the ConfigMap cart-settings"* ]] || false
+}
+
+@test "configmap-mount-shadows-dir fails the wrong fix: the ConfigMap deleted" {
+  mount_stub
+  CM_GONE=1 check configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cart-settings is gone"* ]] || false
+}
+
+@test "configmap-mount-shadows-dir fails when the volume is not mounted into the container" {
+  mount_stub
+  SETTINGS_MOUNTS="tmp|/tmp|" check configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"is not mounted into the container"* ]] || false
+}
+
+@test "configmap-mount-shadows-dir fails the wrong fix: another command runs while the mount still hides /app" {
+  mount_stub
+  HIDDEN=1 SETTINGS_MOUNTS="settings|/app|" check configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"/app/app is missing inside cart-a"* ]] || false
+}
+
+@test "configmap-mount-shadows-dir fails the wrong fix: scaled to zero" {
+  mount_stub
+  REPLICAS=0 check configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"scaled to 0 replicas"* ]] || false
+}
+
+@test "configmap-mount-shadows-dir fails when the app runs fewer replicas than it did before" {
+  mount_stub
+  RECORDED_REPLICAS=3 check configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"below the 3 it ran with"* ]] || false
+}
+
+@test "configmap-mount-shadows-dir fails when the settings file inside a pod is missing or different" {
+  mount_stub
+  POD_FILE="" check configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"/app/config.yaml is missing or different inside cart-a"* ]] || false
+  POD_FILE="log_level: debug" check configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+}
+
+@test "configmap-mount-shadows-dir fails when a pod does not answer /health" {
+  mount_stub
+  POD_GET=fail check configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cart-a does not answer /health"* ]] || false
+}
+
+@test "configmap-mount-shadows-dir passes with no record when the rollout is healthy" {
+  mount_stub
+  NO_RECORD=yes check configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"has rolled out"* ]] || false
+}
+
+@test "configmap-mount-shadows-dir fails with a reason when no pod is running, the workload is gone or kubectl cannot answer" {
+  mount_stub
+  RUNNING_PODS="" check configmap-mount-shadows-dir
+  [[ "$status" -ne 0 && "$output" == *"no pod of shop/cart is running"* ]] || false
+  DEPLOY_EXISTS=no check configmap-mount-shadows-dir
+  [[ "$status" -ne 0 && "$output" == *"deployment shop/cart not found"* ]] || false
+  stub_script kubectl <<'STUB'
+exit 1
+STUB
+  check configmap-mount-shadows-dir
+  [[ "$status" -ne 0 && "$output" == *"not found"* ]] || false
 }

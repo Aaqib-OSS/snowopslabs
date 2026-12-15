@@ -80,6 +80,7 @@ you want it.
 | `missing-secret-key` | high | After a credential rotation and a node rotation, no pod has started. There are no logs and no restarts. |
 | `helm-release-stuck` | medium | Every deploy fails with `another operation (install/upgrade/rollback) is in progress`. The app still serves the version it had, and every pod is Ready. |
 | `webhook-cert-expired` | high | A routine release is stuck. The old pod keeps serving, but no new pod ever appears: nothing to describe, no logs to read. |
+| `configmap-mount-shadows-dir` | medium | A change that added a settings file never went live. The new pod will not run and restarts, the old one keeps serving, and the pod's events say a file the image should have is not there. |
 | `rbac-forbidden-serviceaccount` | high | The pod-reporter in the `ops` namespace, which reports on the app's pods, started failing and restarting. Nothing in its image changed and the app itself was not touched. |
 
 ## Challenges built on them

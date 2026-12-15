@@ -254,6 +254,7 @@ stray-pod-behind-service|-n go-api delete pod go-api-debug --ignore-not-found
 envoy-upstream-reset|-n go-api patch svc go-api-canary --type=json
 tls-cert-renewal-failed|-n go-api patch certificate go-api-tls --type=merge
 stale-upstream-ip|-n go-api set env deploy/go-api UPSTREAM_RESOLVE=per-request
+configmap-mount-shadows-dir|-n go-api patch deploy go-api --type=json -p [{"op":"replace","path":"/spec/template/spec/containers/0/volumeMounts/0"
 TABLE
 }
 
