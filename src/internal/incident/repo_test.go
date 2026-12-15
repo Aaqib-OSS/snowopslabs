@@ -129,8 +129,9 @@ case "$*" in
   *"get secret -l owner=helm"*) printf '1\n' ;;
   *"get secret sh.helm.release.v1."*".data.release"*) helm_release ;;
   *"get cluster lab-postgres"*"currentPrimary"*) printf 'lab-postgres-1' ;;
-  *" exec "*"show max_connections"*) echo 100 ;;
-  *" exec "*"pg_stat_activity"*) echo 97 ;;
+  *"get secret lab-postgres-app"*"username"*) printf 'app' ;;
+  *" exec "*"pg_roles"*) echo -1 ;;
+  *" exec "*"pg_stat_activity"*) echo 40 ;;
   *"get svc kube-dns"*) printf '10.43.0.10' ;;
   *"get clusterissuer lab-ca-issuer"*"spec.ca.secretName"*) printf 'lab-ca-secret' ;;
   *"get secret lab-ca-secret"*'tls\.crt'*) lab_ca; base64 < "$STUB_CA_DIR/ca.crt" | tr -d '\n' ;;

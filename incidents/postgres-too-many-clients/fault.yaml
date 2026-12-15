@@ -1,7 +1,7 @@
 name: postgres-too-many-clients
-verified: true
+verified: false
 displayName: "Too many clients: go-api cannot get a database connection"
-description: "go-api moved onto the lab's Postgres last week and has been healthy since. This morning's change went out for the sale, and now a share of requests to go-api fail with a 500. The pods are all Ready and none restarts, and the requests that fail are served by some pods and not by others. Postgres itself is up."
+description: "go-api moved onto the lab's Postgres last week, where the DBA gave its database role a connection quota, and has been healthy since. This morning's change went out for the sale, and now a share of requests to go-api fail with a 500. The pods are all Ready and none restarts, and the requests that fail are served by some pods and not by others. Postgres itself is up."
 category: resources
 severity: high
 track: kubernetes
@@ -23,18 +23,18 @@ detection:
 expectAlert: LabFaultErrorRate
 
 references:
-  - label: "PostgreSQL - Connection settings (max_connections)"
-    url: "https://www.postgresql.org/docs/current/runtime-config-connection.html#GUC-MAX-CONNECTIONS"
-    note: "What max_connections limits, the slots kept back for superusers, and why a change needs a restart."
+  - label: "PostgreSQL - CREATE ROLE (CONNECTION LIMIT)"
+    url: "https://www.postgresql.org/docs/current/sql-createrole.html"
+    note: "How many concurrent connections a role may open, -1 for no limit, and that superusers are exempt."
   - label: "PostgreSQL - The pg_stat_activity view"
     url: "https://www.postgresql.org/docs/current/monitoring-stats.html#MONITORING-PG-STAT-ACTIVITY-VIEW"
     note: "One row per connection: who holds it, from where, and what state it is in."
+  - label: "PostgreSQL - The pg_roles view"
+    url: "https://www.postgresql.org/docs/current/view-pg-roles.html"
+    note: "Where a role's connection limit (rolconnlimit) is read."
   - label: "CloudNativePG - Connection pooling"
     url: "https://cloudnative-pg.io/documentation/current/connection_pooling/"
     note: "The Pooler resource, which runs PgBouncer in front of the cluster."
-  - label: "CloudNativePG - PostgreSQL configuration"
-    url: "https://cloudnative-pg.io/documentation/current/postgresql_conf/"
-    note: "Changing max_connections on a cluster through spec.postgresql.parameters."
   - label: "pgxpool - package documentation"
     url: "https://pkg.go.dev/github.com/jackc/pgx/v5/pgxpool"
     note: "How a Go pool sizes itself (MaxConns, MinConns) and when it opens connections."

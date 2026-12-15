@@ -9,6 +9,9 @@ SECRET="$DEPLOY-db"
 PG_NS="${POSTGRES_NAMESPACE:-postgres}"
 PG_CLUSTER="${POSTGRES_CLUSTER:-lab-postgres}"
 BASELINE_POOL=5
+# The per-service connection quota a DBA gives the app's database role, per
+# replica the app runs: 20 each, so the baseline pool of 5 sits well inside it.
+QUOTA_PER_REPLICA=20
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 LIB="$(cd "$SCRIPT_DIR/../_lib" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
@@ -29,13 +32,6 @@ psql_primary() {
   kubectl -n "$PG_NS" exec "$PRIMARY" -c postgres -- psql -U postgres -tAc "$1" | tr -d ' \r'
 }
 
-# serving_pods - the names of the Running pods that are not being deleted.
-serving_pods() {
-  kubectl -n "$NS" get pods -l "$SELECTOR" --field-selector=status.phase=Running \
-    -o 'jsonpath={range .items[*]}{.metadata.name} {.metadata.deletionTimestamp}{"\n"}{end}' 2>/dev/null |
-    awk 'NF == 1 { print $1 }' || true
-}
-
 # Without a record this is a first inject. With one, the originals it holds
 # are kept: the Deployment now carries the fault's settings, not the lab's.
 if [ -n "$(fault_state_get "$FAULT" pool)" ]; then
@@ -48,8 +44,10 @@ if [ -n "$(fault_state_get "$FAULT" pool)" ]; then
   ORIG_URL_SECRET="$(fault_state_get "$FAULT" original-database-secret)"
   ORIG_POOL="$(fault_state_get "$FAULT" original-pool)"
   ORIG_REPLICAS="$(fault_state_get "$FAULT" original-replicas)"
+  ORIG_ROLE_LIMIT="$(fault_state_get "$FAULT" original-role-limit)"
   SECRET_EXISTED="$(fault_state_get "$FAULT" secret-existed)"
 else
+  ORIG_ROLE_LIMIT=""
   ORIG_URL="$(env_value DATABASE_URL .value)"
   ORIG_URL_SECRET="$(env_value DATABASE_URL .valueFrom.secretKeyRef.name)"
   ORIG_POOL="$(env_value DB_POOL_SIZE .value)"
@@ -64,30 +62,39 @@ ORIG_URL="${ORIG_URL:-none}"
 ORIG_POOL="${ORIG_POOL:-none}"
 ORIG_REPLICAS="${ORIG_REPLICAS:-1}"
 
-# What is read before anything is changed: where the database is and how many
-# connections it accepts. A database that cannot answer stops the inject here.
+# What is read before anything is changed: where the database is and what
+# connection limit the app's role has. A database that cannot answer stops the
+# inject here.
 PRIMARY="$(kubectl -n "$PG_NS" get cluster "$PG_CLUSTER" -o 'jsonpath={.status.currentPrimary}' 2>/dev/null || true)"
 if [ -z "$PRIMARY" ]; then
   echo "ERROR: no Postgres primary found for cluster $PG_CLUSTER in $PG_NS." >&2
   echo "  Bring the database up first: labctl platform up data/postgres" >&2
   exit 1
 fi
-MAX="$(psql_primary 'show max_connections' 2>/dev/null || true)"
-case "$MAX" in
-  '' | *[!0-9]*)
-    echo "ERROR: could not read max_connections from $PRIMARY in $PG_NS." >&2
+ROLE="$(kubectl -n "$PG_NS" get secret "$PG_CLUSTER-app" -o 'go-template={{.data.username | base64decode}}' 2>/dev/null || true)"
+case "$ROLE" in
+  '' | *[!A-Za-z0-9_]*)
+    echo "ERROR: could not read the app's database role from secret $PG_CLUSTER-app in $PG_NS." >&2
     echo "  Check that the database is Ready: kubectl -n $PG_NS get cluster $PG_CLUSTER" >&2
     exit 1
     ;;
 esac
+CURRENT_LIMIT="$(psql_primary "select rolconnlimit from pg_roles where rolname = '$ROLE'" 2>/dev/null || true)"
+case "$CURRENT_LIMIT" in *[!0-9-]* | -) CURRENT_LIMIT="" ;; esac
+if [ -z "$CURRENT_LIMIT" ]; then
+  echo "ERROR: could not read the connection limit of role $ROLE from $PRIMARY in $PG_NS." >&2
+  echo "  Check that the database is Ready: kubectl -n $PG_NS get cluster $PG_CLUSTER" >&2
+  exit 1
+fi
+[ -n "$ORIG_ROLE_LIMIT" ] || ORIG_ROLE_LIMIT="$CURRENT_LIMIT"
 
 # Two replicas at least, so a second pod can be left without a connection. The
-# pool is sized so that all the pods but one together hold every connection the
-# server will give a client: 1.3 times max_connections, split over them.
+# role's quota is sized to the replicas the app runs. The pool is a quarter
+# over the quota, so the first pod alone takes every connection the role has.
 REPLICAS="$ORIG_REPLICAS"
 [ "$REPLICAS" -ge 2 ] || REPLICAS=2
-STEP=$((10 * (REPLICAS - 1)))
-POOL=$(((13 * MAX + STEP - 1) / STEP))
+LIMIT=$((QUOTA_PER_REPLICA * REPLICAS))
+POOL=$((LIMIT + LIMIT / 4))
 
 SELECTOR="$(workload_selector "$NS" "$DEPLOY")"
 POD_PORT="$(kubectl -n "$NS" get deploy "$DEPLOY" -o 'jsonpath={.spec.template.spec.containers[0].ports[0].containerPort}' 2>/dev/null || true)"
@@ -100,7 +107,8 @@ render_rule "$SCRIPT_DIR/alerts/rule.yaml" | kubectl apply -n "$MON_NS" -f - >/d
 
 fault_state_save "$FAULT" "secret=$SECRET" "secret-existed=$SECRET_EXISTED" \
   "original-database-url=$ORIG_URL" "original-database-secret=$ORIG_URL_SECRET" \
-  "original-pool=$ORIG_POOL" "original-replicas=$ORIG_REPLICAS" "pool=$POOL"
+  "original-pool=$ORIG_POOL" "original-replicas=$ORIG_REPLICAS" "pool=$POOL" \
+  "role=$ROLE" "original-role-limit=$ORIG_ROLE_LIMIT" "role-limit=$LIMIT"
 
 # Nothing printed here names the fault: the brief is fault.yaml's description
 # and the page this armed.
@@ -145,9 +153,10 @@ if [ -n "$POD" ]; then
   esac
 fi
 
-# The change: a bigger pool, started so that the pods that come up first take
-# every connection. One pod starts alone and is given time to open its pool;
-# the rest start after it, and find none left.
+# The change: the DBA's per-service quota on the app's role, and a bigger pool.
+# One pod starts alone and is given time to open its pool, which takes every
+# connection the role is allowed; the rest start after it, and find none left.
+psql_primary "ALTER ROLE \"$ROLE\" CONNECTION LIMIT $LIMIT" >/dev/null
 kubectl -n "$NS" scale "deploy/$DEPLOY" --replicas=0 >/dev/null
 waited=0
 while [ "$waited" -lt 60 ] && [ -n "$(kubectl -n "$NS" get pods -l "$SELECTOR" -o name 2>/dev/null || true)" ]; do
@@ -158,68 +167,30 @@ kubectl -n "$NS" set env "deploy/$DEPLOY" "DB_POOL_SIZE=$POOL" >/dev/null
 kubectl -n "$NS" scale "deploy/$DEPLOY" --replicas=1 >/dev/null
 kubectl -n "$NS" rollout status "deploy/$DEPLOY" --timeout=120s >/dev/null 2>&1 || true
 
-# The server keeps superuser_reserved_connections back for superusers, so the
-# first pod has every slot the app can use once that many short of the limit.
-RESERVED="$(psql_primary 'show superuser_reserved_connections' 2>/dev/null || true)"
-case "$RESERVED" in '' | *[!0-9]*) RESERVED=3 ;; esac
-
-# wait_for_full_pool - wait until the app's sessions take every slot it can
-# use. The count leaves out this probe's own session, which closes at once.
+# wait_for_full_pool - wait until the app's sessions take every connection the
+# role may open. Nothing else uses the role, so the count is the app's alone.
 wait_for_full_pool() {
   waited=0
   while [ "$waited" -lt 150 ]; do
-    USED="$(psql_primary "select count(*) from pg_stat_activity where backend_type = 'client backend' and pid <> pg_backend_pid()" 2>/dev/null || true)"
+    USED="$(psql_primary "select count(*) from pg_stat_activity where usename = '$ROLE'" 2>/dev/null || true)"
     case "$USED" in
       '' | *[!0-9]*) ;;
-      *) [ "$USED" -lt $((MAX - RESERVED)) ] || return 0 ;;
+      *) [ "$USED" -lt "$LIMIT" ] || return 0 ;;
     esac
     sleep 3
     waited=$((waited + 3))
   done
 }
+wait_for_full_pool
 
-# wait_for_failing_pod - succeed once a request to some pod fails.
-# FAULT_WAIT_SECONDS=0 skips the wait.
-wait_for_failing_pod() {
-  [ "${FAULT_WAIT_SECONDS:-60}" -gt 0 ] || return 0
-  waited=0
-  while [ "$waited" -lt "${FAULT_WAIT_SECONDS:-60}" ]; do
-    for pod in $(serving_pods); do
-      pod_get_ok "$NS" "$pod" "${POD_PORT:-8080}" "/" || return 0
-    done
-    sleep 3
-    waited=$((waited + 3))
-  done
-  return 1
-}
-
-# Other sessions (the operator, metrics scrapes) come and go, so a later pod
-# can still find a slot that came free. Then the later pods go and the first
-# pod is given time to take it back, a few times at most.
-attempt=1
-while :; do
-  wait_for_full_pool
-  kubectl -n "$NS" scale "deploy/$DEPLOY" --replicas="$REPLICAS" >/dev/null
-  kubectl -n "$NS" rollout status "deploy/$DEPLOY" --timeout=120s >/dev/null 2>&1 || true
-  if [ "$attempt" -eq 1 ]; then
-    # Requests make the failures visible on the dashboards and fire the page.
-    SVC_PORT="$(kubectl -n "$NS" get svc "$DEPLOY" -o 'jsonpath={.spec.ports[0].port}' 2>/dev/null || true)"
-    TRAFFIC_PROFILE=steady \
-      TRAFFIC_TARGET="http://$DEPLOY.$NS.svc.cluster.local:${SVC_PORT:-8080}/" \
-      TRAFFIC_RPS="${FAULT_RPS:-10}" \
-      TRAFFIC_DURATION="${FAULT_DURATION:-30m}" \
-      bash "$PROJECT_ROOT/src/services/traffic/start.sh" >/dev/null 2>&1 ||
-      echo "Note: traffic generator not started - run 'labctl traffic start --app $DEPLOY' to see the errors."
-  fi
-  if wait_for_failing_pod || [ "$attempt" -ge "${FAULT_ATTEMPTS:-3}" ]; then
-    break
-  fi
-  attempt=$((attempt + 1))
-  kubectl -n "$NS" scale "deploy/$DEPLOY" --replicas=1 >/dev/null
-  waited=0
-  while [ "$waited" -lt 60 ] && [ "$(serving_pods | wc -l | tr -d ' ')" -gt 1 ]; do
-    sleep 2
-    waited=$((waited + 2))
-  done
-done
+kubectl -n "$NS" scale "deploy/$DEPLOY" --replicas="$REPLICAS" >/dev/null
+kubectl -n "$NS" rollout status "deploy/$DEPLOY" --timeout=120s >/dev/null 2>&1 || true
+# Requests make the failures visible on the dashboards and fire the page.
+SVC_PORT="$(kubectl -n "$NS" get svc "$DEPLOY" -o 'jsonpath={.spec.ports[0].port}' 2>/dev/null || true)"
+TRAFFIC_PROFILE=steady \
+  TRAFFIC_TARGET="http://$DEPLOY.$NS.svc.cluster.local:${SVC_PORT:-8080}/" \
+  TRAFFIC_RPS="${FAULT_RPS:-10}" \
+  TRAFFIC_DURATION="${FAULT_DURATION:-30m}" \
+  bash "$PROJECT_ROOT/src/services/traffic/start.sh" >/dev/null 2>&1 ||
+  echo "Note: traffic generator not started - run 'labctl traffic start --app $DEPLOY' to see the errors."
 echo "Done."

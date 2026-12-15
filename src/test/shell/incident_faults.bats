@@ -108,16 +108,15 @@ case "$*" in
   *"get nodes"*"nodeInfo.architecture"*) printf '%s' "${FIRST_NODE_ARCH-${NODE1_ARCH-arm64}}" ;;
   *"get deploy"*"jsonpath={.spec.paused}"*) printf '%s' "${PAUSED-}" ;;
   # postgres-too-many-clients: PG_PRIMARY is the cluster's current primary,
-  # PG_MAX its max_connections and PG_USED the connections in use (PG_FAIL
-  # makes psql fail); DB_URL_NOW, DB_URL_SECRET and POOL_NOW are the app's own
-  # settings; DB_SECRET_EXISTS says the app's cart-db Secret is already there
+  # PG_ROLE_LIMIT the app role's rolconnlimit and PG_ROLE_USED the connections
+  # the role holds (PG_FAIL makes psql fail); DB_URL_NOW, DB_URL_SECRET and
+  # POOL_NOW are the app's own settings; DB_SECRET_EXISTS says the app's cart-db
+  # Secret is already there
   *"get cluster lab-postgres"*"currentPrimary"*) printf '%s' "${PG_PRIMARY-lab-postgres-1}" ;;
-  *" exec "*"show max_connections"*) [ -z "${PG_FAIL-}" ] || exit 1; printf '%s\n' "${PG_MAX-100}" ;;
-  *" exec "*"show superuser_reserved_connections"*) [ -z "${PG_FAIL-}" ] || exit 1; printf '3\n' ;;
-  # PG_USED is the app's sessions; a count that does not leave out its own
-  # session sees one more.
-  *" exec "*"pg_stat_activity"*"pg_backend_pid"*) [ -z "${PG_FAIL-}" ] || exit 1; printf '%s\n' "${PG_USED-97}" ;;
-  *" exec "*"pg_stat_activity"*) [ -z "${PG_FAIL-}" ] || exit 1; printf '%s\n' "$((${PG_USED-97} + 1))" ;;
+  *" exec "*"pg_roles"*) [ -z "${PG_FAIL-}" ] || exit 1; printf '%s\n' "${PG_ROLE_LIMIT--1}" ;;
+  *" exec "*"pg_stat_activity"*) [ -z "${PG_FAIL-}" ] || exit 1; printf '%s\n' "${PG_ROLE_USED-40}" ;;
+  *" exec "*"ALTER ROLE"*) [ -z "${PG_ALTER_FAIL-}" ] || exit 1; printf 'ALTER ROLE\n' ;;
+  *"get secret lab-postgres-app"*"username"*) printf '%s' "${PG_ROLE-appuser}" ;;
   *"get secret lab-postgres-app"*) printf 'x' ;;
   *"get secret cart-db"*) [ -n "${DB_SECRET_EXISTS-}" ] || exit 1 ;;
   *'env[?(@.name=="DATABASE_URL")].valueFrom.secretKeyRef.name}'*) printf '%s' "${DB_URL_SECRET-}" ;;
@@ -1854,20 +1853,48 @@ cart-abc " inject dns-egress-blocked
 @test "postgres-too-many-clients: inject puts the app on the database with a small pool first, as it ran before the change" {
   inject postgres-too-many-clients
   [ "$status" -eq 0 ]
-  assert_called kubectl "-n shop create secret generic cart-db --from-literal=DATABASE_URL=postgres://x:x@lab-postgres-rw.postgres.svc.cluster.local:5432/x"
+  assert_called kubectl "-n shop create secret generic cart-db --from-literal=DATABASE_URL=postgres://appuser:x@lab-postgres-rw.postgres.svc.cluster.local:5432/x"
   assert_called kubectl "-n shop set env deploy/cart --from=secret/cart-db --keys=DATABASE_URL"
   assert_called kubectl "-n shop set env deploy/cart DB_POOL_SIZE=5"
   [ "$(line_of "DB_POOL_SIZE=5")" -lt "$(line_of "scale deploy/cart --replicas=0")" ]
 }
 
-@test "postgres-too-many-clients: inject then restarts the pods one at a time under a pool no single server share can hold" {
-  inject postgres-too-many-clients
+@test "postgres-too-many-clients: inject limits the app's role to a per-service quota, after recording what it was" {
+  PG_ROLE=appuser PG_ROLE_LIMIT=-1 inject postgres-too-many-clients
   [ "$status" -eq 0 ]
-  zero="$(line_of "-n shop scale deploy/cart --replicas=0")"
-  big="$(line_of "DB_POOL_SIZE=130")"
-  one="$(line_of "-n shop scale deploy/cart --replicas=1")"
-  two="$(line_of "-n shop scale deploy/cart --replicas=2")"
-  [ -n "$zero" ] && [ "$zero" -lt "$big" ] && [ "$big" -lt "$one" ] && [ "$one" -lt "$two" ]
+  assert_called kubectl 'ALTER ROLE "appuser" CONNECTION LIMIT 40'
+  assert_called kubectl "--from-literal=role=appuser"
+  assert_called kubectl "--from-literal=original-role-limit=-1"
+  assert_called kubectl "--from-literal=role-limit=40"
+  [ "$(line_of "create configmap")" -lt "$(line_of "ALTER ROLE")" ]
+  [ "$(line_of "ALTER ROLE")" -lt "$(line_of "scale deploy/cart --replicas=0")" ]
+}
+
+@test "postgres-too-many-clients: inject records a limit the role already had, so resolve can put it back" {
+  PG_ROLE_LIMIT=25 inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  assert_called kubectl "--from-literal=original-role-limit=25"
+  assert_called kubectl 'CONNECTION LIMIT 40'
+}
+
+@test "postgres-too-many-clients: inject sizes the quota to the replicas and the pool above it, so the first pod takes every connection" {
+  while IFS='|' read -r replicas want_limit want_pool want_replicas; do
+    reset_calls
+    REPLICAS="$replicas" inject postgres-too-many-clients
+    [ "$status" -eq 0 ] || { echo "$replicas replicas: $output"; return 1; }
+    assert_called kubectl "CONNECTION LIMIT $want_limit" || { echo "$replicas replicas"; return 1; }
+    assert_called kubectl "set env deploy/cart DB_POOL_SIZE=$want_pool" || { echo "$replicas replicas"; return 1; }
+    assert_called kubectl "scale deploy/cart --replicas=$want_replicas" || { echo "$replicas replicas"; return 1; }
+    # One pod's pool is more than the quota, so it leaves nothing for the rest.
+    [ "$want_pool" -gt "$want_limit" ] || { echo "$replicas replicas: pool $want_pool fits the quota $want_limit"; return 1; }
+    # The pool before the change fit the quota.
+    [ $((5 * want_replicas)) -le "$want_limit" ] || { echo "$replicas replicas: the baseline does not fit"; return 1; }
+  done <<'TABLE'
+1|40|50|2
+2|40|50|2
+3|60|75|3
+4|80|100|4
+TABLE
 }
 
 @test "postgres-too-many-clients: inject undoes itself when the app does not finish rolling out onto the database" {
@@ -1875,54 +1902,31 @@ cart-abc " inject dns-egress-blocked
   [ "$status" -ne 0 ]
   [[ "$output" == *"did not finish rolling out"* ]] || false
   [[ "$output" != *"predates DATABASE_URL"* ]] || false
-  refute_called kubectl "DB_POOL_SIZE=130"
+  refute_called kubectl "DB_POOL_SIZE=50"
 }
 
-@test "postgres-too-many-clients: inject starts the other pods only once the first holds every slot the app can use" {
-  # 97 of 100 is every slot a non-superuser can take: the wait ends at once.
-  PG_USED=97 inject postgres-too-many-clients
+@test "postgres-too-many-clients: inject starts the other pods only once the first holds every connection the role may open" {
+  # 40 of 40: the wait ends at once.
+  PG_ROLE_USED=40 inject postgres-too-many-clients
   [ "$status" -eq 0 ]
-  assert_call_count kubectl 1 "client backend"
-  # 96 leaves one free, so inject keeps waiting for the first pod.
+  assert_call_count kubectl 1 "pg_stat_activity"
+  # 39 leaves one free, so inject keeps waiting for the first pod.
   reset_calls
-  PG_USED=96 inject postgres-too-many-clients
+  PG_ROLE_USED=39 inject postgres-too-many-clients
   [ "$status" -eq 0 ]
-  [ "$(call_count kubectl "client backend")" -gt 1 ] || { echo "moved on with a slot still free"; return 1; }
+  [ "$(call_count kubectl "pg_stat_activity")" -gt 1 ] || { echo "moved on with a connection still free"; return 1; }
 }
 
-@test "postgres-too-many-clients: inject sends the later pods away and tries again while every pod still serves" {
-  # Every pod answers: a later pod found a slot, so inject goes back to one pod
-  # and tries again, three times in all, then stops.
-  FAULT_WAIT_SECONDS=6 POD_GET=ok inject postgres-too-many-clients
+@test "postgres-too-many-clients: inject restarts the pods one at a time under the quota and the bigger pool" {
+  inject postgres-too-many-clients
   [ "$status" -eq 0 ]
-  assert_call_count kubectl 3 "scale deploy/cart --replicas=2"
-  # The first pod starts alone once, then once more before each retry.
-  assert_call_count kubectl 3 "scale deploy/cart --replicas=1"
-}
-
-@test "postgres-too-many-clients: inject stops trying once a pod fails its requests" {
-  FAULT_WAIT_SECONDS=6 ROOT_GET=fail inject postgres-too-many-clients
-  [ "$status" -eq 0 ]
+  zero="$(line_of "-n shop scale deploy/cart --replicas=0")"
+  big="$(line_of "DB_POOL_SIZE=50")"
+  one="$(line_of "-n shop scale deploy/cart --replicas=1")"
+  two="$(line_of "-n shop scale deploy/cart --replicas=2")"
+  [ -n "$zero" ] && [ "$zero" -lt "$big" ] && [ "$big" -lt "$one" ] && [ "$one" -lt "$two" ]
+  # No retry: the quota is certain, so the later pods are scaled in once.
   assert_call_count kubectl 1 "scale deploy/cart --replicas=2"
-}
-
-@test "postgres-too-many-clients: inject sizes the pool from max_connections and the replica count" {
-  while IFS='|' read -r max replicas want_pool want_replicas; do
-    reset_calls
-    PG_MAX="$max" REPLICAS="$replicas" inject postgres-too-many-clients
-    [ "$status" -eq 0 ] || { echo "max $max x $replicas: $output"; return 1; }
-    assert_called kubectl "set env deploy/cart DB_POOL_SIZE=$want_pool" || { echo "max $max x $replicas"; return 1; }
-    assert_called kubectl "scale deploy/cart --replicas=$want_replicas" || { echo "max $max x $replicas"; return 1; }
-    # All the pods but one together ask for more than the server has.
-    [ $(((want_replicas - 1) * want_pool)) -gt "$max" ] || { echo "max $max x $replicas: pool $want_pool leaves a pod a share"; return 1; }
-  done <<'TABLE'
-100|1|130|2
-100|2|130|2
-100|3|65|3
-100|4|44|4
-200|2|260|2
-30|2|39|2
-TABLE
 }
 
 @test "postgres-too-many-clients: inject records the app's settings, the replicas and the pool before it changes anything" {
@@ -1934,7 +1938,7 @@ TABLE
   assert_called kubectl "--from-literal=original-database-url=none"
   assert_called kubectl "--from-literal=original-pool=7"
   assert_called kubectl "--from-literal=original-replicas=3"
-  assert_called kubectl "--from-literal=pool=65"
+  assert_called kubectl "--from-literal=pool=75"
   [ "$(line_of "create configmap")" -lt "$(line_of "set env deploy/cart")" ]
 }
 
@@ -1962,34 +1966,38 @@ TABLE
   refute_called kubectl "set env"
 }
 
-@test "postgres-too-many-clients: inject stops before changing anything when max_connections cannot be read" {
+@test "postgres-too-many-clients: inject stops before changing anything when the role's limit cannot be read" {
   PG_FAIL=1 inject postgres-too-many-clients
   [ "$status" -ne 0 ]
-  [[ "$output" == *"could not read max_connections"* ]] || false
+  [[ "$output" == *"could not read the connection limit of role appuser"* ]] || false
   refute_called kubectl "create configmap"
   refute_called kubectl "set env"
+  refute_called kubectl "ALTER ROLE"
 }
 
 @test "postgres-too-many-clients: a second inject changes nothing" {
-  RECORD_pool=130 POOL_NOW=130 inject postgres-too-many-clients
+  RECORD_pool=75 POOL_NOW=75 inject postgres-too-many-clients
   [ "$status" -eq 0 ]
   [[ "$output" == *"already injected"* ]] || false
+  refute_called kubectl "ALTER ROLE"
   refute_called kubectl "set env"
   refute_called kubectl "scale"
   refute_called kubectl "create configmap"
 }
 
 @test "postgres-too-many-clients: injecting again after a fix keeps what the first inject recorded" {
-  RECORD_pool=130 RECORD_original_replicas=1 RECORD_original_pool=none RECORD_secret_existed=no \
-    POOL_NOW=20 REPLICAS=2 inject postgres-too-many-clients
+  RECORD_pool=75 RECORD_original_replicas=1 RECORD_original_pool=none RECORD_secret_existed=no \
+    RECORD_original_role_limit=-1 PG_ROLE_LIMIT=40 POOL_NOW=20 REPLICAS=2 inject postgres-too-many-clients
   [ "$status" -eq 0 ]
+  assert_called kubectl "--from-literal=original-role-limit=-1"
+  refute_called kubectl "original-role-limit=40"
   assert_called kubectl "--from-literal=original-replicas=1"
   assert_called kubectl "--from-literal=original-pool=none"
   assert_called kubectl "--from-literal=secret-existed=no"
   refute_called kubectl "original-pool=20"
 }
 
-@test "postgres-too-many-clients: inject does not touch the Postgres cluster" {
+@test "postgres-too-many-clients: inject does not touch the Postgres cluster resource" {
   inject postgres-too-many-clients
   [ "$status" -eq 0 ]
   refute_called kubectl "patch cluster"
@@ -2001,7 +2009,7 @@ TABLE
   inject postgres-too-many-clients
   [ "$status" -eq 0 ]
   case "$output" in
-    *pool* | *Pool* | *max_connections* | *connections* | *clients*) echo "gives the cause away: $output"; return 1 ;;
+    *pool* | *Pool* | *limit* | *quota* | *connections* | *clients*) echo "gives the cause away: $output"; return 1 ;;
   esac
 }
 
@@ -2032,10 +2040,38 @@ TABLE
   assert_called kubectl "-n shop set env deploy/cart DATABASE_URL=postgres://a@db/x"
 }
 
-@test "postgres-too-many-clients: resolve does not touch the Postgres cluster" {
+@test "postgres-too-many-clients: resolve puts the role's connection limit back as recorded" {
   RECORD_secret=cart-db RECORD_secret_existed=no RECORD_original_database_url=none \
-    RECORD_original_pool=none RECORD_original_replicas=1 resolve postgres-too-many-clients
-  refute_called kubectl "-n postgres"
+    RECORD_original_pool=none RECORD_original_replicas=1 \
+    RECORD_role=appuser RECORD_original_role_limit=25 resolve postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  assert_called kubectl 'ALTER ROLE "appuser" CONNECTION LIMIT 25'
+}
+
+@test "postgres-too-many-clients: resolve restores no limit as -1" {
+  RECORD_secret=cart-db RECORD_secret_existed=no RECORD_original_database_url=none \
+    RECORD_original_pool=none RECORD_original_replicas=1 \
+    RECORD_role=appuser RECORD_original_role_limit=-1 resolve postgres-too-many-clients
+  assert_called kubectl 'ALTER ROLE "appuser" CONNECTION LIMIT -1'
+}
+
+@test "postgres-too-many-clients: resolve still restores the app's settings when the limit cannot be put back, and says how" {
+  PG_ALTER_FAIL=1 RECORD_secret=cart-db RECORD_secret_existed=no RECORD_original_database_url=none \
+    RECORD_original_pool=none RECORD_original_replicas=1 \
+    RECORD_role=appuser RECORD_original_role_limit=-1 resolve postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'ALTER ROLE "appuser" CONNECTION LIMIT -1'* ]] || false
+  assert_called kubectl "-n shop set env deploy/cart DB_POOL_SIZE-"
+  assert_called kubectl "-n shop scale deploy/cart --replicas=1"
+}
+
+@test "postgres-too-many-clients: resolve does not touch the Postgres cluster resource" {
+  RECORD_secret=cart-db RECORD_secret_existed=no RECORD_original_database_url=none \
+    RECORD_original_pool=none RECORD_original_replicas=1 \
+    RECORD_role=appuser RECORD_original_role_limit=-1 resolve postgres-too-many-clients
+  refute_called kubectl "patch cluster"
+  refute_called kubectl "-n postgres delete"
+  refute_called kubectl "-n postgres apply"
 }
 
 @test "postgres-too-many-clients: resolve with no record leaves the app alone and says how to take it off the database" {
@@ -2046,6 +2082,7 @@ TABLE
   refute_called kubectl "set env"
   refute_called kubectl "scale"
   refute_called kubectl "delete secret"
+  refute_called kubectl "ALTER ROLE"
   assert_called kubectl "delete prometheusrule labfault-postgres-too-many-clients"
 }
 
@@ -2813,7 +2850,7 @@ STUB
 @test "liveness-checks-dependency: inject puts the app on the database, turns the database check on and sets the liveness probe" {
   inject liveness-checks-dependency
   [ "$status" -eq 0 ]
-  assert_called kubectl "-n shop create secret generic cart-db --from-literal=DATABASE_URL=postgres://x:x@lab-postgres-rw.postgres.svc.cluster.local:5432/x"
+  assert_called kubectl "-n shop create secret generic cart-db --from-literal=DATABASE_URL=postgres://appuser:x@lab-postgres-rw.postgres.svc.cluster.local:5432/x"
   assert_called kubectl "-n shop set env deploy/cart --from=secret/cart-db --keys=DATABASE_URL"
   assert_called kubectl "-n shop set env deploy/cart HEALTH_CHECK_DATABASE=true"
   assert_called kubectl '"path":"/spec/template/spec/containers/0/livenessProbe","value":{"httpGet":{"path":"/health","port":"http","scheme":"HTTP"},"initialDelaySeconds":10,"periodSeconds":10,"timeoutSeconds":3,"failureThreshold":3}'
