@@ -39,6 +39,11 @@ docker run -p 8080:8080 go-api
 docker run -p 8080:8080 -e READINESS_FAILURE=true go-api
 ```
 
+`--build-arg GOARCH=<arch>` (`amd64` or `arm64`) cross-compiles the binary for
+that architecture with Go's own compiler, with no emulation. Left empty, the
+binary matches the build host. The `exec-format-error` incident uses it to build
+a release for the wrong CPU.
+
 ## Configuration
 
 ### Environment Variables

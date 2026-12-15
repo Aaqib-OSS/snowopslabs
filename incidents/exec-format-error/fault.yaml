@@ -1,0 +1,33 @@
+name: exec-format-error
+displayName: "Exec format error: a release built for the wrong CPU"
+description: "A new {{.WorkloadName}} release went out and the rollout never finished. The new pod starts, dies at once and goes into CrashLoopBackOff, while the old pod keeps serving. Users see no errors, but the release is not live and the crash-loop alert is firing."
+category: workload
+severity: medium
+track: kubernetes
+level: intermediate
+minutes: 20
+# The fault builds the app from source, and only go-api's Dockerfile takes the
+# build argument it needs, so the target is fixed to go-api.
+target:
+  namespace: go-api
+  workload: go-api
+prerequisites:
+  apps:
+    - go-api
+detection:
+  name: rollout-healthy
+  type: script
+  script: checks/resolved.sh
+  timeoutSeconds: 30
+expectAlert: LabFaultCrashLoop
+
+references:
+  - label: "Docker - Multi-platform builds"
+    url: "https://docs.docker.com/build/building/multi-platform/"
+    note: "How one image is built for several CPU architectures, and why a single-platform build runs only on matching nodes."
+  - label: "Kubernetes - Debug running pods"
+    url: "https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/"
+    note: "Reading a pod's status, events and container logs to find why it will not run."
+  - label: "Kubernetes - Well-known labels: kubernetes.io/arch"
+    url: "https://kubernetes.io/docs/reference/labels-annotations-taints/#kubernetes-io-arch"
+    note: "The node label that says which CPU architecture a node runs."

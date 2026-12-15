@@ -1728,4 +1728,129 @@ STUB
   HELM_HISTORY="$(release_history '2 deployed')" READY=0 check helm-release-stuck
   [ "$status" -ne 0 ]
   [[ "$output" == *"0/1 replicas ready"* ]] || false
+# ── exec-format-error ─────────────────────────────────────────────────────────
+
+# The Deployment as the check reads it. REPLICAS is what the Deployment asks
+# for and REC_REPLICAS what the fault's record says it ran with. OBSERVED,
+# TOTAL, UPDATED and AVAILABLE are its status; PODS is "<pod> <waiting reason>"
+# per line; PAUSED is "true" for a paused rollout.
+exec_format_stub() {
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *"get configmap labfault-exec-format-error"*"data.replicas"*) printf '%s' "${REC_REPLICAS-1}" ;;
+  *"get deploy"*"go-template"*) printf 'app.kubernetes.io/name=cart,' ;;
+  *"get deploy"*"jsonpath={.metadata.generation}|"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    printf '7|%s|%s|%s|%s|%s' "${OBSERVED-7}" "${REPLICAS-1}" "${TOTAL-1}" "${UPDATED-1}" "${AVAILABLE-1}"
+    ;;
+  *"get deploy"*"jsonpath={.spec.paused}"*) printf '%s' "${PAUSED-}" ;;
+  *"get deploy"*"jsonpath={.spec.replicas}"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    printf '%s' "${REPLICAS-1}"
+    ;;
+  *"get pods"*"range"*) printf '%s\n' "${PODS-cart-7d9f-abcde }" ;;
+  *"get pods"*) printf '%s\n' "  ${PODS-cart-7d9f-abcde}" ;;
+esac
+exit 0
+STUB
+}
+
+@test "exec-format-error passes when the rollout is complete and no pod is failing" {
+  exec_format_stub
+  check exec-format-error
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "exec-format-error passes after a rollback: one pod, the release complete" {
+  exec_format_stub
+  REPLICAS=2 REC_REPLICAS=2 TOTAL=2 UPDATED=2 AVAILABLE=2 check exec-format-error
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "exec-format-error passes when the workload was scaled above its original size" {
+  exec_format_stub
+  REPLICAS=3 REC_REPLICAS=1 TOTAL=3 UPDATED=3 AVAILABLE=3 check exec-format-error
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "exec-format-error passes with no record, asking only for one replica" {
+  exec_format_stub
+  REC_REPLICAS="" check exec-format-error
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "exec-format-error fails while the fault is in: the new pod crash-loops beside the old one" {
+  exec_format_stub
+  TOTAL=2 UPDATED=1 AVAILABLE=1 PODS=$'cart-old \ncart-new CrashLoopBackOff' check exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"rollout of shop/cart has not completed"* ]] || false
+  [[ "$output" == *"1 updated, 1 available, 2 total, 1 wanted"* ]] || false
+}
+
+@test "exec-format-error fails the wrong fix: scaled to zero" {
+  exec_format_stub
+  REPLICAS=0 TOTAL=0 UPDATED=0 AVAILABLE=0 PODS="" check exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"scaled to 0 replicas"* ]] || false
+}
+
+@test "exec-format-error fails the wrong fix: scaled below the original size" {
+  exec_format_stub
+  REC_REPLICAS=2 REPLICAS=1 check exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"below the 2 it ran with"* ]] || false
+}
+
+@test "exec-format-error fails the wrong fix: the rollout paused with the crashing pod in place" {
+  exec_format_stub
+  PAUSED=true TOTAL=2 UPDATED=1 AVAILABLE=1 PODS=$'cart-old \ncart-new CrashLoopBackOff' check exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"paused"* ]] || false
+}
+
+@test "exec-format-error fails a paused rollout even when the counts look complete" {
+  exec_format_stub
+  PAUSED=true check exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"paused"* ]] || false
+}
+
+@test "exec-format-error fails the wrong fix: only the crashing pod deleted, its replacement not up yet" {
+  exec_format_stub
+  TOTAL=2 UPDATED=0 AVAILABLE=1 PODS=$'cart-old ' check exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"has not completed"* ]] || false
+}
+
+@test "exec-format-error fails when the controller has not seen the latest spec" {
+  exec_format_stub
+  OBSERVED=6 check exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"has not completed"* ]] || false
+}
+
+@test "exec-format-error fails a complete rollout while a pod still waits in a crash state" {
+  exec_format_stub
+  for reason in CrashLoopBackOff Error StartError; do
+    PODS="cart-abc $reason" check exec-format-error
+    [ "$status" -ne 0 ] || { echo "$reason passed"; return 1; }
+    [[ "$output" == *"still failing to run"* ]] || false
+    [[ "$output" == *"cart-abc $reason"* ]] || false
+  done
+}
+
+@test "exec-format-error fails with a reason when the Deployment is missing" {
+  exec_format_stub
+  DEPLOY_EXISTS=no check exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"deployment shop/cart not found"* ]] || false
+}
+
+@test "exec-format-error fails with a reason when the cluster cannot answer" {
+  stub_script kubectl <<'STUB'
+exit 1
+STUB
+  check exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"not found"* ]] || false
 }

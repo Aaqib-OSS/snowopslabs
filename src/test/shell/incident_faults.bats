@@ -23,6 +23,11 @@ setup() {
   RELEASE_JSON='{"name":"cart","info":{"first_deployed":"2026-12-01T10:00:00Z","last_deployed":"2026-12-01T10:00:00Z","deleted":"","description":"Install complete","status":"deployed"},"chart":{"metadata":{"name":"cart","version":"0.1.0","description":"A chart"}},"manifest":"kind: Deployment\n","version":2,"namespace":"shop"}'
   HELM_PAYLOAD="$(printf '%s' "$RELEASE_JSON" | gzip -c | base64 | tr -d '\n' | base64 | tr -d '\n')"
   export RELEASE_JSON HELM_PAYLOAD
+  stub_command sleep docker k3d kind
+  # exec-format-error builds the app from source it finds here.
+  export APP_SOURCE_DIR="$BATS_FILE_TMPDIR/src-cart"
+  mkdir -p "$APP_SOURCE_DIR"
+  printf 'FROM scratch\nARG GOARCH=\n' >"$APP_SOURCE_DIR/Dockerfile"
   lab_stub
 }
 
@@ -68,6 +73,15 @@ case "$*" in
     esac
     ;;
   *"get pods"*"app=cart-canary-client"*) printf 'cart-canary-client-abc' ;;
+  # exec-format-error: POD_NODE is the node the workload's pod runs on; the
+  # architecture its kubelet reports is NODE1_ARCH, or NODE2_ARCH for node-2;
+  # FIRST_NODE_ARCH is the first node in the cluster. PAUSED is "true" for a
+  # paused rollout.
+  *"get pods"*"items[0].spec.nodeName"*) printf '%s' "${POD_NODE-node-1}" ;;
+  *"get node node-2 "*"nodeInfo.architecture"*) printf '%s' "${NODE2_ARCH-amd64}" ;;
+  *"get node "*"nodeInfo.architecture"*) printf '%s' "${NODE1_ARCH-arm64}" ;;
+  *"get nodes"*"nodeInfo.architecture"*) printf '%s' "${FIRST_NODE_ARCH-${NODE1_ARCH-arm64}}" ;;
+  *"get deploy"*"jsonpath={.spec.paused}"*) printf '%s' "${PAUSED-}" ;;
 
   # stale bookkeeping: DEPLOY_ANNOTATIONS and RS_ANNOTATIONS are the
   # annotation keys, one per line, on the Deployment and on each ReplicaSet
@@ -276,6 +290,7 @@ rbac-forbidden-serviceaccount|-n shop patch rolebinding pod-reporter --type=json
 stray-pod-behind-service|run cart-debug
 envoy-upstream-reset|-n shop patch svc cart-canary --type=json
 helm-release-stuck|-n shop apply -f -
+exec-format-error|set image deploy/cart
 EOF
 }
 
@@ -672,6 +687,224 @@ EOF
   [ "$status" -eq 0 ]
   refute_called kubectl "set image"
   assert_called kubectl "delete configmap labfault-bad-deploy-rollout"
+}
+
+# ── exec-format-error ─────────────────────────────────────────────────────────
+
+@test "exec-format-error: inject builds for the other architecture when the nodes are arm64" {
+  NODE1_ARCH=arm64 inject exec-format-error
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  assert_called docker "build --build-arg GOARCH=amd64"
+  refute_called docker "GOARCH=arm64"
+}
+
+@test "exec-format-error: inject builds for the other architecture when the nodes are amd64" {
+  NODE1_ARCH=amd64 inject exec-format-error
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  assert_called docker "build --build-arg GOARCH=arm64"
+  refute_called docker "GOARCH=amd64"
+}
+
+@test "exec-format-error: inject judges a mixed cluster by the node the workload runs on" {
+  POD_NODE=node-2 NODE2_ARCH=amd64 FIRST_NODE_ARCH=arm64 NODE1_ARCH=arm64 inject exec-format-error
+  [ "$status" -eq 0 ]
+  assert_called docker "GOARCH=arm64"
+  reset_calls
+  POD_NODE=node-2 NODE2_ARCH=arm64 FIRST_NODE_ARCH=amd64 NODE1_ARCH=amd64 inject exec-format-error
+  assert_called docker "GOARCH=amd64"
+}
+
+@test "exec-format-error: inject falls back to the first node when the workload has no running pod" {
+  POD_NODE="" FIRST_NODE_ARCH=amd64 inject exec-format-error
+  [ "$status" -eq 0 ]
+  assert_called docker "GOARCH=arm64"
+}
+
+@test "exec-format-error: inject refuses an architecture it cannot flip, before changing anything" {
+  for arch in "" riscv64; do
+    reset_calls
+    NODE1_ARCH="$arch" FIRST_NODE_ARCH="$arch" inject exec-format-error
+    [ "$status" -ne 0 ] || { echo "injected on '$arch'"; return 1; }
+    [[ "$output" == *"cannot tell which CPU architecture"* ]] || false
+    refute_called docker
+    refute_called kubectl "set image"
+    refute_called kubectl "create configmap"
+  done
+}
+
+@test "exec-format-error: inject builds the app source under the next release tag and loads it into k3d" {
+  inject exec-format-error
+  [ "$status" -eq 0 ]
+  assert_called docker "-t registry.lab:5000/shop/cart:v1.8.4 $APP_SOURCE_DIR"
+  assert_called k3d "image import registry.lab:5000/shop/cart:v1.8.4 -c snowops"
+  assert_called kubectl "set image deploy/cart app=registry.lab:5000/shop/cart:v1.8.4"
+}
+
+@test "exec-format-error: inject loads the image into kind on a kind lab" {
+  PROFILE=kind CLUSTER_NAME=drill inject exec-format-error
+  [ "$status" -eq 0 ]
+  assert_called kind "load docker-image registry.lab:5000/shop/cart:v1.8.4 --name drill"
+  refute_called k3d
+}
+
+@test "exec-format-error: inject loads the image before the Deployment points at it" {
+  inject exec-format-error
+  built="$(calls_for docker | grep -n 'build' | head -1 | cut -d: -f1)"
+  [ -n "$built" ]
+  [ "$(grep -n -e '^k3d' -e '^docker' -e 'set image deploy/cart' "$STUB_LOG" | tail -1 | grep -c 'set image')" -eq 1 ]
+  [ "$(grep -n '^k3d' "$STUB_LOG" | head -1 | cut -d: -f1)" -lt "$(grep -n 'set image deploy/cart' "$STUB_LOG" | head -1 | cut -d: -f1)" ]
+}
+
+@test "exec-format-error: inject refuses a runtime that cannot load a local image, before changing anything" {
+  PROFILE=incluster inject exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"incluster runtime"* ]] || false
+  refute_called docker
+  refute_called kubectl "set image"
+  refute_called kubectl "create configmap"
+}
+
+@test "exec-format-error: inject says so when the app source is not there" {
+  APP_SOURCE_DIR="$BATS_TEST_TMPDIR/missing" inject exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no buildable cart source found at $BATS_TEST_TMPDIR/missing"* ]] || false
+  refute_called docker
+  refute_called kubectl "set image"
+  refute_called kubectl "create configmap"
+}
+
+@test "exec-format-error: inject refuses a Dockerfile that cannot cross-compile" {
+  printf 'FROM scratch\n' >"$APP_SOURCE_DIR/Dockerfile"
+  inject exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no buildable cart source"* ]] || false
+  refute_called docker
+}
+
+@test "exec-format-error: inject records the image, the replica count and the release before it changes anything" {
+  REPLICAS=3 inject exec-format-error
+  [ "$status" -eq 0 ]
+  assert_called kubectl "--from-literal=original-image=registry.lab:5000/shop/cart:v1.4.0"
+  assert_called kubectl "--from-literal=replicas=3"
+  assert_called kubectl "--from-literal=faulty-image=registry.lab:5000/shop/cart:v1.8.4"
+  [ "$(line_of 'create configmap labfault-exec-format-error')" -lt "$(line_of 'set image')" ]
+}
+
+@test "exec-format-error: the release tag and the output do not name the architecture or the fault" {
+  stub_stdout docker "step 5: RUN GOARCH=amd64 go build"
+  for arch in arm64 amd64; do
+    reset_calls
+    NODE1_ARCH="$arch" inject exec-format-error
+    [ "$status" -eq 0 ]
+    image="$(calls_for kubectl | grep 'set image' | sed 's/.* app=//')"
+    for text in "$image" "$output"; do
+      case "$text" in
+        *amd* | *arm* | *arch* | *GOARCH* | *fault* | *format*) echo "gives the answer away: $text"; return 1 ;;
+      esac
+    done
+  done
+}
+
+@test "exec-format-error: a second inject changes nothing" {
+  IMAGE=registry.lab:5000/shop/cart:v1.8.4 inject exec-format-error
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  refute_called docker
+  refute_called k3d
+  refute_called kubectl "set image"
+  refute_called kubectl "create configmap"
+}
+
+@test "exec-format-error: a failed build changes nothing and drops the record and the rule" {
+  stub_when docker build 1
+  inject exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"building the release image failed"* ]] || false
+  refute_called k3d
+  refute_called kubectl "set image"
+  assert_called kubectl "-n kube-system delete configmap labfault-exec-format-error"
+  assert_called kubectl "delete prometheusrule labfault-exec-format-error"
+}
+
+@test "exec-format-error: a failed image load changes nothing and drops the record and the rule" {
+  stub_when k3d "image import" 1
+  inject exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"loading the release image into the cluster failed"* ]] || false
+  refute_called kubectl "set image"
+  assert_called kubectl "-n kube-system delete configmap labfault-exec-format-error"
+}
+
+@test "exec-format-error: resolve sets the recorded image back and does not roll back" {
+  RECORD_original_image=registry.lab:5000/shop/cart:v1.4.0 IMAGE=registry.lab:5000/shop/cart:v1.8.4 \
+    resolve exec-format-error
+  [ "$status" -eq 0 ]
+  assert_called kubectl "set image deploy/cart app=registry.lab:5000/shop/cart:v1.4.0"
+  refute_called kubectl "rollout undo"
+  assert_called kubectl "-n kube-system delete configmap labfault-exec-format-error"
+}
+
+@test "exec-format-error: resolve raises replicas that a hand fix lowered, and keeps higher ones" {
+  RECORD_original_image=registry.lab:5000/shop/cart:v1.4.0 RECORD_replicas=3 REPLICAS=0 \
+    IMAGE=registry.lab:5000/shop/cart:v1.8.4 resolve exec-format-error
+  [ "$status" -eq 0 ]
+  assert_called kubectl "scale deploy/cart --replicas=3"
+  reset_calls
+  RECORD_original_image=registry.lab:5000/shop/cart:v1.4.0 RECORD_replicas=2 REPLICAS=4 \
+    IMAGE=registry.lab:5000/shop/cart:v1.8.4 resolve exec-format-error
+  refute_called kubectl "scale"
+}
+
+@test "exec-format-error: resolve resumes a paused rollout" {
+  RECORD_original_image=registry.lab:5000/shop/cart:v1.4.0 PAUSED=true \
+    IMAGE=registry.lab:5000/shop/cart:v1.8.4 resolve exec-format-error
+  [ "$status" -eq 0 ]
+  assert_called kubectl "rollout resume deploy/cart"
+  resumed="$(line_of 'rollout resume')"
+  [ "$(line_of 'set image')" -lt "$resumed" ]
+}
+
+@test "exec-format-error: resolve leaves a running rollout alone" {
+  RECORD_original_image=registry.lab:5000/shop/cart:v1.4.0 IMAGE=registry.lab:5000/shop/cart:v1.8.4 \
+    resolve exec-format-error
+  refute_called kubectl "rollout resume"
+}
+
+@test "exec-format-error: resolve with no record recovers the image from the pod still serving" {
+  IMAGE=registry.lab:5000/shop/cart:v1.8.4 \
+    SERVING="$(printf 'false registry.lab:5000/shop/cart:v1.8.4\ntrue registry.lab:5000/shop/cart:v1.3.0')" \
+    resolve exec-format-error
+  [ "$status" -eq 0 ]
+  assert_called kubectl "set image deploy/cart app=registry.lab:5000/shop/cart:v1.3.0"
+}
+
+@test "exec-format-error: resolve with nothing to recover from says how to roll back" {
+  IMAGE=registry.lab:5000/shop/cart:v1.8.4 resolve exec-format-error
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"rollout undo deploy/cart"* ]] || false
+  refute_called kubectl "set image"
+}
+
+@test "exec-format-error: resolve on a healthy lab changes no image" {
+  resolve exec-format-error
+  [ "$status" -eq 0 ]
+  refute_called kubectl "set image"
+}
+
+@test "exec-format-error: resolve after a hand fix leaves the release the learner shipped" {
+  RECORD_original_image=registry.lab:5000/shop/cart:v1.4.0 IMAGE=registry.lab:5000/shop/cart:v1.5.0 \
+    resolve exec-format-error
+  [ "$status" -eq 0 ]
+  refute_called kubectl "set image"
+  assert_called kubectl "-n kube-system delete configmap labfault-exec-format-error"
+}
+
+@test "exec-format-error: resolve does not fail the learner when a step cannot be done" {
+  for step in "set image" "rollout resume" "scale deploy"; do
+    RECORD_original_image=registry.lab:5000/shop/cart:v1.4.0 RECORD_replicas=3 REPLICAS=0 PAUSED=true \
+      IMAGE=registry.lab:5000/shop/cart:v1.8.4 FAIL_ON="$step" resolve exec-format-error
+    [ "$status" -eq 0 ] || { echo "$step: $output"; return 1; }
+  done
 }
 
 # ── oom-kill ──────────────────────────────────────────────────────────────────

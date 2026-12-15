@@ -48,6 +48,7 @@ you want it.
 | `bad-deploy-rollout` | medium | A release is stuck. New pods never start while the old version keeps serving. |
 | `liveness-probe-kill` | high | The app restarts every 40 seconds or so and users get bursts of errors. Every restart looks clean, with no crash and no OOM kill. |
 | `probe-misconfigured` | high | Every request fails after a rollout, though every pod is Running with zero restarts. READY never reaches 1/1, and the Service has no endpoints. |
+| `exec-format-error` | medium | A new release never finishes rolling out. The new pod crash-loops while the old one keeps serving, so users see nothing wrong and the crash-loop alert is the only page. |
 
 ### Network
 
