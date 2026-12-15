@@ -61,6 +61,7 @@ var shippedFaults = []string{
 	"noisy-neighbor",
 	"oom-kill",
 	"pending-unschedulable",
+	"postgres-too-many-clients",
 	"probe-misconfigured",
 	"rbac-forbidden-serviceaccount",
 	"service-selector-broken",
@@ -112,6 +113,9 @@ lab_ca() {
 }
 case "$*" in
   *"get ingress"*"rules[0].host"*) printf 'app.lab.test' ;;
+  *"get cluster lab-postgres"*"currentPrimary"*) printf 'lab-postgres-1' ;;
+  *" exec "*"show max_connections"*) echo 100 ;;
+  *" exec "*"pg_stat_activity"*) echo 95 ;;
   *"get clusterissuer lab-ca-issuer"*"spec.ca.secretName"*) printf 'lab-ca-secret' ;;
   *"get secret lab-ca-secret"*'tls\.crt'*) lab_ca; base64 < "$STUB_CA_DIR/ca.crt" | tr -d '\n' ;;
   *"get secret lab-ca-secret"*'tls\.key'*) lab_ca; base64 < "$STUB_CA_DIR/ca.key" | tr -d '\n' ;;

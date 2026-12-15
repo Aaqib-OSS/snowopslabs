@@ -68,6 +68,7 @@ you want it.
 | `cpu-throttling` | medium | p99 latency is in seconds while the median looks fine. No restarts, no errors, and the node is nearly idle. |
 | `pending-unschedulable` | medium | The app was scaled to 4 for a launch and READY has said 3/4 ever since, on mostly idle nodes. |
 | `noisy-neighbor` | low | The node the app runs on is out of CPU. Nothing you deployed changed, and the other nodes are idle. |
+| `postgres-too-many-clients` | high | go-api moved onto the lab's Postgres last week and has been healthy. After this morning's change a share of requests fail with a 500, some pods serve and others do not, and every pod is Ready. |
 
 ### Config
 

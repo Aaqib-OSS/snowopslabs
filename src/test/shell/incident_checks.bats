@@ -1853,4 +1853,129 @@ STUB
   check exec-format-error
   [ "$status" -ne 0 ]
   [[ "$output" == *"not found"* ]] || false
+# ── postgres-too-many-clients ─────────────────────────────────────────────────
+
+# RUNNING_PODS are the running pods, BAD_PODS the ones whose "/" fails; PG_COUNTS is
+# "<in use>|<max_connections>|<reserved>" from the primary; DB_ENV the name of
+# the app's database variable; RECORDED_REPLICAS what the fault's record says.
+pg_stub() {
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *"get configmap labfault-postgres-too-many-clients"*"data.original-replicas}"*) printf '%s' "${RECORDED_REPLICAS-1}" ;;
+  *'env[?(@.name=="DATABASE_URL")].name}'*) printf '%s' "${DB_ENV-DATABASE_URL}" ;;
+  *"get cluster lab-postgres"*) printf '%s' "${PG_PRIMARY-lab-postgres-1}" ;;
+  *" exec "*)
+    [ -z "${PG_FAIL-}" ] || exit 1
+    printf '%s\n' "${PG_COUNTS-12|100|3}"
+    ;;
+  *"go-template"*) printf 'app.kubernetes.io/name=cart,' ;;
+  *"get pods"*"status.phase=Running"*) printf '%s\n' "${RUNNING_PODS-$(printf 'cart-a\ncart-b')}" ;;
+  *"containers[0].ports[0].containerPort}"*) printf '8080' ;;
+  *"get --raw /api/v1/namespaces/shop/pods/"*)
+    args="$*"
+    pod="${args#*pods/}"
+    pod="${pod%%:*}"
+    case " ${BAD_PODS-} " in *" $pod "*) exit 1 ;; esac
+    printf '%s' "${BODY-{\"service\":\"cart\",\"database\":\"ok\"\}}"
+    ;;
+  *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
+  *"get deploy"*"jsonpath={.spec.replicas}"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    echo "${REPLICAS:-2}"
+    ;;
+  *"get deploy"*"jsonpath={.status.readyReplicas}"*) echo "${READY-2}" ;;
+  *"get pods"*) echo "cart-a   true   <none>   0" ;;
+esac
+STUB
+}
+
+@test "postgres-too-many-clients passes when every pod answers through the database and the server has room" {
+  pg_stub
+  check postgres-too-many-clients
+  [ "$status" -eq 0 ]
+}
+
+@test "postgres-too-many-clients fails while the fault is in: one pod has no connection" {
+  pg_stub
+  BAD_PODS="cart-b" PG_COUNTS="97|100|3" check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"requests to / fail on: cart-b"* ]] || false
+}
+
+@test "postgres-too-many-clients fails the wrong fix: scaled to one pod" {
+  pg_stub
+  REPLICAS=1 READY=1 RUNNING_PODS=cart-a PG_COUNTS="97|100|3" check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"runs 1 replica(s) and needs at least 2"* ]] || false
+}
+
+@test "postgres-too-many-clients fails when the app runs fewer replicas than it did before the fault" {
+  pg_stub
+  RECORDED_REPLICAS=3 REPLICAS=2 check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"needs at least 3"* ]] || false
+}
+
+@test "postgres-too-many-clients fails the wrong fix: DATABASE_URL removed" {
+  pg_stub
+  DB_ENV="" check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no longer has a DATABASE_URL"* ]] || false
+}
+
+@test "postgres-too-many-clients fails the wrong fix: only the newest pods replaced, which come back failing" {
+  pg_stub
+  BAD_PODS="cart-c cart-d" RUNNING_PODS="$(printf 'cart-a\ncart-c\ncart-d')" REPLICAS=3 READY=3 check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cart-c cart-d"* ]] || false
+}
+
+@test "postgres-too-many-clients fails when connections are at the limit although pods answer" {
+  pg_stub
+  PG_COUNTS="97|100|3" check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"97 connections in use out of the 97"* ]] || false
+}
+
+@test "postgres-too-many-clients passes when max_connections was raised and the server accepted it" {
+  pg_stub
+  PG_COUNTS="130|300|3" check postgres-too-many-clients
+  [ "$status" -eq 0 ]
+}
+
+@test "postgres-too-many-clients fails with a reason when the primary cannot be asked" {
+  pg_stub
+  PG_FAIL=1 check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"could not read the connection counts"* ]] || false
+  PG_PRIMARY="" check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"could not read the connection counts"* ]] || false
+}
+
+@test "postgres-too-many-clients fails an app that answers without using the database" {
+  pg_stub
+  BODY='{"service":"cart"}' check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"labctl app build cart"* ]] || false
+}
+
+@test "postgres-too-many-clients asks every pod several times" {
+  pg_stub
+  check postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  [ "$(call_count kubectl 'pods/cart-a:8080/proxy/')" -ge 3 ]
+  [ "$(call_count kubectl 'pods/cart-b:8080/proxy/')" -ge 3 ]
+}
+
+@test "postgres-too-many-clients fails with a reason when no pod is running, the rollout is stuck, scaled to zero or gone" {
+  pg_stub
+  RUNNING_PODS="" check postgres-too-many-clients
+  [[ "$status" -ne 0 && "$output" == *"no pod of shop/cart is running"* ]] || false
+  ROLLED_OUT=no READY=0 check postgres-too-many-clients
+  [[ "$status" -ne 0 && "$output" == *"rollout of shop/cart has not completed"* ]] || false
+  REPLICAS=0 check postgres-too-many-clients
+  [[ "$status" -ne 0 && "$output" == *"scaled to 0 replicas"* ]] || false
+  DEPLOY_EXISTS=no check postgres-too-many-clients
+  [[ "$status" -ne 0 && "$output" == *"deployment shop/cart not found"* ]] || false
 }

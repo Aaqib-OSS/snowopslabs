@@ -82,6 +82,18 @@ case "$*" in
   *"get node "*"nodeInfo.architecture"*) printf '%s' "${NODE1_ARCH-arm64}" ;;
   *"get nodes"*"nodeInfo.architecture"*) printf '%s' "${FIRST_NODE_ARCH-${NODE1_ARCH-arm64}}" ;;
   *"get deploy"*"jsonpath={.spec.paused}"*) printf '%s' "${PAUSED-}" ;;
+  # postgres-too-many-clients: PG_PRIMARY is the cluster's current primary,
+  # PG_MAX its max_connections and PG_USED the connections in use (PG_FAIL
+  # makes psql fail); DB_URL_NOW, DB_URL_SECRET and POOL_NOW are the app's own
+  # settings; DB_SECRET_EXISTS says the app's cart-db Secret is already there
+  *"get cluster lab-postgres"*"currentPrimary"*) printf '%s' "${PG_PRIMARY-lab-postgres-1}" ;;
+  *" exec "*"show max_connections"*) [ -z "${PG_FAIL-}" ] || exit 1; printf '%s\n' "${PG_MAX-100}" ;;
+  *" exec "*"pg_stat_activity"*) [ -z "${PG_FAIL-}" ] || exit 1; printf '%s\n' "${PG_USED-95}" ;;
+  *"get secret lab-postgres-app"*) printf 'x' ;;
+  *"get secret cart-db"*) [ -n "${DB_SECRET_EXISTS-}" ] || exit 1 ;;
+  *'env[?(@.name=="DATABASE_URL")].valueFrom.secretKeyRef.name}'*) printf '%s' "${DB_URL_SECRET-}" ;;
+  *'env[?(@.name=="DATABASE_URL")].value}'*) printf '%s' "${DB_URL_NOW-}" ;;
+  *'env[?(@.name=="DB_POOL_SIZE")].value}'*) printf '%s' "${POOL_NOW-}" ;;
 
   # stale bookkeeping: DEPLOY_ANNOTATIONS and RS_ANNOTATIONS are the
   # annotation keys, one per line, on the Deployment and on each ReplicaSet
@@ -193,7 +205,7 @@ case "$*" in
   *"get --raw"*"pods/cart-old:"*"/proxy/ready"*) printf '{"status":"ready"}' ;;
   *"get --raw"*"/proxy/ready"*)
     [ "${POD_GET:-ok}" = ok ] || exit 1
-    printf '%s' "${READY_BODY-{\"status\":\"ready\",\"upstream\":\"ok\"\}}"
+    printf '%s' "${READY_BODY-{\"status\":\"ready\",\"upstream\":\"ok\",\"database\":\"configured\"\}}"
     ;;
   *"get --raw"*) [ "${POD_GET:-ok}" = ok ] || exit 1 ;;
   *"get svc cart"*"ports[0].port}"*) printf '8080' ;;
@@ -284,6 +296,7 @@ probe-misconfigured|readinessProbe/httpGet/path
 missing-secret-key|patch secret cart-secret --type=json
 cpu-throttling|set resources deploy/cart --limits=cpu=
 dns-egress-blocked|apply -n shop -f -
+postgres-too-many-clients|set env deploy/cart --from=secret/cart-db
 webhook-cert-expired|-n shop rollout restart deploy/cart
 tls-cert-renewal-failed|-n shop create secret tls cart-tls-secret
 rbac-forbidden-serviceaccount|-n shop patch rolebinding pod-reporter --type=json
@@ -1733,6 +1746,184 @@ cart-abc " inject dns-egress-blocked
 
 @test "dns-egress-blocked: resolve stops the traffic inject started" {
   resolve dns-egress-blocked
+  assert_called kubectl "delete job traffic-k6"
+}
+
+# ── postgres-too-many-clients ────────────────────────────────────────────────
+
+@test "postgres-too-many-clients: inject puts the app on the database with a small pool first, as it ran before the change" {
+  inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop create secret generic cart-db --from-literal=DATABASE_URL=postgres://x:x@lab-postgres-rw.postgres.svc.cluster.local:5432/x"
+  assert_called kubectl "-n shop set env deploy/cart --from=secret/cart-db --keys=DATABASE_URL"
+  assert_called kubectl "-n shop set env deploy/cart DB_POOL_SIZE=5"
+  [ "$(line_of "DB_POOL_SIZE=5")" -lt "$(line_of "scale deploy/cart --replicas=0")" ]
+}
+
+@test "postgres-too-many-clients: inject then restarts the pods one at a time under a pool no single server share can hold" {
+  inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  zero="$(line_of "-n shop scale deploy/cart --replicas=0")"
+  big="$(line_of "DB_POOL_SIZE=130")"
+  one="$(line_of "-n shop scale deploy/cart --replicas=1")"
+  two="$(line_of "-n shop scale deploy/cart --replicas=2")"
+  [ -n "$zero" ] && [ "$zero" -lt "$big" ] && [ "$big" -lt "$one" ] && [ "$one" -lt "$two" ]
+}
+
+@test "postgres-too-many-clients: inject sizes the pool from max_connections and the replica count" {
+  while IFS='|' read -r max replicas want_pool want_replicas; do
+    reset_calls
+    PG_MAX="$max" REPLICAS="$replicas" inject postgres-too-many-clients
+    [ "$status" -eq 0 ] || { echo "max $max x $replicas: $output"; return 1; }
+    assert_called kubectl "set env deploy/cart DB_POOL_SIZE=$want_pool" || { echo "max $max x $replicas"; return 1; }
+    assert_called kubectl "scale deploy/cart --replicas=$want_replicas" || { echo "max $max x $replicas"; return 1; }
+    # All the pods but one together ask for more than the server has.
+    [ $(((want_replicas - 1) * want_pool)) -gt "$max" ] || { echo "max $max x $replicas: pool $want_pool leaves a pod a share"; return 1; }
+  done <<'TABLE'
+100|1|130|2
+100|2|130|2
+100|3|65|3
+100|4|44|4
+200|2|260|2
+30|2|39|2
+TABLE
+}
+
+@test "postgres-too-many-clients: inject records the app's settings, the replicas and the pool before it changes anything" {
+  POOL_NOW=7 DB_URL_SECRET=old-db REPLICAS=3 DB_SECRET_EXISTS=yes inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  assert_called kubectl "--from-literal=secret=cart-db"
+  assert_called kubectl "--from-literal=secret-existed=yes"
+  assert_called kubectl "--from-literal=original-database-secret=old-db"
+  assert_called kubectl "--from-literal=original-database-url=none"
+  assert_called kubectl "--from-literal=original-pool=7"
+  assert_called kubectl "--from-literal=original-replicas=3"
+  assert_called kubectl "--from-literal=pool=65"
+  [ "$(line_of "create configmap")" -lt "$(line_of "set env deploy/cart")" ]
+}
+
+@test "postgres-too-many-clients: inject leaves a Secret that was already there as it is" {
+  DB_SECRET_EXISTS=yes inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  refute_called kubectl "create secret generic cart-db"
+  assert_called kubectl "set env deploy/cart --from=secret/cart-db"
+}
+
+@test "postgres-too-many-clients: inject refuses an image without database mode, and undoes itself" {
+  READY_BODY='{"status":"ready"}' inject postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"predates DATABASE_URL"* ]] || false
+  [[ "$output" == *"labctl app build cart"* ]] || false
+  refute_called kubectl "--replicas=0"
+  assert_called kubectl "delete configmap labfault-postgres-too-many-clients"
+}
+
+@test "postgres-too-many-clients: inject stops before changing anything when there is no database" {
+  PG_PRIMARY="" inject postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"labctl platform up data/postgres"* ]] || false
+  refute_called kubectl "create configmap"
+  refute_called kubectl "set env"
+}
+
+@test "postgres-too-many-clients: inject stops before changing anything when max_connections cannot be read" {
+  PG_FAIL=1 inject postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"could not read max_connections"* ]] || false
+  refute_called kubectl "create configmap"
+  refute_called kubectl "set env"
+}
+
+@test "postgres-too-many-clients: a second inject changes nothing" {
+  RECORD_pool=130 POOL_NOW=130 inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  refute_called kubectl "set env"
+  refute_called kubectl "scale"
+  refute_called kubectl "create configmap"
+}
+
+@test "postgres-too-many-clients: injecting again after a fix keeps what the first inject recorded" {
+  RECORD_pool=130 RECORD_original_replicas=1 RECORD_original_pool=none RECORD_secret_existed=no \
+    POOL_NOW=20 REPLICAS=2 inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  assert_called kubectl "--from-literal=original-replicas=1"
+  assert_called kubectl "--from-literal=original-pool=none"
+  assert_called kubectl "--from-literal=secret-existed=no"
+  refute_called kubectl "original-pool=20"
+}
+
+@test "postgres-too-many-clients: inject does not touch the Postgres cluster" {
+  inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  refute_called kubectl "patch cluster"
+  refute_called kubectl "-n postgres delete"
+  refute_called kubectl "-n postgres apply"
+}
+
+@test "postgres-too-many-clients: inject says nothing about the pool or the limit" {
+  inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  case "$output" in
+    *pool* | *Pool* | *max_connections* | *connections* | *clients*) echo "gives the cause away: $output"; return 1 ;;
+  esac
+}
+
+@test "postgres-too-many-clients: resolve takes the app off the database it was put on, and puts the replicas back" {
+  RECORD_secret=cart-db RECORD_secret_existed=no RECORD_original_database_url=none \
+    RECORD_original_pool=none RECORD_original_replicas=1 resolve postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop set env deploy/cart DATABASE_URL-"
+  assert_called kubectl "-n shop set env deploy/cart DB_POOL_SIZE-"
+  assert_called kubectl "-n shop scale deploy/cart --replicas=1"
+  assert_called kubectl "-n shop delete secret cart-db --ignore-not-found"
+}
+
+@test "postgres-too-many-clients: resolve puts back the settings the app had, and keeps a Secret that was already there" {
+  RECORD_secret=cart-db RECORD_secret_existed=yes RECORD_original_database_url=none \
+    RECORD_original_database_secret=old-db RECORD_original_pool=7 RECORD_original_replicas=3 \
+    resolve postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop set env deploy/cart --from=secret/old-db --keys=DATABASE_URL"
+  assert_called kubectl "-n shop set env deploy/cart DB_POOL_SIZE=7"
+  assert_called kubectl "-n shop scale deploy/cart --replicas=3"
+  refute_called kubectl "delete secret"
+}
+
+@test "postgres-too-many-clients: resolve puts back a plain DATABASE_URL the app had" {
+  RECORD_secret=cart-db RECORD_secret_existed=yes RECORD_original_database_url=postgres://a@db/x \
+    RECORD_original_pool=none RECORD_original_replicas=2 resolve postgres-too-many-clients
+  assert_called kubectl "-n shop set env deploy/cart DATABASE_URL=postgres://a@db/x"
+}
+
+@test "postgres-too-many-clients: resolve does not touch the Postgres cluster" {
+  RECORD_secret=cart-db RECORD_secret_existed=no RECORD_original_database_url=none \
+    RECORD_original_pool=none RECORD_original_replicas=1 resolve postgres-too-many-clients
+  refute_called kubectl "-n postgres"
+}
+
+@test "postgres-too-many-clients: resolve with no record leaves the app alone and says how to take it off the database" {
+  resolve postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"No record"* ]] || false
+  [[ "$output" == *"kubectl -n shop set env deploy/cart DATABASE_URL- DB_POOL_SIZE-"* ]] || false
+  refute_called kubectl "set env"
+  refute_called kubectl "scale"
+  refute_called kubectl "delete secret"
+  assert_called kubectl "delete prometheusrule labfault-postgres-too-many-clients"
+}
+
+@test "postgres-too-many-clients: resolve carries on whatever fails along the way" {
+  FAIL_ON="set env" RECORD_secret=cart-db RECORD_secret_existed=no RECORD_original_database_url=none \
+    RECORD_original_pool=none RECORD_original_replicas=1 resolve postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop scale deploy/cart --replicas=1"
+  assert_called kubectl "delete secret cart-db"
+  assert_called kubectl "-n kube-system delete configmap labfault-postgres-too-many-clients"
+}
+
+@test "postgres-too-many-clients: resolve stops the traffic inject started" {
+  resolve postgres-too-many-clients
   assert_called kubectl "delete job traffic-k6"
 }
 
