@@ -1,0 +1,34 @@
+name: configmap-mount-shadows-dir
+verified: false
+displayName: "Config mount: a new settings file hides the app's directory"
+description: "A teammate added a settings file for {{.WorkloadName}} as a ConfigMap and rolled out the change. The rollout never finished: the new pod will not run and keeps being restarted, while the old pod keeps serving. Users see no errors, but the change is not live and the pod alert is firing. The container's own events say what it cannot find."
+category: config
+severity: medium
+track: kubernetes
+level: beginner
+minutes: 15
+target:
+  namespace: "{{.WorkloadNamespace}}"
+  workload: "{{.WorkloadName}}"
+prerequisites:
+  apps: ["{{.WorkloadName}}"]
+detection:
+  name: config-delivered-and-app-running
+  type: script
+  script: checks/resolved.sh
+  timeoutSeconds: 60
+expectAlert: LabFaultContainerNotStarting
+
+references:
+  - label: "Kubernetes - Volumes: configMap"
+    url: "https://kubernetes.io/docs/concepts/storage/volumes/#configmap"
+    note: "What a ConfigMap volume holds, and that mounting it over a path replaces what the container had there."
+  - label: "Kubernetes - Using subPath"
+    url: "https://kubernetes.io/docs/concepts/storage/volumes/#using-subpath"
+    note: "Mounting one file or one directory of a volume, so the rest of the target directory stays visible."
+  - label: "Kubernetes - Configure a Pod to use a ConfigMap"
+    url: "https://kubernetes.io/docs/tasks/configure-pod-container/configure-pod-configmap/#populate-a-volume-with-data-stored-in-a-configmap"
+    note: "Populating a volume from a ConfigMap, selecting keys with items, and mounting it."
+  - label: "Kubernetes - Debug running pods"
+    url: "https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/"
+    note: "Reading a pod's status and events to find why a container will not start."

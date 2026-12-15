@@ -277,6 +277,20 @@ case "$*" in
   *"get node "*) printf '%s' "${NODE_CPU-4}" ;;
   *"get ns"*"jsonpath={.status.phase}"*) printf '%s' "${NS_PHASE-}" ;;
   *"get ns"*) [ -z "${NS_PHASE-}" ] && exit 1 ;;
+
+  # configmap-mount-shadows-dir: SETTINGS_IN_USE is the volume that reads the
+  # settings ConfigMap, EXISTING_SETTINGS says the ConfigMap is already there,
+  # APP_DIR_LS is what the pod lists in /app and WAITING the pods and their
+  # waiting reasons; SETTINGS_VOLUMES ("name|configmap" lines), SETTINGS_CONTAINERS
+  # and SETTINGS_MOUNTS (the first container's mounted volume names) are the
+  # Deployment's own
+  *"get deploy"*"volumeMounts[*]"*) printf '%s\n' "${SETTINGS_MOUNTS-}" ;;
+  *"get deploy"*"volumes[*]"*) printf '%s\n' "${SETTINGS_VOLUMES-}" ;;
+  *"get deploy"*"containers[*]"*) printf '%s\n' "${SETTINGS_CONTAINERS-app}" ;;
+  *"get deploy"*'volumes[?(@.configMap.name=='*) printf '%s' "${SETTINGS_IN_USE-}" ;;
+  *"get cm cart-settings -o name"*) [ -z "${EXISTING_SETTINGS-}" ] || echo configmap/cart-settings ;;
+  *" exec "*"ls -A /app"*) printf '%s' "${APP_DIR_LS-app}" ;;
+  *"get pods"*"waiting.reason"*) printf '%s' "${WAITING-}" ;;
 esac
 exit 0
 STUB
@@ -313,6 +327,7 @@ stray-pod-behind-service|run cart-debug
 envoy-upstream-reset|-n shop patch svc cart-canary --type=json
 helm-release-stuck|-n shop create -f -
 exec-format-error|set image deploy/cart
+configmap-mount-shadows-dir|-n shop patch deploy cart --type=strategic
 EOF
 }
 
@@ -2735,4 +2750,108 @@ STUB
   FAIL_ON="delete secret" HELM_PENDING=sh.helm.release.v1.cart.v3 RECORD_revision=2 resolve helm-release-stuck
   [ "$status" -eq 0 ]
   assert_called kubectl "-n kube-system delete configmap labfault-helm-release-stuck"
+}
+
+# ── configmap-mount-shadows-dir ───────────────────────────────────────────────
+
+@test "configmap-mount-shadows-dir: inject adds the settings ConfigMap and mounts it over /app" {
+  inject configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  grep -q '^  name: cart-settings$' "$STUB_DIR/applied.yaml"
+  assert_called kubectl '"configMap":{"name":"cart-settings"}'
+  assert_called kubectl '"mountPath":"/app"'
+}
+
+@test "configmap-mount-shadows-dir: inject records the ConfigMap, the volume and what /app held" {
+  APP_DIR_LS="$(printf 'app\nstatic')" inject configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  assert_called kubectl "--from-literal=settings-configmap=cart-settings"
+  assert_called kubectl "--from-literal=settings-volume=settings"
+  assert_called kubectl "--from-literal=known-file=app"
+  assert_called kubectl "--from-literal=config-key=config.yaml"
+}
+
+@test "configmap-mount-shadows-dir: a second inject changes nothing" {
+  SETTINGS_IN_USE=settings inject configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  refute_called kubectl "patch"
+  refute_called kubectl "create configmap"
+}
+
+@test "configmap-mount-shadows-dir: inject leaves a ConfigMap of that name that is not its own alone" {
+  EXISTING_SETTINGS=1 inject configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cart-settings already exists"* ]] || false
+  refute_called kubectl "patch"
+  refute_called kubectl "create configmap"
+}
+
+@test "configmap-mount-shadows-dir: inject changes nothing when /app holds nothing to hide" {
+  APP_DIR_LS="" inject configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"nothing in /app"* ]] || false
+  refute_called kubectl "patch"
+  refute_called kubectl "create configmap"
+}
+
+@test "configmap-mount-shadows-dir: inject changes nothing when no pod is running to read /app from" {
+  RUNNING_PODS="" inject configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no pod of shop/cart is running"* ]] || false
+  refute_called kubectl "patch"
+}
+
+@test "configmap-mount-shadows-dir: inject returns once a pod fails to start" {
+  WAITING="cart-new CrashLoopBackOff" FAULT_WAIT_SECONDS=30 inject configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  refute_called kubectl "delete configmap cart-settings"
+}
+
+@test "configmap-mount-shadows-dir: inject undoes itself when no pod fails to start" {
+  WAITING="cart-abc " FAULT_WAIT_SECONDS=3 inject configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"did not fail to start"* ]] || false
+  assert_called kubectl "-n shop delete configmap cart-settings --ignore-not-found"
+  assert_called kubectl "-n kube-system delete configmap labfault-configmap-mount-shadows-dir"
+}
+
+@test "configmap-mount-shadows-dir: resolve removes the volume, every mount of it and the ConfigMap" {
+  SETTINGS_VOLUMES="$(printf 'tmp|\nsettings|cart-settings')" SETTINGS_MOUNTS="$(printf 'settings\ntmp\nsettings')" \
+    resolve configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  calls_for kubectl | grep -qF -- '-n shop patch deploy cart --type=json -p [{"op":"remove","path":"/spec/template/spec/containers/0/volumeMounts/2"},{"op":"remove","path":"/spec/template/spec/containers/0/volumeMounts/0"},{"op":"remove","path":"/spec/template/spec/volumes/1"}]'
+  assert_called kubectl "-n shop delete configmap cart-settings --ignore-not-found"
+  assert_called kubectl "-n kube-system delete configmap labfault-configmap-mount-shadows-dir"
+}
+
+@test "configmap-mount-shadows-dir: resolve follows the recorded ConfigMap name" {
+  RECORD_settings_configmap=cart-config2 SETTINGS_VOLUMES="settings|cart-config2" SETTINGS_MOUNTS=settings \
+    resolve configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  assert_called kubectl '"path":"/spec/template/spec/volumes/0"'
+  assert_called kubectl "-n shop delete configmap cart-config2 --ignore-not-found"
+}
+
+@test "configmap-mount-shadows-dir: resolve after the volume was removed by hand patches nothing and still removes the ConfigMap" {
+  SETTINGS_VOLUMES="tmp|" SETTINGS_MOUNTS=tmp resolve configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  refute_called kubectl "patch deploy"
+  assert_called kubectl "-n shop delete configmap cart-settings --ignore-not-found"
+  assert_called kubectl "-n kube-system delete configmap labfault-configmap-mount-shadows-dir"
+}
+
+@test "configmap-mount-shadows-dir: resolve leaves the other volumes alone" {
+  SETTINGS_VOLUMES="$(printf 'tmp|\nsettings|cart-settings')" SETTINGS_MOUNTS="$(printf 'tmp\nsettings')" \
+    resolve configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  refute_called kubectl '"path":"/spec/template/spec/volumes/0"'
+  refute_called kubectl 'volumeMounts/0"'
+}
+
+@test "configmap-mount-shadows-dir: resolve succeeds when the patch is refused" {
+  FAIL_ON="patch deploy" SETTINGS_VOLUMES="settings|cart-settings" SETTINGS_MOUNTS=settings \
+    resolve configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop delete configmap cart-settings --ignore-not-found"
 }

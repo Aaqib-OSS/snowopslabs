@@ -1,0 +1,23 @@
+# Applied by inject.sh into the monitoring namespace; the `release:
+# prometheus` label is required by kube-prometheus-stack's rule selector,
+# and the `labfault` alert label routes it to the pager.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: labfault-configmap-mount-shadows-dir
+  labels:
+    release: prometheus
+    labfault: "true"
+spec:
+  groups:
+    - name: labfault-configmap-mount-shadows-dir
+      rules:
+        - alert: LabFaultContainerNotStarting
+          expr: max(kube_pod_container_status_waiting_reason{namespace="${TARGET_NAMESPACE}", reason=~"CrashLoopBackOff|RunContainerError|CreateContainerError|StartError"}) > 0
+          for: 1m
+          labels:
+            labfault: "true"
+            severity: warning
+          annotations:
+            summary: "A ${TARGET_WORKLOAD} container cannot start"
+            description: "A container in namespace ${TARGET_NAMESPACE} is waiting in a start-failure state. The pod's events (kubectl describe pod) say what it could not start."

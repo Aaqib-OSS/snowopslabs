@@ -50,6 +50,7 @@ func fileExists(p string) bool {
 
 var shippedFaults = []string{
 	"bad-deploy-rollout",
+	"configmap-mount-shadows-dir",
 	"cpu-throttling",
 	"crashloop-bad-config",
 	"dns-egress-blocked",
@@ -129,6 +130,11 @@ case "$*" in
   *"get clusterissuer lab-ca-issuer"*"spec.ca.secretName"*) printf 'lab-ca-secret' ;;
   *"get secret lab-ca-secret"*'tls\.crt'*) lab_ca; base64 < "$STUB_CA_DIR/ca.crt" | tr -d '\n' ;;
   *"get secret lab-ca-secret"*'tls\.key'*) lab_ca; base64 < "$STUB_CA_DIR/ca.key" | tr -d '\n' ;;
+  # configmap-mount-shadows-dir reads the container name, a running pod and
+  # what the pod's /app holds before it mounts over it.
+  *"get deploy"*"containers[0].name}"*) printf 'app' ;;
+  *"get pods"*"status.phase=Running"*) [ -z "${STUB_APP_POD-}" ] || printf '%s\n' "$STUB_APP_POD" ;;
+  *" exec "*"ls -A /app"*) printf 'app\n' ;;
 esac
 exit 0
 `
@@ -177,6 +183,10 @@ func runWithStubKubectl(t *testing.T, script string) (string, string, error) {
 		"FAULT_WAIT_SECONDS=0",
 		"FAULT_SAMPLE_SECONDS=0",
 	)
+	// Only the fault that execs into a running pod is given one to find.
+	if strings.Contains(script, "/incidents/configmap-mount-shadows-dir/") {
+		cmd.Env = append(cmd.Env, "STUB_APP_POD=app-pod")
+	}
 	out, err := cmd.CombinedOutput()
 	log, _ := os.ReadFile(logFile)
 	return string(out), string(log), err
