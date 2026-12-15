@@ -244,6 +244,7 @@ oom-kill|-n go-api set resources deploy/go-api --limits=memory=128Mi --requests=
 noisy-neighbor|-n labfault-batch set resources deploy/report-batch --requests=cpu=100m --limits=cpu=200m
 pending-unschedulable|-n go-api set resources deploy/go-api --requests=cpu=100m --limits=cpu=500m
 liveness-probe-kill|-n go-api patch deploy go-api --type=json
+liveness-checks-dependency|-n go-api patch deploy go-api --type=json
 missing-secret-key|-n go-api patch deploy go-api --type=strategic
 cpu-throttling|-n go-api set resources deploy/go-api --requests=cpu=50m --limits=cpu=200m
 dns-egress-blocked|-n go-api patch networkpolicy default-deny-egress --type=json
