@@ -66,6 +66,26 @@ case "$*" in
     printf '%s' "${!var:-}"
     ;;
 
+  # stale-upstream-ip: UPSTREAM_EXISTS says the inventory Deployment and Service
+  # are already there; UPSTREAM_PODS is its "<pod> <ip>" line before the redeploy
+  # (a restart swaps it for a new pod), ALL_POD_IPS every pod IP in the cluster,
+  # UPSTREAM_SVCS the Services that select it, VERSION_BODY what the app's
+  # /version says and RESOLVE_NOW the app's UPSTREAM_RESOLVE. These sit above
+  # the generic "get pods" and "get --raw" arms, which would answer them first.
+  *"get deploy inventory"* | *"get svc inventory"*) [ -z "${UPSTREAM_EXISTS-}" ] || echo "deployment.apps/inventory" ;;
+  *"rollout restart deploy/inventory"*) : >"$STUB_DIR/upstream-restarted" ;;
+  *"get pods -l app=inventory"*)
+    if [ -e "$STUB_DIR/upstream-restarted" ]; then
+      printf 'inventory-new 10.42.0.7\n'
+    else
+      printf '%s\n' "${UPSTREAM_PODS-inventory-old 10.42.0.5}"
+    fi
+    ;;
+  *"get pods -A"*) printf '%s' "${ALL_POD_IPS-10.42.0.9 10.42.0.6}" ;;
+  *"get svc -o"*"selector.app"*) printf '%s' "${UPSTREAM_SVCS-inventory}" ;;
+  *"get --raw"*"/proxy/version"*) printf '%s' "${VERSION_BODY-{\"features\":[\"database\",\"resolve-once\"]\}}" ;;
+  *'env[?(@.name=="UPSTREAM_RESOLVE")].value}'*) printf '%s' "${RESOLVE_NOW-}" ;;
+
   # envoy-upstream-reset: the mesh scenario's canary Service. MESH_SVC_GONE
   # removes it, MESH_PROTO is the appProtocol its port declares, MESH_PORTS its
   # ports as the API prints them
@@ -326,6 +346,7 @@ envoy-upstream-reset|-n shop patch svc cart-canary --type=json
 helm-release-stuck|-n shop create -f -
 exec-format-error|set image deploy/cart
 liveness-checks-dependency|apply -n shop -f -
+stale-upstream-ip|-n shop apply -f -
 EOF
 }
 
@@ -2964,4 +2985,157 @@ STUB
 @test "liveness-checks-dependency: resolve stops the traffic inject started" {
   resolve liveness-checks-dependency
   assert_called kubectl "delete job traffic-k6"
+# ── stale-upstream-ip ─────────────────────────────────────────────────────────
+
+@test "stale-upstream-ip: inject runs the upstream on the echo-server image behind a headless Service" {
+  IMAGE=registry.lab:5000/echo-server:v2 inject stale-upstream-ip
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n echo-server get deploy echo-server"
+  grep -q 'image: registry.lab:5000/echo-server:v2' "$STUB_DIR/applied.yaml"
+  grep -q 'clusterIP: None' "$STUB_DIR/applied.yaml"
+  grep -q 'name: inventory' "$STUB_DIR/applied.yaml"
+}
+
+@test "stale-upstream-ip: inject points the app at the upstream by name and has it resolve once, recording what was there" {
+  inject stale-upstream-ip
+  [ "$status" -eq 0 ]
+  assert_called kubectl "set env deploy/cart UPSTREAM_URL=http://inventory.shop.svc.cluster.local:8080/ UPSTREAM_RESOLVE=once"
+  assert_called kubectl "--from-literal=original-url=none"
+  assert_called kubectl "--from-literal=original-resolve=none"
+}
+
+@test "stale-upstream-ip: inject records the settings the app already had" {
+  UPSTREAM_NOW=http://other.shop:9000/ RESOLVE_NOW=per-request inject stale-upstream-ip
+  [ "$status" -eq 0 ]
+  assert_called kubectl "--from-literal=original-url=http://other.shop:9000/"
+  assert_called kubectl "--from-literal=original-resolve=per-request"
+}
+
+@test "stale-upstream-ip: inject redeploys the upstream only after the app is up with it, and waits for the old pod to go" {
+  FAULT_WAIT_SECONDS=3 inject stale-upstream-ip
+  [ "$status" -eq 0 ]
+  applied="$(line_of '-n shop apply -f -')"
+  env_set="$(line_of 'set env deploy/cart UPSTREAM_URL')"
+  asked="$(calls_for kubectl | grep -n 'cart-abc:8080/proxy/' | grep -v 'proxy/version' | head -1 | cut -d: -f1)"
+  restarted="$(line_of 'rollout restart deploy/inventory')"
+  [ -n "$asked" ] && [ -n "$restarted" ]
+  [ "$applied" -lt "$env_set" ]
+  [ "$env_set" -lt "$asked" ]
+  [ "$asked" -lt "$restarted" ]
+  assert_called kubectl "get pods -l app=inventory"
+}
+
+@test "stale-upstream-ip: inject starts traffic so the errors show" {
+  inject stale-upstream-ip
+  [ "$status" -eq 0 ]
+  assert_called kubectl "traffic"
+}
+
+@test "stale-upstream-ip: a second inject changes nothing" {
+  RECORD_upstream=inventory RESOLVE_NOW=once UPSTREAM_EXISTS=yes inject stale-upstream-ip
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  refute_called kubectl "set env"
+  refute_called kubectl "apply"
+  refute_called kubectl "rollout restart"
+}
+
+@test "stale-upstream-ip: inject keeps the recorded originals when run again after a fix" {
+  RECORD_upstream=inventory RECORD_original_url=http://other.shop:9000/ RECORD_original_resolve=none \
+    RESOLVE_NOW=per-request UPSTREAM_NOW=http://inventory.shop.svc.cluster.local:8080/ inject stale-upstream-ip
+  [ "$status" -eq 0 ]
+  assert_called kubectl "--from-literal=original-url=http://other.shop:9000/"
+  assert_called kubectl "--from-literal=original-resolve=none"
+}
+
+@test "stale-upstream-ip: inject refuses to overwrite an inventory it did not create" {
+  UPSTREAM_EXISTS=yes inject stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"already has a Deployment or Service named inventory"* ]] || false
+  refute_called kubectl "apply"
+  refute_called kubectl "set env"
+}
+
+@test "stale-upstream-ip: inject changes nothing and says to rebuild when the app's image cannot resolve once" {
+  VERSION_BODY='{"features":["database"]}' inject stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"labctl app build cart && labctl app deploy cart"* ]] || false
+  refute_called kubectl "-n shop apply -f -"
+  refute_called kubectl "set env"
+  refute_called kubectl "create configmap"
+}
+
+@test "stale-upstream-ip: inject stops when there is no echo-server image to run the upstream from" {
+  IMAGE="" inject stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"labctl app deploy echo-server"* ]] || false
+  refute_called kubectl "-n shop apply -f -"
+}
+
+@test "stale-upstream-ip: inject undoes itself when the app never answers 200 with its upstream in place" {
+  RECORD_upstream=inventory RECORD_original_url=none RECORD_original_resolve=none POD_GET=bad FAULT_WAIT_SECONDS=6 inject stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"did not answer 200"* ]] || false
+  assert_called kubectl "-n shop delete deploy,svc inventory --ignore-not-found"
+  refute_called kubectl "rollout restart deploy/inventory"
+}
+
+@test "stale-upstream-ip: inject undoes itself when the upstream's old address is held by another pod" {
+  RECORD_upstream=inventory RECORD_original_url=none RECORD_original_resolve=none ALL_POD_IPS="10.42.0.3 10.42.0.5" inject stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"10.42.0.5"* ]] || false
+  assert_called kubectl "-n shop delete deploy,svc inventory --ignore-not-found"
+}
+
+@test "stale-upstream-ip: inject undoes itself when the upstream does not become ready" {
+  RECORD_upstream=inventory RECORD_original_url=none RECORD_original_resolve=none FAIL_ON="rollout status deploy/inventory" inject stale-upstream-ip
+  [ "$status" -ne 0 ]
+  assert_called kubectl "-n shop delete deploy,svc inventory --ignore-not-found"
+  refute_called kubectl "set env deploy/cart UPSTREAM_URL=http"
+}
+
+@test "stale-upstream-ip: resolve puts back an app that had no upstream and removes what inject made" {
+  RECORD_upstream=inventory RECORD_original_url=none RECORD_original_resolve=none RESOLVE_NOW=once \
+    resolve stale-upstream-ip
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop set env deploy/cart UPSTREAM_URL- UPSTREAM_RESOLVE-"
+  assert_called kubectl "-n shop delete deploy,svc inventory --ignore-not-found"
+  assert_called kubectl "-n kube-system delete configmap labfault-stale-upstream-ip"
+  assert_called kubectl "delete prometheusrule labfault-stale-upstream-ip labfault-silent -n monitoring"
+}
+
+@test "stale-upstream-ip: resolve restores the exact settings the app had" {
+  RECORD_upstream=inventory RECORD_original_url=http://other.shop:9000/ RECORD_original_resolve=per-request \
+    resolve stale-upstream-ip
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop set env deploy/cart UPSTREAM_URL=http://other.shop:9000/ UPSTREAM_RESOLVE=per-request"
+}
+
+@test "stale-upstream-ip: resolve after a hand fix with a Service of the learner's own removes it too" {
+  UPSTREAM_SVCS="inventory inventory-stable" RECORD_upstream=inventory RECORD_original_url=none \
+    RECORD_original_resolve=none RESOLVE_NOW=per-request resolve stale-upstream-ip
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop delete svc inventory-stable --ignore-not-found"
+  assert_called kubectl "-n shop delete deploy,svc inventory --ignore-not-found"
+}
+
+@test "stale-upstream-ip: resolve restores the app before it takes the upstream away" {
+  RECORD_upstream=inventory RECORD_original_url=none RECORD_original_resolve=none resolve stale-upstream-ip
+  [ "$status" -eq 0 ]
+  [ "$(line_of 'set env deploy/cart')" -lt "$(line_of 'delete deploy,svc inventory')" ]
+}
+
+@test "stale-upstream-ip: resolve survives a failing kubectl for every step but still forgets the record" {
+  FAIL_ON="-n shop" RECORD_upstream=inventory RECORD_original_url=none RECORD_original_resolve=none \
+    resolve stale-upstream-ip
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n kube-system delete configmap labfault-stale-upstream-ip"
+}
+
+@test "stale-upstream-ip: resolve with no record leaves the app's settings and says how to remove them" {
+  resolve stale-upstream-ip
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"set env deploy/cart UPSTREAM_URL- UPSTREAM_RESOLVE-"* ]] || false
+  refute_called kubectl "set env"
+  refute_called kubectl "delete deploy"
 }
