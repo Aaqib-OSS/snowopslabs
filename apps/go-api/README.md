@@ -52,7 +52,7 @@ a release for the wrong CPU.
 - `READINESS_FAILURE` - Simulate readiness failures (default: `false`)
 - `SHUTDOWN_TIMEOUT` - Graceful shutdown timeout (default: `30s`)
 
-Five behaviour switches exist for faults and scenarios. Each is off by
+Seven behaviour switches exist for faults and scenarios. Each is off by
 default, and the app behaves exactly as above until one is set:
 
 - `UPSTREAM_URL` - a dependency `/` and `/ready` call on every request. When
@@ -83,9 +83,25 @@ default, and the app behaves exactly as above until one is set:
   `/metrics` reports the pool as `db_client_connection_count{state="used"|"idle"}`
   and `db_client_connection_max`.
 
+- `HEALTH_CHECK_DATABASE` - when `true` and `DATABASE_URL` is set, `/health`
+  pings the database (1s limit) and answers 503 with
+  `{"status":"unhealthy","check":"database","error":"database: ..."}` while the
+  ping fails. Unset or any other value keeps `/health` always 200. `/ready` is
+  unchanged.
+- `UPSTREAM_RESOLVE` - `once` resolves the host in `UPSTREAM_URL` at startup,
+  logs the address chosen, and dials that IP and port for every upstream call
+  for the life of the process (the URL and `Host` header stay as written). A
+  pod that keeps calling a moved dependency until it restarts is what this
+  reproduces. If the lookup fails at startup the app logs it and resolves per
+  call. Unset or `per-request` resolves on every call; any other value stops
+  the app at startup with a message that says what to set.
+
 The chart sets them with `upstreamURL`, `startupDelaySeconds`, `cpuWorkMs`,
 `database.secretName` (a Secret with the key `DATABASE_URL`) and
 `database.poolSize`.
+
+`HEALTH_CHECK_DATABASE` and `UPSTREAM_RESOLVE` have no chart value; set them
+through the chart's `env` map.
 
 `RESPONSE_CACHE_MB` (chart value `responseCacheMb`, 8 by default) is how
 much memory `/` spends keeping its most recent responses, 16 KiB each. Memory
@@ -104,6 +120,8 @@ curl http://localhost:8080/health
 # {"status":"ok"}
 ```
 
+Always 200 unless `HEALTH_CHECK_DATABASE=true` and the database ping fails.
+
 ### Readiness Check
 ```bash
 curl http://localhost:8080/ready
@@ -114,6 +132,24 @@ curl http://localhost:8080/ready
 # HTTP 503
 # {"status":"not_ready","reason":"simulated failure"}
 ```
+
+### Stream
+```bash
+curl -N "http://localhost:8080/stream?seconds=5"
+# data: 1
+# ...
+# data: 5
+```
+
+`/stream` answers `text/event-stream` and writes one `data: <n>` line a second
+for `seconds` (default 30, 1 to 900; anything else is a 400), then ends. It
+moves the write deadline on every line, so the server's write timeout does not
+cut it. It is metered under its own `http_route`.
+
+### Version
+`/version` lists what the build supports in `features`: `database`,
+`health-database`, `resolve-once` and `stream`. Scripts read it to refuse an
+image that is too old.
 
 ### Metrics (Prometheus format)
 ```bash
