@@ -59,6 +59,7 @@ you want it.
 | `dns-egress-blocked` | high | After a security hardening, most requests fail with 502. `/health` answers, every pod is Ready, and the dependency the app calls is healthy from anywhere else. |
 | `tls-cert-renewal-failed` | high | Users get certificate errors on the app's HTTPS host: the certificate has expired. Every pod is Ready, the app answers, and cert-manager was supposed to renew it. |
 | `envoy-upstream-reset` | high | Calls to the canary Service from the meshed load client fail with a 502 from the proxy (`upstream connect error or disconnect/reset before headers`). Every pod is Ready, nothing restarted and the app logs no errors. Needs the `mesh-traffic-management` scenario. |
+| `dns-search-list-overridden` | high | Every request that calls the upstream fails with 502 and the error says the upstream's host was not found. `/health` answers, every pod is Ready, and the upstream and cluster DNS are fine for other pods. |
 
 ### Resources
 

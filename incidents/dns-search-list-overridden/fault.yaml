@@ -1,0 +1,50 @@
+name: dns-search-list-overridden
+verified: false
+displayName: "Short upstream name stops resolving: a resolver override in the pod spec"
+description: "go-api has called its upstream by name for weeks without trouble. After this morning's rollout, every request to / fails with a 502 and the app's error says the upstream's host cannot be found. /health answers, every pod is Ready and nothing restarts. The upstream is up and answers when you call it from anywhere else, and DNS works for the other pods in the cluster."
+category: network
+severity: high
+track: kubernetes
+level: intermediate
+minutes: 20
+target:
+  namespace: go-api
+  workload: go-api
+prerequisites:
+  platform:
+    - ingress
+  apps:
+    - go-api
+    - echo-server
+detection:
+  name: upstream-reachable-through-the-service
+  type: script
+  script: checks/resolved.sh
+  timeoutSeconds: 40
+expectAlert: LabFaultErrorRate
+
+references:
+  - label: "Kubernetes - Pod's DNS Config"
+    url: "https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#pod-dns-config"
+    note: "What nameservers, searches and options in a pod spec do, and how dnsPolicy None differs from ClusterFirst."
+  - label: "Kubernetes - Pod's DNS Policy"
+    url: "https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#pod-s-dns-policy"
+    note: "ClusterFirst merges the pod's own search domains with the cluster's; None takes only what the pod spec lists."
+  - label: "Kubernetes - Debugging DNS resolution"
+    url: "https://kubernetes.io/docs/tasks/administer-cluster/dns-debugging-resolution/"
+    note: "Reading a pod's resolv.conf and testing a lookup from a throwaway pod."
+  - label: "Go - package net, name resolution"
+    url: "https://pkg.go.dev/net#hdr-Name_Resolution"
+    note: "How the pure Go resolver reads resolv.conf and which names it tries."
+  - label: "resolv.conf(5)"
+    url: "https://man7.org/linux/man-pages/man5/resolv.conf.5.html"
+    note: "The search and ndots settings: when the search list is applied to a name."
+
+snippets:
+  - label: "Put the pod back on the cluster's own DNS settings"
+    description: "Makes the pods use the cluster's resolver and search list again. Apply with: kubectl patch deploy go-api -n go-api --type=json -p <this>"
+    yaml: |
+      [
+        {"op": "add", "path": "/spec/template/spec/dnsPolicy", "value": "ClusterFirst"},
+        {"op": "remove", "path": "/spec/template/spec/dnsConfig"}
+      ]

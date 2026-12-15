@@ -247,6 +247,7 @@ liveness-probe-kill|-n go-api patch deploy go-api --type=json
 missing-secret-key|-n go-api patch deploy go-api --type=strategic
 cpu-throttling|-n go-api set resources deploy/go-api --requests=cpu=50m --limits=cpu=200m
 dns-egress-blocked|-n go-api patch networkpolicy default-deny-egress --type=json
+dns-search-list-overridden|-n go-api patch deploy/go-api --type=json
 postgres-too-many-clients|-n go-api set env deploy/go-api DB_POOL_SIZE=
 rbac-forbidden-serviceaccount|-n go-api patch rolebinding pod-reporter --type=json
 stray-pod-behind-service|-n go-api delete pod go-api-debug --ignore-not-found
