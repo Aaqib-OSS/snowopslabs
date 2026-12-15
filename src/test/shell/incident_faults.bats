@@ -216,6 +216,8 @@ case "$*" in
     [ "${POD_GET:-ok}" = ok ] || exit 1
     printf '%s' "${READY_BODY-{\"status\":\"ready\",\"upstream\":\"ok\",\"database\":\"configured\"\}}"
     ;;
+  # ROOT_GET=fail fails only requests to "/" (postgres-too-many-clients).
+  *"get --raw"*"/proxy/") [ "${POD_GET:-ok}" = ok ] && [ "${ROOT_GET:-ok}" = ok ] || exit 1 ;;
   *"get --raw"*) [ "${POD_GET:-ok}" = ok ] || exit 1 ;;
   *"get svc cart"*"ports[0].port}"*) printf '8080' ;;
 
@@ -1833,6 +1835,22 @@ cart-abc " inject dns-egress-blocked
   PG_USED=96 inject postgres-too-many-clients
   [ "$status" -eq 0 ]
   [ "$(call_count kubectl "client backend")" -gt 1 ] || { echo "moved on with a slot still free"; return 1; }
+}
+
+@test "postgres-too-many-clients: inject sends the later pods away and tries again while every pod still serves" {
+  # Every pod answers: a later pod found a slot, so inject goes back to one pod
+  # and tries again, three times in all, then stops.
+  FAULT_WAIT_SECONDS=6 POD_GET=ok inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  assert_call_count kubectl 3 "scale deploy/cart --replicas=2"
+  # The first pod starts alone once, then once more before each retry.
+  assert_call_count kubectl 3 "scale deploy/cart --replicas=1"
+}
+
+@test "postgres-too-many-clients: inject stops trying once a pod fails its requests" {
+  FAULT_WAIT_SECONDS=6 ROOT_GET=fail inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  assert_call_count kubectl 1 "scale deploy/cart --replicas=2"
 }
 
 @test "postgres-too-many-clients: inject sizes the pool from max_connections and the replica count" {
