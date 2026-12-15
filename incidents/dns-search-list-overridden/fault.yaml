@@ -1,5 +1,5 @@
 name: dns-search-list-overridden
-verified: false
+verified: true
 displayName: "Short upstream name stops resolving: a resolver override in the pod spec"
 description: "go-api has called its upstream by name for weeks without trouble. After this morning's rollout, every request to / fails with a 502 and the app's error says the upstream's host cannot be found. /health answers, every pod is Ready and nothing restarts. The upstream is up and answers when you call it from anywhere else, and DNS works for the other pods in the cluster."
 category: network
