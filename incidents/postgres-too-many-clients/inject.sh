@@ -157,47 +157,69 @@ done
 kubectl -n "$NS" set env "deploy/$DEPLOY" "DB_POOL_SIZE=$POOL" >/dev/null
 kubectl -n "$NS" scale "deploy/$DEPLOY" --replicas=1 >/dev/null
 kubectl -n "$NS" rollout status "deploy/$DEPLOY" --timeout=120s >/dev/null 2>&1 || true
+
 # The server keeps superuser_reserved_connections back for superusers, so the
 # first pod has every slot the app can use once that many short of the limit.
-# A slot left free would go to the next pod, which would then serve. The count
-# leaves out this probe's own session, which closes as soon as it answers.
 RESERVED="$(psql_primary 'show superuser_reserved_connections' 2>/dev/null || true)"
 case "$RESERVED" in '' | *[!0-9]*) RESERVED=3 ;; esac
-waited=0
-while [ "$waited" -lt 150 ]; do
-  USED="$(psql_primary "select count(*) from pg_stat_activity where backend_type = 'client backend' and pid <> pg_backend_pid()" 2>/dev/null || true)"
-  case "$USED" in
-    '' | *[!0-9]*) ;;
-    *) [ "$USED" -lt $((MAX - RESERVED)) ] || break ;;
-  esac
-  sleep 3
-  waited=$((waited + 3))
-done
-kubectl -n "$NS" scale "deploy/$DEPLOY" --replicas="$REPLICAS" >/dev/null
-kubectl -n "$NS" rollout status "deploy/$DEPLOY" --timeout=120s >/dev/null 2>&1 || true
 
-# Requests make the failures visible on the dashboards and fire the page.
-SVC_PORT="$(kubectl -n "$NS" get svc "$DEPLOY" -o 'jsonpath={.spec.ports[0].port}' 2>/dev/null || true)"
-TRAFFIC_PROFILE=steady \
-  TRAFFIC_TARGET="http://$DEPLOY.$NS.svc.cluster.local:${SVC_PORT:-8080}/" \
-  TRAFFIC_RPS="${FAULT_RPS:-10}" \
-  TRAFFIC_DURATION="${FAULT_DURATION:-30m}" \
-  bash "$PROJECT_ROOT/src/services/traffic/start.sh" >/dev/null 2>&1 ||
-  echo "Note: traffic generator not started - run 'labctl traffic start --app $DEPLOY' to see the errors."
-
-# Return once a request to a pod fails, so the first status check sees it.
-# FAULT_WAIT_SECONDS=0 skips the wait.
-WAIT_SECONDS="${FAULT_WAIT_SECONDS:-60}"
-waited=0
-failing=""
-while [ "$waited" -lt "$WAIT_SECONDS" ] && [ -z "$failing" ]; do
-  pods="$(serving_pods)"
-  for pod in $pods; do
-    pod_get_ok "$NS" "$pod" "${POD_PORT:-8080}" "/" || failing="$pod"
-  done
-  if [ -z "$failing" ]; then
+# wait_for_full_pool - wait until the app's sessions take every slot it can
+# use. The count leaves out this probe's own session, which closes at once.
+wait_for_full_pool() {
+  waited=0
+  while [ "$waited" -lt 150 ]; do
+    USED="$(psql_primary "select count(*) from pg_stat_activity where backend_type = 'client backend' and pid <> pg_backend_pid()" 2>/dev/null || true)"
+    case "$USED" in
+      '' | *[!0-9]*) ;;
+      *) [ "$USED" -lt $((MAX - RESERVED)) ] || return 0 ;;
+    esac
     sleep 3
     waited=$((waited + 3))
+  done
+}
+
+# wait_for_failing_pod - succeed once a request to some pod fails.
+# FAULT_WAIT_SECONDS=0 skips the wait.
+wait_for_failing_pod() {
+  [ "${FAULT_WAIT_SECONDS:-60}" -gt 0 ] || return 0
+  waited=0
+  while [ "$waited" -lt "${FAULT_WAIT_SECONDS:-60}" ]; do
+    for pod in $(serving_pods); do
+      pod_get_ok "$NS" "$pod" "${POD_PORT:-8080}" "/" || return 0
+    done
+    sleep 3
+    waited=$((waited + 3))
+  done
+  return 1
+}
+
+# Other sessions (the operator, metrics scrapes) come and go, so a later pod
+# can still find a slot that came free. Then the later pods go and the first
+# pod is given time to take it back, a few times at most.
+attempt=1
+while :; do
+  wait_for_full_pool
+  kubectl -n "$NS" scale "deploy/$DEPLOY" --replicas="$REPLICAS" >/dev/null
+  kubectl -n "$NS" rollout status "deploy/$DEPLOY" --timeout=120s >/dev/null 2>&1 || true
+  if [ "$attempt" -eq 1 ]; then
+    # Requests make the failures visible on the dashboards and fire the page.
+    SVC_PORT="$(kubectl -n "$NS" get svc "$DEPLOY" -o 'jsonpath={.spec.ports[0].port}' 2>/dev/null || true)"
+    TRAFFIC_PROFILE=steady \
+      TRAFFIC_TARGET="http://$DEPLOY.$NS.svc.cluster.local:${SVC_PORT:-8080}/" \
+      TRAFFIC_RPS="${FAULT_RPS:-10}" \
+      TRAFFIC_DURATION="${FAULT_DURATION:-30m}" \
+      bash "$PROJECT_ROOT/src/services/traffic/start.sh" >/dev/null 2>&1 ||
+      echo "Note: traffic generator not started - run 'labctl traffic start --app $DEPLOY' to see the errors."
   fi
+  if wait_for_failing_pod || [ "$attempt" -ge "${FAULT_ATTEMPTS:-3}" ]; then
+    break
+  fi
+  attempt=$((attempt + 1))
+  kubectl -n "$NS" scale "deploy/$DEPLOY" --replicas=1 >/dev/null
+  waited=0
+  while [ "$waited" -lt 60 ] && [ "$(serving_pods | wc -l | tr -d ' ')" -gt 1 ]; do
+    sleep 2
+    waited=$((waited + 2))
+  done
 done
 echo "Done."
