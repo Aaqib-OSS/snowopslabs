@@ -2224,11 +2224,12 @@ STUB
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
 }
 
-@test "stale-upstream-ip fails while the fault is in: the app resolves once and the name gives pod IPs" {
+@test "stale-upstream-ip fails while the fault is in, naming the failing requests and not the cause" {
   upstream_stub
-  check stale-upstream-ip
+  BAD_EVERY=1 check stale-upstream-ip
   [ "$status" -ne 0 ]
-  [[ "$output" == *"looks up inventory.shop.svc.cluster.local once"* ]] || false
+  [[ "$output" == *"10 of 10 requests"*"failed"* ]] || false
+  [[ "$output" != *"once"* ]] || false
 }
 
 @test "stale-upstream-ip fails the wrong fix: the app restarted and the settings left as they were" {
@@ -2236,7 +2237,7 @@ STUB
   # A restart gives the new pods the current IP, so every request is answered.
   check stale-upstream-ip
   [ "$status" -ne 0 ]
-  [[ "$output" == *"until the upstream's pod is replaced again"* ]] || false
+  [[ "$output" == *"requests work now"*"looks up inventory.shop.svc.cluster.local once"* ]] || false
 }
 
 @test "stale-upstream-ip fails the wrong fix: UPSTREAM_URL removed" {

@@ -8,12 +8,14 @@ to the app. Then call the upstream yourself, from a pod that is not the app, wit
 Does it answer? What does the app log when its call fails?
 
 ## Hint 2
-The app's log line for the failed call ends with the address it dialled:
-`dial tcp 10.42.x.x:8080: connect: connection refused`. Compare that address with
-the IP of the upstream's pod now (`kubectl -n {{.WorkloadNamespace}} get pods -o wide`) and with what the
-name resolves to (`nslookup` from the probe pod). The name gives the new IP, and
-the app is dialling another one. When did the upstream's pod last change, and
-when did the app last start?
+Look at the app's log from the top, not only the failures:
+`kubectl -n {{.WorkloadNamespace}} logs deploy/{{.WorkloadName}} | head`. When it starts, it logs the
+upstream and the address it will use. Its failures end in `connection refused`
+or a timeout (behind a service mesh sidecar, a 503 from the proxy). Compare that
+address with the IP of the upstream's pod now
+(`kubectl -n {{.WorkloadNamespace}} get pods -o wide`) and with what the name resolves to (`nslookup`
+from the probe pod). When did the upstream's pod last change, and when did the
+app last start?
 
 ## Hint 3
 The app looked the name up once and kept the answer. That is safe when the name

@@ -1,5 +1,5 @@
 name: liveness-checks-dependency
-verified: false
+verified: true
 displayName: "Maintenance window takes the whole app down"
 description: "The platform team announced a Postgres maintenance window, and the database is unreachable from {{.WorkloadName}} while it runs. The window is planned and stays open until it ends. Pages that never touch the database, such as /version, should keep answering. Instead the whole app is down: every pod restarts about once a minute and the Service has no endpoints for long stretches. Nothing was deployed."
 category: workload

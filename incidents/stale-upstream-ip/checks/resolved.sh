@@ -79,16 +79,6 @@ if [ -z "$BACKENDS" ] || printf '%s\n' "$BACKENDS" | grep -v -q -e "^pod/$UPSTRE
   exit 1
 fi
 
-# A headless Service gives out pod IPs. An app that keeps the first answer
-# keeps an address that is gone after the upstream's next redeploy.
-RESOLVE="$(env_value UPSTREAM_RESOLVE .value)"
-if [ "$RESOLVE" = once ] && [ "$CLUSTER_IP" = None ]; then
-  echo "FAIL: $NS/$DEPLOY looks up $HOST once, at start, and the name gives out pod IPs." >&2
-  echo "  It works until the upstream's pod is replaced again. Make it look the name up on every request, or call a Service with a stable IP." >&2
-  echo "  Stuck? 'labctl incident hint' walks you in." >&2
-  exit 1
-fi
-
 PORT="$(kubectl -n "$NS" get svc "$DEPLOY" -o 'jsonpath={.spec.ports[0].port}' 2>/dev/null || true)"
 if [ -z "$PORT" ]; then
   echo "FAIL: could not read the port of Service $NS/$DEPLOY to send requests to." >&2
@@ -121,4 +111,15 @@ if [ "$failed" -gt 0 ]; then
   echo "  The upstream is healthy when called from another pod, so look at how the app reaches it." >&2
   exit 1
 fi
+# Checked after the requests, so a learner still chasing the outage sees the
+# symptom. A headless Service gives out pod IPs. An app that keeps the first answer
+# keeps an address that is gone after the upstream's next redeploy.
+RESOLVE="$(env_value UPSTREAM_RESOLVE .value)"
+if [ "$RESOLVE" = once ] && [ "$CLUSTER_IP" = None ]; then
+  echo "FAIL: requests work now, but $NS/$DEPLOY looks up $HOST once, at start, and the name gives out pod IPs." >&2
+  echo "  It breaks again the next time the upstream's pod is replaced. Make it look the name up on every request, or call a Service with a stable IP." >&2
+  echo "  Stuck? 'labctl incident hint' walks you in." >&2
+  exit 1
+fi
+
 echo "OK: $REQUESTS of $REQUESTS requests to $NS/$DEPLOY reached its upstream, which it reaches through $HOST."

@@ -1,5 +1,5 @@
 name: stale-upstream-ip
-verified: false
+verified: true
 displayName: "Connection refused: the app keeps dialling an address that is gone"
 description: "The inventory team redeployed their service this morning, and since then every request to {{.WorkloadName}} that needs it fails with a 502: connection refused, or a timeout. The name still resolves, and it resolves to the new pod. The service is healthy, and calling it from any other pod works. {{.WorkloadName}} itself is Ready and has not restarted."
 category: network

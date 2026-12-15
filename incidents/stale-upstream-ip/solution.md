@@ -19,9 +19,9 @@ call the upstream, and it does not restart. The page is `LabFaultErrorRate`.
 
 ```bash
 curl -s http://{{.WorkloadName}}.{{.IngressURLSuffix}}/
-# {"error":"upstream: Get \"http://inventory...:8080/\": dial tcp 10.42.1.17:8080: connect: connection refused"}
-kubectl -n {{.WorkloadNamespace}} get pods -o wide                 # inventory has another IP than the one dialled
-kubectl -n {{.WorkloadNamespace}} logs deploy/{{.WorkloadName}} | grep upstream
+# 502: the app's call to inventory fails (connection refused or a timeout; a 503 behind a mesh sidecar)
+kubectl -n {{.WorkloadNamespace}} logs deploy/{{.WorkloadName}} | grep upstream   # first line: "upstream resolved once" and the address it kept
+kubectl -n {{.WorkloadNamespace}} get pods -o wide                 # inventory has another IP than the one kept
 kubectl -n {{.WorkloadNamespace}} get svc inventory                # CLUSTER-IP None: headless
 kubectl -n {{.WorkloadNamespace}} run probe --rm -it --restart=Never --image=busybox -- nslookup inventory
 kubectl -n {{.WorkloadNamespace}} run probe --rm -it --restart=Never --image=busybox -- wget -qO- -T 3 http://inventory:8080/
