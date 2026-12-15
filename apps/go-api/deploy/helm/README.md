@@ -91,6 +91,8 @@ Edit `values.yaml` to customize:
 | `upstreamURL` | `""` | Sets `UPSTREAM_URL`: a dependency `/` and `/ready` call |
 | `startupDelaySeconds` | `0` | Sets `STARTUP_DELAY_SECONDS`: wait before listening |
 | `cpuWorkMs` | `0` | Sets `CPU_WORK_MS`: CPU work per request to `/` |
+| `database.secretName` | `""` | Sets `DATABASE_URL` from the key `DATABASE_URL` of this Secret in the app's namespace |
+| `database.poolSize` | `""` | Sets `DB_POOL_SIZE`: connections each replica opens to the database |
 
 ### Using Custom Values
 

@@ -52,7 +52,7 @@ a release for the wrong CPU.
 - `READINESS_FAILURE` - Simulate readiness failures (default: `false`)
 - `SHUTDOWN_TIMEOUT` - Graceful shutdown timeout (default: `30s`)
 
-Three behaviour switches exist for faults and scenarios. Each is off by
+Five behaviour switches exist for faults and scenarios. Each is off by
 default, and the app behaves exactly as above until one is set:
 
 - `UPSTREAM_URL` - a dependency `/` and `/ready` call on every request. When
@@ -67,7 +67,25 @@ default, and the app behaves exactly as above until one is set:
 - `CPU_WORK_MS` - CPU work `/` does per request, measured in milliseconds of
   an unthrottled core at startup. Under a CPU limit the same work takes longer.
 
-The chart sets them with `upstreamURL`, `startupDelaySeconds` and `cpuWorkMs`.
+- `DATABASE_URL` - a Postgres connection URL. When set, `/` runs `SELECT 1`
+  through a connection pool (3s limit) and adds `"database":"ok"` to its
+  answer. When the query fails, `/` answers 500 with the driver's error
+  (`{"error":"database: ..."}`) and logs it, including Postgres' own text such
+  as `FATAL: sorry, too many clients already (SQLSTATE 53300)`. `/health` and
+  `/ready` do not query the database, so a database outage does not take every
+  replica out of the Service; `/ready` only reports `"database":"configured"`.
+- `DB_POOL_SIZE` - connections each replica opens to the database and keeps
+  (default `5`, whole number of 1 or more; the app exits with a message that
+  says what to set when it is not). The pool is fixed-size, minimum and
+  maximum alike, so the server sees `DB_POOL_SIZE` times the replica count in
+  connections. Opening the pool does not wait for Postgres: the app serves
+  while the server refuses connections, and the pool retries every 5 seconds.
+  `/metrics` reports the pool as `db_client_connection_count{state="used"|"idle"}`
+  and `db_client_connection_max`.
+
+The chart sets them with `upstreamURL`, `startupDelaySeconds`, `cpuWorkMs`,
+`database.secretName` (a Secret with the key `DATABASE_URL`) and
+`database.poolSize`.
 
 `RESPONSE_CACHE_MB` (chart value `responseCacheMb`, 8 by default) is how
 much memory `/` spends keeping its most recent responses, 16 KiB each. Memory

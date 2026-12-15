@@ -62,6 +62,11 @@ var (
 	// so the app's memory climbs with the traffic it serves until the cap.
 	responses = newResponseCache(getIntEnv("RESPONSE_CACHE_MB", 0))
 
+	// DATABASE_URL is a Postgres the app queries on "/". DB_POOL_SIZE is the
+	// connections each replica opens to it and keeps.
+	databaseURL = getEnv("DATABASE_URL", "")
+	db          database
+
 	upstreamClient = &http.Client{}
 	// upstreamTimeout bounds the call "/" makes. It stays under the server's
 	// write timeout, so the client gets the app's 502 and its error rather
@@ -153,6 +158,16 @@ func main() {
 		calibrateWork()
 	}
 
+	var dbErr error
+	if db, dbErr = configureDatabase(context.Background(), databaseURL, os.Getenv("DB_POOL_SIZE")); dbErr != nil {
+		logger.Error("invalid database configuration", "error", dbErr)
+		os.Exit(1)
+	}
+	if db != nil {
+		defer db.close()
+		prometheus.MustRegister(newPoolCollector(db))
+	}
+
 	// Routes
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", handleHealth)
@@ -199,7 +214,7 @@ func main() {
 
 	go func() {
 		logger.Info("server starting", "port", port, "service", serviceName, "simulateFailure", simulateFailure.Load(),
-			"upstream", upstreamURL, "cpuWorkMs", cpuWorkMS)
+			"upstream", upstreamURL, "cpuWorkMs", cpuWorkMS, "database", db != nil)
 		if otelEndpoint != "" {
 			logger.Info("tracing enabled", "endpoint", otelEndpoint)
 		}
@@ -286,6 +301,14 @@ func handleRoot(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		body["upstreamStatus"] = code
+	}
+	if db != nil {
+		if err := db.ping(ctx); err != nil {
+			logger.Warn("database query failed", "error", err)
+			respondJSON(w, http.StatusInternalServerError, map[string]string{"error": "database: " + err.Error()})
+			return
+		}
+		body["database"] = "ok"
 	}
 	encoded, _ := json.Marshal(body)
 	responses.add(encoded)
@@ -434,6 +457,11 @@ func handleReady(w http.ResponseWriter, r *http.Request) {
 			logger.Warn("upstream check failed", "upstream", upstreamURL, "error", err)
 			body["upstream"] = err.Error()
 		}
+	}
+	// Only whether a database is set: a database outage must not take every
+	// replica out of the Service.
+	if db != nil {
+		body["database"] = "configured"
 	}
 	respondJSON(w, http.StatusOK, body)
 }
