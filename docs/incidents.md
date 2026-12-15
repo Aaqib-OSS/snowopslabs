@@ -61,6 +61,7 @@ you want it.
 | `tls-cert-renewal-failed` | high | Users get certificate errors on the app's HTTPS host: the certificate has expired. Every pod is Ready, the app answers, and cert-manager was supposed to renew it. |
 | `envoy-upstream-reset` | high | Calls to the canary Service from the meshed load client fail with a 502 from the proxy (`upstream connect error or disconnect/reset before headers`). Every pod is Ready, nothing restarted and the app logs no errors. Needs the `mesh-traffic-management` scenario. |
 | `stale-upstream-ip` | high | Since the upstream team redeployed, every request that needs their service fails with a 502, connection refused or a timeout. The name resolves to the new pod and the service answers from any other pod, and the app is Ready and has not restarted. |
+| `dns-search-list-overridden` | high | Every request that calls the upstream fails with 502 and the error says the upstream's host was not found. `/health` answers, every pod is Ready, and the upstream and cluster DNS are fine for other pods. |
 
 ### Resources
 

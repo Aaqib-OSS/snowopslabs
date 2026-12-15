@@ -54,6 +54,7 @@ var shippedFaults = []string{
 	"cpu-throttling",
 	"crashloop-bad-config",
 	"dns-egress-blocked",
+	"dns-search-list-overridden",
 	"envoy-upstream-reset",
 	"exec-format-error",
 	"helm-release-stuck",
@@ -130,6 +131,7 @@ case "$*" in
   *"get cluster lab-postgres"*"currentPrimary"*) printf 'lab-postgres-1' ;;
   *" exec "*"show max_connections"*) echo 100 ;;
   *" exec "*"pg_stat_activity"*) echo 97 ;;
+  *"get svc kube-dns"*) printf '10.43.0.10' ;;
   *"get clusterissuer lab-ca-issuer"*"spec.ca.secretName"*) printf 'lab-ca-secret' ;;
   *"get secret lab-ca-secret"*'tls\.crt'*) lab_ca; base64 < "$STUB_CA_DIR/ca.crt" | tr -d '\n' ;;
   *"get secret lab-ca-secret"*'tls\.key'*) lab_ca; base64 < "$STUB_CA_DIR/ca.key" | tr -d '\n' ;;

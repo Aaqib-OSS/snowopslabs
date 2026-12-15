@@ -2067,6 +2067,29 @@ case "$*" in
     ;;
   *"get cm cart-settings"*"jsonpath"*) printf 'log_level: info' ;;
   *"get cm cart-settings"*) [ -z "${CM_GONE-}" ] || exit 1 ;;
+# ── dns-search-list-overridden ────────────────────────────────────────────────
+
+# RECORDED is the service the fault's record names, UPSTREAM the app's
+# UPSTREAM_URL, BODY what "/" answers through the Service, GET=fail makes every
+# request fail and GET_FAILS_AT=<n> only the n-th, and CLUSTER=down a cluster
+# that does not answer.
+dns_search_stub() {
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *"get configmap labfault-dns-search-list-overridden"*"data.upstream-host}"*) printf '%s' "${RECORDED-echo-server.echo-server}" ;;
+  *'env[?(@.name=="UPSTREAM_URL")].value}'*) printf '%s' "${UPSTREAM-http://echo-server.echo-server:8080/}" ;;
+  *"get svc cart"*"ports[0].port}"*)
+    [ "${CLUSTER:-up}" = up ] || exit 1
+    printf '%s' "${SVC_PORT-8080}"
+    ;;
+  *"get --raw /api/v1/namespaces/shop/services/cart:8080/proxy/"*)
+    [ "${CLUSTER:-up}" = up ] || exit 1
+    [ "${GET:-ok}" = ok ] || exit 1
+    echo x >>"$STUB_DIR/raw.calls"
+    [ "$(wc -l <"$STUB_DIR/raw.calls" | tr -d ' ')" != "${GET_FAILS_AT:-0}" ] || exit 1
+    printf '%s' "${BODY-{\"service\":\"cart\",\"upstreamStatus\":200\}}"
+    ;;
+  *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
   *"get deploy"*"jsonpath={.spec.replicas}"*)
     [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
     echo "${REPLICAS:-2}"
@@ -2101,6 +2124,7 @@ case "$*" in
   *"get --raw"*) [ "${POD_GET:-ok}" = ok ] || exit 1 ;;
   *" exec "*"test -e /app/"*) [ -z "${HIDDEN-}" ] || exit 1 ;;
   *" exec "*" cat "*) printf '%s\n' "${POD_FILE-log_level: info}" ;;
+  *"get pods"*) echo "cart-abc   true   <none>   0" ;;
 esac
 STUB
 }
@@ -2461,4 +2485,104 @@ exit 1
 STUB
   check configmap-mount-shadows-dir
   [[ "$status" -ne 0 && "$output" == *"not found"* ]] || false
+@test "dns-search-list-overridden passes when requests through the Service reach the upstream by its short name" {
+  dns_search_stub
+  check dns-search-list-overridden
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"answered 5 requests through its Service"* ]] || false
+}
+
+@test "dns-search-list-overridden fails while the fault is in: requests through the Service fail" {
+  dns_search_stub
+  GET=fail check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"through Service shop/cart still fails"* ]] || false
+}
+
+@test "dns-search-list-overridden fails the wrong fix: a restart alone leaves the same requests failing" {
+  dns_search_stub
+  ROLLED_OUT=yes READY=2 GET=fail check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+}
+
+@test "dns-search-list-overridden fails when only some requests through the Service succeed" {
+  dns_search_stub
+  GET_FAILS_AT=4 check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+}
+
+@test "dns-search-list-overridden passes the upstream addressed by its full name, with or without the trailing dot" {
+  dns_search_stub
+  for url in http://echo-server.echo-server.svc.cluster.local:8080/ http://echo-server.echo-server.svc.cluster.local.:8080/ http://echo-server.echo-server.svc/; do
+    UPSTREAM="$url" check dns-search-list-overridden
+    [ "$status" -eq 0 ] || { echo "$url: $output"; return 1; }
+  done
+}
+
+@test "dns-search-list-overridden fails the wrong fix: the upstream call removed" {
+  dns_search_stub
+  UPSTREAM="" check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  [[ "$output" == *'UPSTREAM_URL is ""'* ]] || false
+}
+
+@test "dns-search-list-overridden fails the wrong fix: the upstream call removed in an app that still answers 200" {
+  dns_search_stub
+  UPSTREAM="" BODY='{"service":"cart"}' check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+}
+
+@test "dns-search-list-overridden fails the wrong fix: the upstream addressed by IP" {
+  dns_search_stub
+  UPSTREAM=http://10.43.207.135:8080/ check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no longer calls its upstream echo-server.echo-server by name"* ]] || false
+}
+
+@test "dns-search-list-overridden fails an app pointed at some other host" {
+  dns_search_stub
+  UPSTREAM=http://echo-server.other:8080/ check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  UPSTREAM=http://echo-server.echo-servers.svc/ check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+}
+
+@test "dns-search-list-overridden fails an app that answers without calling its upstream" {
+  dns_search_stub
+  BODY='{"service":"cart"}' check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"answers without calling its upstream"* ]] || false
+}
+
+@test "dns-search-list-overridden passes a healthy lab with no record" {
+  dns_search_stub
+  RECORDED="" UPSTREAM="" BODY='{"service":"cart"}' check dns-search-list-overridden
+  [ "$status" -eq 0 ]
+}
+
+@test "dns-search-list-overridden fails with a reason when the cluster does not answer" {
+  dns_search_stub
+  CLUSTER=down check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"could not read the port of Service shop/cart"* ]] || false
+}
+
+@test "dns-search-list-overridden fails with a reason when the Service has no port" {
+  dns_search_stub
+  SVC_PORT="" check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"could not read the port of Service shop/cart"* ]] || false
+}
+
+@test "dns-search-list-overridden fails while the rollout has not completed, or scaled to zero, or gone" {
+  dns_search_stub
+  ROLLED_OUT=no READY=0 check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"rollout of shop/cart has not completed"* ]] || false
+  REPLICAS=0 check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"scaled to 0 replicas"* ]] || false
+  DEPLOY_EXISTS=no check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"deployment shop/cart not found"* ]] || false
 }
