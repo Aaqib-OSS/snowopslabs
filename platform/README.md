@@ -304,7 +304,7 @@ CHART="repo/chart-name"
 
 echo "Installing $RELEASE_NAME..."
 helm repo add myrepo https://charts.example.com
-helm repo update
+helm repo update myrepo
 
 kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
 

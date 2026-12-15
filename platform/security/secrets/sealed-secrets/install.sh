@@ -12,7 +12,7 @@ kubectl create namespace $NAMESPACE --dry-run=client -o yaml | kubectl apply -f 
 # Add Helm repo and update
 echo "Adding Sealed Secrets Helm repository..."
 helm repo add sealed-secrets https://bitnami-labs.github.io/sealed-secrets >/dev/null 2>&1 || true
-helm repo update
+helm repo update sealed-secrets
 
 # Install or upgrade Sealed Secrets controller
 echo "Installing Sealed Secrets chart..."

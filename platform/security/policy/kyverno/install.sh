@@ -14,7 +14,7 @@ kubectl create namespace $NAMESPACE --dry-run=client -o yaml | kubectl apply -f 
 # Add Helm repo and update
 echo "Adding Kyverno Helm repository..."
 helm repo add kyverno https://kyverno.github.io/kyverno/ >/dev/null 2>&1 || true
-helm repo update
+helm repo update kyverno
 
 # Install or upgrade Kyverno
 echo "Installing Kyverno chart..."

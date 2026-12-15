@@ -13,7 +13,7 @@ echo "Installing Nginx Ingress Controller..."
 # Add Helm repo and update
 echo "Adding ingress-nginx Helm repository..."
 helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx >/dev/null 2>&1 || true
-helm repo update
+helm repo update ingress-nginx
 
 # Install or upgrade Nginx Ingress Controller
 echo "Installing ingress-nginx chart..."
