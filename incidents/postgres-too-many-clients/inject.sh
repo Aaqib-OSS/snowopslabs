@@ -120,7 +120,14 @@ if [ "$SECRET_EXISTED" = no ]; then
 fi
 kubectl -n "$NS" set env "deploy/$DEPLOY" "--from=secret/$SECRET" --keys=DATABASE_URL >/dev/null
 kubectl -n "$NS" set env "deploy/$DEPLOY" "DB_POOL_SIZE=$BASELINE_POOL" >/dev/null
-kubectl -n "$NS" rollout status "deploy/$DEPLOY" --timeout=120s >/dev/null 2>&1 || true
+# The image probe below must reach a pod of the new spec, so the rollout has
+# to finish first.
+if ! kubectl -n "$NS" rollout status "deploy/$DEPLOY" --timeout=180s >/dev/null 2>&1; then
+  echo "ERROR: $NS/$DEPLOY did not finish rolling out onto the database within 180s." >&2
+  echo "  Check its pods: kubectl -n $NS get pods. Undoing the change..." >&2
+  bash "$SCRIPT_DIR/resolve.sh" >/dev/null 2>&1 || true
+  exit 1
+fi
 
 # An image older than the database setting ignores it, and the fault would
 # never take effect. Its /ready reports a database field when one is set.

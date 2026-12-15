@@ -135,8 +135,8 @@ exit 0
 
 // stubTools stand in for the other binaries fault scripts call, so no test
 // reaches a real Helm release or Docker daemon. helm reports one deployed
-// revision; docker reports every container stopped, as one running a binary
-// built for another CPU architecture is.
+// revision; docker reports every container stopped by an exec format error,
+// as one running a binary built for another CPU architecture is.
 var stubTools = map[string]string{
 	"helm": `#!/usr/bin/env bash
 echo "helm $*" >> "$KUBECTL_LOG.tools"
@@ -146,6 +146,7 @@ exit 0
 	"docker": `#!/usr/bin/env bash
 echo "docker $*" >> "$KUBECTL_LOG.tools"
 [ "$1" != inspect ] || echo false
+[ "$1" != logs ] || echo "exec ./app: exec format error"
 exit 0
 `,
 	"k3d":  "#!/usr/bin/env bash\nexit 0\n",

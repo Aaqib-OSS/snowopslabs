@@ -48,8 +48,8 @@ while [ "$waited" -lt "$WAIT_SECONDS" ]; do
   CLIENT="$(kubectl -n "$NS" get pods -l "app=$APP-canary-client" --field-selector=status.phase=Running \
     -o 'jsonpath={.items[0].metadata.name}' 2>/dev/null || true)"
   [ -n "$CLIENT" ] || break
-  kubectl -n "$NS" exec "$CLIENT" -c istio-proxy -- \
-    curl -s -f -o /dev/null --max-time 3 "http://$SVC.$NS.svc.cluster.local:${PORT:-80}/" >/dev/null 2>&1 || break
+  kubectl -n "$NS" exec "$CLIENT" -c k6 -- \
+    wget -q -O /dev/null -T 3 "http://$SVC.$NS.svc.cluster.local:${PORT:-80}/" >/dev/null 2>&1 || break
   sleep 3
   waited=$((waited + 3))
 done

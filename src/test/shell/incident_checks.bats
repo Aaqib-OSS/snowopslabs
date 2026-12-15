@@ -1505,7 +1505,7 @@ STUB
 
 # SVC_EXISTS, ENDPOINTS (addresses), POD_LIST (pods behind the Service, one
 # "<pod>=<containers>" per line), CLIENT (the meshed load client's pod) and
-# CURL and WGET (where its containers have them) describe the lab. MESH_CODE is the status
+# WGET (where its k6 container has it) describe the lab. MESH_CODE is the status
 # every request gets; MESH_FLAKY fails every fourth request.
 mesh_stub() {
   stub_script kubectl <<'STUB'
@@ -1515,19 +1515,17 @@ case "$*" in
   *"get endpoints cart-canary"*) printf '%s' "${ENDPOINTS-10.42.0.7}" ;;
   *"get pods"*"app=cart-canary-client"*) printf '%s' "${CLIENT-cart-canary-client-abc}" ;;
   *"get pods"*"app=cart-canary"*) printf '%s\n' "${POD_LIST-cart-v1-abc=cart istio-proxy}" ;;
-  *"exec"*"-c istio-proxy"*"command -v curl"*) printf '%s' "${CURL-/usr/bin/curl}" ;;
   *"exec"*"-c k6"*"command -v wget"*) printf '%s' "${WGET-/usr/bin/wget}" ;;
-  *"exec"*)
+  *"exec"*" wget "*)
     code="${MESH_CODE-200}"
     if [ -n "${MESH_FLAKY-}" ]; then
       echo x >>"$STUB_DIR/requests"
       [ $(($(wc -l <"$STUB_DIR/requests") % 4)) -ne 0 ] || code=502
     fi
-    case "$*" in
-      *" curl "*) printf '%s' "$code" ;;
-      *) [ "$code" = 200 ] || exit 1 ;;
-    esac
+    printf '  HTTP/1.1 %s X\n' "$code"
+    [ "$code" = 200 ] || exit 1
     ;;
+  *"exec"*) exit 1 ;;
 esac
 STUB
 }
@@ -1536,14 +1534,14 @@ STUB
   mesh_stub
   check envoy-upstream-reset
   [ "$status" -eq 0 ]
-  assert_call_count kubectl 10 "-c istio-proxy -- curl -s -o /dev/null"
+  assert_call_count kubectl 10 "exec cart-canary-client-abc -c k6 -- wget -S -q -O /dev/null"
 }
 
-@test "envoy-upstream-reset passes with the k6 container's wget when the sidecar has no curl" {
+@test "envoy-upstream-reset sends its requests through the client's sidecar, never from the sidecar itself" {
   mesh_stub
-  CURL="" check envoy-upstream-reset
+  check envoy-upstream-reset
   [ "$status" -eq 0 ]
-  assert_called kubectl "exec cart-canary-client-abc -c k6 -- wget"
+  refute_called kubectl "-c istio-proxy"
 }
 
 @test "envoy-upstream-reset fails while the fault is in: the mesh answers 502" {
@@ -1553,9 +1551,6 @@ STUB
   [[ "$output" == *"10 of 10 requests"* ]] || false
   [[ "$output" == *"did not return 200 (last: HTTP 502)"* ]] || false
   [[ "$output" != *appProtocol* && "$output" != *grpc* ]] || false
-  CURL="" MESH_CODE=502 check envoy-upstream-reset
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"10 of 10 requests"* ]] || false
 }
 
 @test "envoy-upstream-reset fails when only some requests succeed" {
@@ -1601,9 +1596,9 @@ STUB
 
 @test "envoy-upstream-reset fails with a reason when the client has no tool to send a request" {
   mesh_stub
-  CURL="" WGET="" check envoy-upstream-reset
+  WGET="" check envoy-upstream-reset
   [ "$status" -ne 0 ]
-  [[ "$output" == *"neither curl in istio-proxy nor wget in k6"* ]] || false
+  [[ "$output" == *"has no wget in its k6 container"* ]] || false
 }
 
 # ── helm-release-stuck ────────────────────────────────────────────────────────

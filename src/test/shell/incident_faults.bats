@@ -28,6 +28,7 @@ setup() {
   # A wrong-architecture binary exits as soon as it starts; emulated_arch
   # prepends an exception for an architecture this Docker runs through an emulator.
   stub_when docker "inspect -f {{.State.Running}}" 0 false
+  stub_when docker "logs release-check-" 0 "exec ./app: exec format error"
   # exec-format-error builds the app from source it finds here.
   export APP_SOURCE_DIR="$BATS_FILE_TMPDIR/src-cart"
   mkdir -p "$APP_SOURCE_DIR"
@@ -307,7 +308,7 @@ tls-cert-renewal-failed|-n shop create secret tls cart-tls-secret
 rbac-forbidden-serviceaccount|-n shop patch rolebinding pod-reporter --type=json
 stray-pod-behind-service|run cart-debug
 envoy-upstream-reset|-n shop patch svc cart-canary --type=json
-helm-release-stuck|-n shop apply -f -
+helm-release-stuck|-n shop create -f -
 exec-format-error|set image deploy/cart
 EOF
 }
@@ -724,6 +725,16 @@ emulated_arch() {
   assert_called docker "build --build-arg GOARCH=riscv64"
   assert_called docker "rm -f release-check-amd64-"
   assert_called kubectl "set image deploy/cart"
+}
+
+@test "exec-format-error: inject passes over a build that stops for any reason but an exec format error" {
+  # The amd64 build runs under emulation and exits on its own: not the fault.
+  local rules="$STUB_DIR/spec/docker/rules"
+  { printf 'logs release-check-amd64-\t0\tpanic: no config\n'; cat "$rules"; } >"$rules.new"
+  mv "$rules.new" "$rules"
+  NODE1_ARCH=arm64 inject exec-format-error
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  assert_called docker "build --build-arg GOARCH=riscv64"
 }
 
 @test "exec-format-error: inject stops and leaves the lab as it was when every architecture is emulated" {
@@ -1801,6 +1812,14 @@ cart-abc " inject dns-egress-blocked
   [ -n "$zero" ] && [ "$zero" -lt "$big" ] && [ "$big" -lt "$one" ] && [ "$one" -lt "$two" ]
 }
 
+@test "postgres-too-many-clients: inject undoes itself when the app does not finish rolling out onto the database" {
+  FAIL_ON="rollout status" inject postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"did not finish rolling out"* ]] || false
+  [[ "$output" != *"predates DATABASE_URL"* ]] || false
+  refute_called kubectl "DB_POOL_SIZE=130"
+}
+
 @test "postgres-too-many-clients: inject starts the other pods only once the first holds every slot the app can use" {
   # 97 of 100 is every slot a non-superuser can take: the wait ends at once.
   PG_USED=97 inject postgres-too-many-clients
@@ -2504,7 +2523,8 @@ STUB
 @test "envoy-upstream-reset: inject waits for a request from the load client to fail" {
   FAULT_WAIT_SECONDS=3 inject envoy-upstream-reset
   [ "$status" -eq 0 ]
-  assert_called kubectl "exec cart-canary-client-abc -c istio-proxy -- curl"
+  assert_called kubectl "exec cart-canary-client-abc -c k6 -- wget"
+  refute_called kubectl "-c istio-proxy"
 }
 
 @test "envoy-upstream-reset: resolve puts the recorded ports back" {
@@ -2565,19 +2585,22 @@ STUB
 # applied_release prints the release payload of the Secret inject applied,
 # decoded back to JSON the way Helm reads it.
 applied_release() {
-  awk '$1 == "release:" { print $2 }' "$STUB_DIR/applied.yaml" | tail -1 |
+  awk '$1 == "release:" { print $2 }' "$STUB_DIR/created.yaml" | tail -1 |
     base64 -d | base64 -d | gunzip
 }
 
 @test "helm-release-stuck: inject adds the next revision as a pending-upgrade release Secret" {
   inject helm-release-stuck
   [ "$status" -eq 0 ]
-  grep -q '^  name: sh.helm.release.v1.cart.v3$' "$STUB_DIR/applied.yaml"
-  grep -q '^type: helm.sh/release.v1$' "$STUB_DIR/applied.yaml"
-  grep -q '^    owner: helm$' "$STUB_DIR/applied.yaml"
-  grep -q '^    name: cart$' "$STUB_DIR/applied.yaml"
-  grep -q '^    status: pending-upgrade$' "$STUB_DIR/applied.yaml"
-  grep -q '^    version: "3"$' "$STUB_DIR/applied.yaml"
+  grep -q '^  name: sh.helm.release.v1.cart.v3$' "$STUB_DIR/created.yaml"
+  grep -q '^type: helm.sh/release.v1$' "$STUB_DIR/created.yaml"
+  grep -q '^    owner: helm$' "$STUB_DIR/created.yaml"
+  grep -q '^    name: cart$' "$STUB_DIR/created.yaml"
+  grep -q '^    status: pending-upgrade$' "$STUB_DIR/created.yaml"
+  grep -q '^    version: "3"$' "$STUB_DIR/created.yaml"
+  # create, not apply: apply copies the payload into a last-applied annotation.
+  assert_called kubectl "-n shop create -f -"
+  refute_called kubectl "-n shop apply -f -"
 }
 
 @test "helm-release-stuck: the payload inject writes is the deployed release set to pending-upgrade at the next version" {
@@ -2615,7 +2638,7 @@ applied_release() {
 @test "helm-release-stuck: inject numbers the pending revision after the highest one, whatever its status" {
   HELM_DEPLOYED=2 HELM_HIGHEST=4 inject helm-release-stuck
   [ "$status" -eq 0 ]
-  grep -q '^  name: sh.helm.release.v1.cart.v5$' "$STUB_DIR/applied.yaml"
+  grep -q '^  name: sh.helm.release.v1.cart.v5$' "$STUB_DIR/created.yaml"
   [[ "$(applied_release)" == *',"version":5,"namespace"'* ]] || false
 }
 

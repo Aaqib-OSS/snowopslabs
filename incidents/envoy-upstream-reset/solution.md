@@ -19,7 +19,7 @@ logs nothing, because the bad request never reaches its handler.
 kubectl -n {{.WorkloadNamespace}} get pods                                        # Running, Ready, no restarts
 kubectl -n {{.WorkloadNamespace}} logs deploy/{{.WorkloadName}}-v1 -c {{.WorkloadName}} --tail=20              # no errors
 # Prometheus: sum by (response_code, response_flags) (rate(istio_requests_total{destination_service_name="{{.WorkloadName}}-canary",reporter="destination"}[2m]))   # 502, flag UPE
-kubectl -n {{.WorkloadNamespace}} exec deploy/{{.WorkloadName}}-canary-client -c istio-proxy -- curl -s -i http://{{.WorkloadName}}-canary/    # 502, server: istio-envoy
+kubectl -n {{.WorkloadNamespace}} exec deploy/{{.WorkloadName}}-canary-client -c k6 -- wget -S -O - http://{{.WorkloadName}}-canary/    # 502, server: istio-envoy
 kubectl -n {{.WorkloadNamespace}} get svc {{.WorkloadName}}-canary -o yaml                       # appProtocol: grpc on an HTTP port  <- the tell
 ```
 

@@ -5,8 +5,9 @@ The 502 and its body come from a proxy, not from the app: the app's logs show
 no error and every pod is Ready. Look at what the mesh recorded. In Prometheus,
 `istio_requests_total` for `destination_service_name="{{.WorkloadName}}-canary"` with
 `response_code="502"` carries a `response_flags` label (the mesh dashboard in
-Grafana shows the same traffic). To see a failing response yourself, run
-`curl -s -i http://{{.WorkloadName}}-canary` inside the `istio-proxy` container of a pod.
+Grafana shows the same traffic). To see a failing response yourself, send one from the load client, whose
+sidecar carries it:
+`kubectl -n {{.WorkloadNamespace}} exec deploy/{{.WorkloadName}}-canary-client -c k6 -- wget -S -O - http://{{.WorkloadName}}-canary`.
 
 ## Hint 2
 The flag says the connection between the sidecar and the app was reset before

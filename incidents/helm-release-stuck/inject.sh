@@ -69,7 +69,9 @@ BASE_UID="$(kubectl -n "$NS" get secret "$BASE" -o 'jsonpath={.metadata.uid}' 2>
 echo "Applying a release update to $NS/$REL..."
 fault_state_save "$FAULT" "release=$REL" "namespace=$NS" "revision=$DEPLOYED" \
   "pending=$PENDING_NAME" "uid=$BASE_UID"
-kubectl -n "$NS" apply -f - >/dev/null <<YAML
+# create, not apply: apply would copy the payload into an annotation that no
+# Secret Helm writes carries, and that is capped at 256 KiB.
+kubectl -n "$NS" create -f - >/dev/null <<YAML
 apiVersion: v1
 kind: Secret
 metadata:

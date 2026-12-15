@@ -61,18 +61,11 @@ fi
 PORT="$(kubectl -n "$NS" get svc "$SVC" -o 'jsonpath={.spec.ports[0].port}' 2>/dev/null || true)"
 URL="http://$SVC.$NS.svc.cluster.local:${PORT:-80}/"
 
-# The sidecar container has curl; the k6 container's busybox wget is the
-# fallback and exits non-zero on any non-2xx status.
-CTR=""
-TOOL=""
-if [ -n "$(kubectl -n "$NS" exec "$CLIENT" -c istio-proxy -- sh -c 'command -v curl' 2>/dev/null || true)" ]; then
-  CTR=istio-proxy
-  TOOL=curl
-elif [ -n "$(kubectl -n "$NS" exec "$CLIENT" -c k6 -- sh -c 'command -v wget' 2>/dev/null || true)" ]; then
-  CTR=k6
-  TOOL=wget
-else
-  echo "FAIL: $CLIENT has neither curl in istio-proxy nor wget in k6, so the check cannot send a request." >&2
+# The k6 container sends the requests: its traffic goes through the pod's
+# sidecar, as the app's would. The sidecar's own container is exempt from that
+# redirect, so a request from it is plaintext and STRICT mTLS refuses it.
+if [ -z "$(kubectl -n "$NS" exec "$CLIENT" -c k6 -- sh -c 'command -v wget' 2>/dev/null || true)" ]; then
+  echo "FAIL: $CLIENT has no wget in its k6 container, so the check cannot send a request." >&2
   exit 1
 fi
 
@@ -81,16 +74,13 @@ LAST=""
 i=0
 while [ "$i" -lt "$REQUESTS" ]; do
   i=$((i + 1))
-  if [ "$TOOL" = curl ]; then
-    CODE="$(kubectl -n "$NS" exec "$CLIENT" -c "$CTR" -- curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$URL" 2>/dev/null || true)"
-    [ "$CODE" = 200 ] || {
-      FAILED=$((FAILED + 1))
-      LAST="HTTP ${CODE:-000}"
-    }
-  elif ! kubectl -n "$NS" exec "$CLIENT" -c "$CTR" -- wget -q -O /dev/null -T 5 "$URL" >/dev/null 2>&1; then
-    FAILED=$((FAILED + 1))
-    LAST="a non-2xx answer or no answer"
+  # wget -S prints the status line; it exits non-zero on any non-2xx answer.
+  if OUT="$(kubectl -n "$NS" exec "$CLIENT" -c k6 -- wget -S -q -O /dev/null -T 5 "$URL" 2>&1)"; then
+    continue
   fi
+  FAILED=$((FAILED + 1))
+  CODE="$(printf '%s\n' "$OUT" | sed -n 's/.*HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p' | tail -1)"
+  LAST="HTTP ${CODE:-000}"
 done
 
 if [ "$FAILED" -gt 0 ]; then

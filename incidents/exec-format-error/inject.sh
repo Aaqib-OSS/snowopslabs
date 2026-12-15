@@ -122,12 +122,14 @@ for arch in $CANDIDATES; do
   docker build --build-arg "GOARCH=$arch" --build-arg "VERSION=$RELEASE_TAG" \
     -t "$NEW_IMAGE" "$SRC_DIR" >"$LOG" 2>&1 || abort "building the release image failed."
   # Docker reports a container started before its binary runs, so the probe
-  # reads whether it is still running a moment later.
+  # reads a moment later whether it stopped, and stopped because the kernel
+  # refused the binary rather than for any other reason.
   docker run -d --name "$PROBE" "$NEW_IMAGE" >>"$LOG" 2>&1 || true
   sleep "${PROBE_SECONDS:-3}"
   RUNNING="$(docker inspect -f '{{.State.Running}}' "$PROBE" 2>/dev/null || echo false)"
+  REFUSED="$(docker logs "$PROBE" 2>&1 | grep -c 'exec format error' || true)"
   docker rm -f "$PROBE" >/dev/null 2>&1 || true
-  if [ "$RUNNING" != true ]; then
+  if [ "$RUNNING" != true ] && [ "${REFUSED:-0}" -gt 0 ]; then
     CHOSEN="$arch"
     break
   fi
