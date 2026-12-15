@@ -122,7 +122,7 @@ case "$POOL" in
     ;;
 esac
 if [ $((POOL * DESIRED_REPLICAS)) -gt "$LIMIT" ]; then
-  echo "FAIL: $DESIRED_REPLICAS pods with a pool of $POOL ask for $((POOL * DESIRED_REPLICAS)) connections; role $ROLE may open $LIMIT." >&2
+  echo "FAIL: requests work now, but $DESIRED_REPLICAS pods with a pool of $POOL ask for $((POOL * DESIRED_REPLICAS)) connections; role $ROLE may open $LIMIT." >&2
   echo "  Pods answer from the connections they got. The next pod, or the next rollout, finds none." >&2
   exit 1
 fi
