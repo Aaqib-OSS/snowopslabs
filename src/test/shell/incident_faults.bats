@@ -83,7 +83,7 @@ case "$*" in
     ;;
   *"get pods -A"*) printf '%s' "${ALL_POD_IPS-10.42.0.9 10.42.0.6}" ;;
   *"get svc -o"*"selector.app"*) printf '%s' "${UPSTREAM_SVCS-inventory}" ;;
-  *"get --raw"*"/proxy/version"*) printf '%s' "${VERSION_BODY-{\"features\":[\"database\",\"resolve-once\"]\}}" ;;
+  *"get --raw"*"/proxy/version"*) printf '%s' "${VERSION_BODY-{\"features\":[\"database\",\"health-database\",\"resolve-once\",\"stream\"]\}}" ;;
   *'env[?(@.name=="UPSTREAM_RESOLVE")].value}'*) printf '%s' "${RESOLVE_NOW-}" ;;
 
   # envoy-upstream-reset: the mesh scenario's canary Service. MESH_SVC_GONE
@@ -236,13 +236,13 @@ case "$*" in
     [ "${POD_GET:-ok}" = ok ] || exit 1
     printf '%s' "${READY_BODY-{\"status\":\"ready\",\"upstream\":\"ok\",\"database\":\"configured\"\}}"
     ;;
+  # ROOT_GET=fail fails only requests to "/" (postgres-too-many-clients).
+  *"get --raw"*"/proxy/") [ "${POD_GET:-ok}" = ok ] && [ "${ROOT_GET:-ok}" = ok ] || exit 1 ;;
   # liveness-checks-dependency: VERSION_BODY is what a pod's /version answers
   *"get --raw"*"/proxy/version"*)
     [ "${POD_GET:-ok}" = ok ] || exit 1
     printf '%s' "${VERSION_BODY-{\"app\":\"cart\",\"features\":[\"database\",\"health-database\",\"resolve-once\",\"stream\"]\}}"
     ;;
-  # ROOT_GET=fail fails only requests to "/" (postgres-too-many-clients).
-  *"get --raw"*"/proxy/") [ "${POD_GET:-ok}" = ok ] && [ "${ROOT_GET:-ok}" = ok ] || exit 1 ;;
   *"get --raw"*) [ "${POD_GET:-ok}" = ok ] || exit 1 ;;
   *"get svc cart"*"ports[0].port}"*) printf '8080' ;;
 
@@ -2914,92 +2914,6 @@ STUB
   [ "$status" -eq 0 ]
   [[ "$output" == *"already injected"* ]] || false
   refute_called kubectl "set env"
-# ── configmap-mount-shadows-dir ───────────────────────────────────────────────
-
-@test "configmap-mount-shadows-dir: inject adds the settings ConfigMap and mounts it over /app" {
-  inject configmap-mount-shadows-dir
-  [ "$status" -eq 0 ]
-  grep -q '^  name: cart-settings$' "$STUB_DIR/applied.yaml"
-  assert_called kubectl '"configMap":{"name":"cart-settings"}'
-  assert_called kubectl '"mountPath":"/app"'
-}
-
-@test "configmap-mount-shadows-dir: inject records the ConfigMap, the volume and what /app held" {
-  APP_DIR_LS="$(printf 'app\nstatic')" inject configmap-mount-shadows-dir
-  [ "$status" -eq 0 ]
-  assert_called kubectl "--from-literal=settings-configmap=cart-settings"
-  assert_called kubectl "--from-literal=settings-volume=settings"
-  assert_called kubectl "--from-literal=known-file=app"
-  assert_called kubectl "--from-literal=config-key=config.yaml"
-}
-
-@test "configmap-mount-shadows-dir: a second inject changes nothing" {
-  SETTINGS_IN_USE=settings inject configmap-mount-shadows-dir
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"already injected"* ]] || false
-# ── dns-search-list-overridden ────────────────────────────────────────────────
-
-dns_short=http://echo-server.echo-server:8080/
-dns_override='{"nameservers":["10.43.0.10"],"options":[{"name":"ndots","value":"1"}],"searches":["cluster.local"]}'
-
-@test "dns-search-list-overridden: inject calls the upstream by its short name and gives the pods a search list of cluster.local only" {
-  inject dns-search-list-overridden
-  [ "$status" -eq 0 ]
-  assert_called kubectl "-n shop set env deploy/cart UPSTREAM_URL=$dns_short"
-  assert_called kubectl '"path":"/spec/template/spec/dnsPolicy","value":"None"'
-  assert_called kubectl '"nameservers":\["10.43.0.10"\],"searches":\["cluster.local"\],"options":\[{"name":"ndots","value":"1"}\]'
-}
-
-@test "dns-search-list-overridden: inject records the resolver settings and the upstream as they were" {
-  DNS_POLICY_NOW=ClusterFirstWithHostNet DNS_CONFIG_NOW='{"options":[{"name":"timeout","value":"2"}]}' \
-    UPSTREAM_NOW=http://payments.shop.svc:9000/ inject dns-search-list-overridden
-  [ "$status" -eq 0 ]
-  assert_called kubectl "--from-literal=nameserver=10.43.0.10 --from-literal=original-dns-policy=ClusterFirstWithHostNet --from-literal=original-dns-config={\"options\":\\[{\"name\":\"timeout\",\"value\":\"2\"}\\]} --from-literal=original-upstream=http://payments.shop.svc:9000/ --from-literal=upstream=$dns_short"
-}
-
-@test "dns-search-list-overridden: inject records a Deployment with no override and no upstream as none" {
-  inject dns-search-list-overridden
-  assert_called kubectl "--from-literal=original-dns-policy=ClusterFirst --from-literal=original-dns-config=none --from-literal=original-upstream=none"
-}
-
-@test "dns-search-list-overridden: inject stops, before changing anything, when the cluster DNS Service cannot be read" {
-  KUBE_DNS_IP=none inject dns-search-list-overridden
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"kubectl -n kube-system get svc kube-dns"* ]] || false
-  refute_called kubectl "set env"
-  refute_called kubectl "patch"
-  refute_called kubectl "create configmap"
-}
-
-@test "dns-search-list-overridden: inject undoes itself when the app does not report an upstream" {
-  RECORD_nameserver=10.43.0.10 RECORD_original_dns_policy=ClusterFirst RECORD_original_dns_config=none \
-    RECORD_original_upstream=none READY_BODY='{"status":"ready"}' inject dns-search-list-overridden
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"does not call an upstream"* ]] || false
-  [[ "$output" == *"labctl app build cart && labctl app deploy cart"* ]] || false
-  assert_called kubectl "-n shop set env deploy/cart UPSTREAM_URL-"
-  assert_called kubectl "delete configmap labfault-dns-search-list-overridden"
-}
-
-@test "dns-search-list-overridden: inject undoes itself when the rollout does not finish" {
-  FAIL_ON="rollout status" inject dns-search-list-overridden
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"did not finish rolling out"* ]] || false
-  assert_called kubectl "delete configmap labfault-dns-search-list-overridden"
-}
-
-@test "dns-search-list-overridden: inject asks a new pod, not one still terminating after the rollout" {
-  RUNNING_PODS="cart-old 2026-10-29T10:29:20Z
-cart-abc " inject dns-search-list-overridden
-  [ "$status" -eq 0 ]
-  assert_called kubectl "get --raw /api/v1/namespaces/shop/pods/cart-abc:8080/proxy/ready"
-}
-
-@test "dns-search-list-overridden: a second inject changes nothing" {
-  DNS_POLICY_NOW=None RECORD_nameserver=10.43.0.10 inject dns-search-list-overridden
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"already injected"* ]] || false
-  refute_called kubectl "set env"
   refute_called kubectl "patch"
   refute_called kubectl "create configmap"
 }
@@ -3092,6 +3006,8 @@ cart-abc " inject dns-search-list-overridden
 @test "liveness-checks-dependency: resolve stops the traffic inject started" {
   resolve liveness-checks-dependency
   assert_called kubectl "delete job traffic-k6"
+}
+
 # ── stale-upstream-ip ─────────────────────────────────────────────────────────
 
 @test "stale-upstream-ip: inject runs the upstream on the echo-server image behind a headless Service" {
@@ -3245,6 +3161,35 @@ cart-abc " inject dns-search-list-overridden
   [[ "$output" == *"set env deploy/cart UPSTREAM_URL- UPSTREAM_RESOLVE-"* ]] || false
   refute_called kubectl "set env"
   refute_called kubectl "delete deploy"
+}
+
+# ── configmap-mount-shadows-dir ───────────────────────────────────────────────
+
+@test "configmap-mount-shadows-dir: inject adds the settings ConfigMap and mounts it over /app" {
+  inject configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  grep -q '^  name: cart-settings$' "$STUB_DIR/applied.yaml"
+  assert_called kubectl '"configMap":{"name":"cart-settings"}'
+  assert_called kubectl '"mountPath":"/app"'
+}
+
+@test "configmap-mount-shadows-dir: inject records the ConfigMap, the volume and what /app held" {
+  APP_DIR_LS="$(printf 'app\nstatic')" inject configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  assert_called kubectl "--from-literal=settings-configmap=cart-settings"
+  assert_called kubectl "--from-literal=settings-volume=settings"
+  assert_called kubectl "--from-literal=known-file=app"
+  assert_called kubectl "--from-literal=config-key=config.yaml"
+}
+
+@test "configmap-mount-shadows-dir: a second inject changes nothing" {
+  SETTINGS_IN_USE=settings inject configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  refute_called kubectl "patch"
+  refute_called kubectl "create configmap"
+}
+
 @test "configmap-mount-shadows-dir: inject leaves a ConfigMap of that name that is not its own alone" {
   EXISTING_SETTINGS=1 inject configmap-mount-shadows-dir
   [ "$status" -ne 0 ]
@@ -3320,6 +3265,75 @@ cart-abc " inject dns-search-list-overridden
     resolve configmap-mount-shadows-dir
   [ "$status" -eq 0 ]
   assert_called kubectl "-n shop delete configmap cart-settings --ignore-not-found"
+}
+
+# ── dns-search-list-overridden ────────────────────────────────────────────────
+
+dns_short=http://echo-server.echo-server:8080/
+dns_override='{"nameservers":["10.43.0.10"],"options":[{"name":"ndots","value":"1"}],"searches":["cluster.local"]}'
+
+@test "dns-search-list-overridden: inject calls the upstream by its short name and gives the pods a search list of cluster.local only" {
+  inject dns-search-list-overridden
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop set env deploy/cart UPSTREAM_URL=$dns_short"
+  assert_called kubectl '"path":"/spec/template/spec/dnsPolicy","value":"None"'
+  assert_called kubectl '"nameservers":\["10.43.0.10"\],"searches":\["cluster.local"\],"options":\[{"name":"ndots","value":"1"}\]'
+}
+
+@test "dns-search-list-overridden: inject records the resolver settings and the upstream as they were" {
+  DNS_POLICY_NOW=ClusterFirstWithHostNet DNS_CONFIG_NOW='{"options":[{"name":"timeout","value":"2"}]}' \
+    UPSTREAM_NOW=http://payments.shop.svc:9000/ inject dns-search-list-overridden
+  [ "$status" -eq 0 ]
+  assert_called kubectl "--from-literal=nameserver=10.43.0.10 --from-literal=original-dns-policy=ClusterFirstWithHostNet --from-literal=original-dns-config={\"options\":\\[{\"name\":\"timeout\",\"value\":\"2\"}\\]} --from-literal=original-upstream=http://payments.shop.svc:9000/ --from-literal=upstream=$dns_short"
+}
+
+@test "dns-search-list-overridden: inject records a Deployment with no override and no upstream as none" {
+  inject dns-search-list-overridden
+  assert_called kubectl "--from-literal=original-dns-policy=ClusterFirst --from-literal=original-dns-config=none --from-literal=original-upstream=none"
+}
+
+@test "dns-search-list-overridden: inject stops, before changing anything, when the cluster DNS Service cannot be read" {
+  KUBE_DNS_IP=none inject dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"kubectl -n kube-system get svc kube-dns"* ]] || false
+  refute_called kubectl "set env"
+  refute_called kubectl "patch"
+  refute_called kubectl "create configmap"
+}
+
+@test "dns-search-list-overridden: inject undoes itself when the app does not report an upstream" {
+  RECORD_nameserver=10.43.0.10 RECORD_original_dns_policy=ClusterFirst RECORD_original_dns_config=none \
+    RECORD_original_upstream=none READY_BODY='{"status":"ready"}' inject dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"does not call an upstream"* ]] || false
+  [[ "$output" == *"labctl app build cart && labctl app deploy cart"* ]] || false
+  assert_called kubectl "-n shop set env deploy/cart UPSTREAM_URL-"
+  assert_called kubectl "delete configmap labfault-dns-search-list-overridden"
+}
+
+@test "dns-search-list-overridden: inject undoes itself when the rollout does not finish" {
+  FAIL_ON="rollout status" inject dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"did not finish rolling out"* ]] || false
+  assert_called kubectl "delete configmap labfault-dns-search-list-overridden"
+}
+
+@test "dns-search-list-overridden: inject asks a new pod, not one still terminating after the rollout" {
+  RUNNING_PODS="cart-old 2026-10-29T10:29:20Z
+cart-abc " inject dns-search-list-overridden
+  [ "$status" -eq 0 ]
+  assert_called kubectl "get --raw /api/v1/namespaces/shop/pods/cart-abc:8080/proxy/ready"
+}
+
+@test "dns-search-list-overridden: a second inject changes nothing" {
+  DNS_POLICY_NOW=None RECORD_nameserver=10.43.0.10 inject dns-search-list-overridden
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  refute_called kubectl "set env"
+  refute_called kubectl "patch"
+  refute_called kubectl "create configmap"
+}
+
 @test "dns-search-list-overridden: inject after a hand fix keeps the originals it recorded" {
   RECORD_nameserver=10.43.0.10 RECORD_original_dns_policy=ClusterFirstWithHostNet RECORD_original_dns_config=none \
     RECORD_original_upstream=http://payments.shop.svc:9000/ inject dns-search-list-overridden

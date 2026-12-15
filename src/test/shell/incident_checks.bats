@@ -2031,64 +2031,6 @@ case "$*" in
     fi
     ;;
   *"get svc cart"*"ports[0].port}"*) printf '8080' ;;
-# ── stale-upstream-ip ────────────────────────────────────────────────────────
-
-# UP_URL, RESOLVE and the Service the URL names (SVC_IP is its clusterIP,
-# SVC_SELECTOR its selector, BACKENDS the pods that selector finds) describe the
-# app's settings; BAD_EVERY makes every Nth request through the Service fail,
-# BODY is what the app answers.
-upstream_stub() {
-  stub_script kubectl <<'STUB'
-case "$*" in
-  *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
-# ── configmap-mount-shadows-dir ───────────────────────────────────────────────
-
-# The Deployment and pods as a lab leaves them. COUNTS is the rollout's
-# generation|observed|desired|total|updated|available; SETTINGS_VOLUMES and
-# SETTINGS_MOUNTS are the Deployment's volumes ("name|configmap") and the first
-# container's mounts ("name|mountPath|subPath"); STUCK is a pod that cannot
-# start; CM_GONE removes the ConfigMap, HIDDEN is a file the mount covers and
-# POD_FILE what the pods read from the settings file.
-mount_stub() {
-  stub_script kubectl <<'STUB'
-case "$*" in
-  *"get configmap labfault-configmap-mount-shadows-dir"*)
-    [ "${NO_RECORD-}" != yes ] || exit 0
-    args="$*"
-    key="${args##*jsonpath=\{.data.}"
-    key="${key%%\}*}"
-    case "$key" in
-      settings-configmap) printf 'cart-settings' ;;
-      config-key) printf 'config.yaml' ;;
-      known-file) printf 'app' ;;
-      mount-dir) printf '/app' ;;
-      replicas) printf '%s' "${RECORDED_REPLICAS-2}" ;;
-    esac
-    ;;
-  *"get cm cart-settings"*"jsonpath"*) printf 'log_level: info' ;;
-  *"get cm cart-settings"*) [ -z "${CM_GONE-}" ] || exit 1 ;;
-# ── dns-search-list-overridden ────────────────────────────────────────────────
-
-# RECORDED is the service the fault's record names, UPSTREAM the app's
-# UPSTREAM_URL, BODY what "/" answers through the Service, GET=fail makes every
-# request fail and GET_FAILS_AT=<n> only the n-th, and CLUSTER=down a cluster
-# that does not answer.
-dns_search_stub() {
-  stub_script kubectl <<'STUB'
-case "$*" in
-  *"get configmap labfault-dns-search-list-overridden"*"data.upstream-host}"*) printf '%s' "${RECORDED-echo-server.echo-server}" ;;
-  *'env[?(@.name=="UPSTREAM_URL")].value}'*) printf '%s' "${UPSTREAM-http://echo-server.echo-server:8080/}" ;;
-  *"get svc cart"*"ports[0].port}"*)
-    [ "${CLUSTER:-up}" = up ] || exit 1
-    printf '%s' "${SVC_PORT-8080}"
-    ;;
-  *"get --raw /api/v1/namespaces/shop/services/cart:8080/proxy/"*)
-    [ "${CLUSTER:-up}" = up ] || exit 1
-    [ "${GET:-ok}" = ok ] || exit 1
-    echo x >>"$STUB_DIR/raw.calls"
-    [ "$(wc -l <"$STUB_DIR/raw.calls" | tr -d ' ')" != "${GET_FAILS_AT:-0}" ] || exit 1
-    printf '%s' "${BODY-{\"service\":\"cart\",\"upstreamStatus\":200\}}"
-    ;;
   *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
   *"get deploy"*"jsonpath={.spec.replicas}"*)
     [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
@@ -2096,35 +2038,6 @@ case "$*" in
     ;;
   *"get deploy"*"jsonpath={.status.readyReplicas}"*) echo "${READY-2}" ;;
   *"get pods"*) echo "cart-abc   false   <none>   4" ;;
-  *'env[?(@.name=="UPSTREAM_URL")].value}'*) printf '%s' "${UP_URL-http://inventory.shop.svc.cluster.local:8080/}" ;;
-  *'env[?(@.name=="UPSTREAM_RESOLVE")].value}'*) printf '%s' "${RESOLVE-once}" ;;
-  *"get svc cart"*"ports[0].port}"*) printf '%s' "${APP_PORT-8080}" ;;
-  *"get svc"*"clusterIP}"*)
-    [ -z "${SVC_GONE-}" ] || exit 1
-    printf '%s' "${SVC_IP-None}"
-    ;;
-  *"get svc"*"go-template"*) printf '%s' "${SVC_SELECTOR-app=inventory,}" ;;
-  *"get pods -l"*"-o name"*) printf '%s' "${BACKENDS-pod/inventory-abc}" ;;
-  *"get --raw /api/v1/namespaces/shop/services/cart:8080/proxy/"*)
-    echo x >>"$STUB_DIR/requests"
-    n="$(wc -l <"$STUB_DIR/requests" | tr -d ' ')"
-    if [ -n "${BAD_EVERY-}" ] && [ $((n % BAD_EVERY)) -eq 0 ]; then exit 1; fi
-    printf '%s' "${BODY-{\"service\":\"cart\",\"upstreamStatus\":200\}}"
-    ;;
-  *"get pods"*) echo "cart-a   true   <none>   0" ;;
-  *"get deploy"*"go-template"*) printf 'app.kubernetes.io/name=cart,' ;;
-  *"get deploy"*"jsonpath={.metadata.generation}"*) printf '%s' "${COUNTS-7|7|2|2|2|2}" ;;
-  *"get deploy"*"configMap.items[0].path"*) printf '%s' "${ITEM-}" ;;
-  *"get deploy"*"volumeMounts[*]"*) printf '%s\n' "${SETTINGS_MOUNTS-settings|/app/config.yaml|config.yaml}" ;;
-  *"get deploy"*"volumes[*]"*) printf '%s\n' "${SETTINGS_VOLUMES-$(printf 'tmp|\nsettings|cart-settings')}" ;;
-  *"get deploy"*"containers[0].name}"*) printf 'app' ;;
-  *"get deploy"*"containerPort}"*) printf '8080' ;;
-  *"get pods"*"waiting.reason"*) printf '%s\n' "${STUCK-}" ;;
-  *"get pods"*"status.phase=Running"*) printf '%s\n' "${RUNNING_PODS-$(printf 'cart-a\ncart-b')}" ;;
-  *"get --raw"*) [ "${POD_GET:-ok}" = ok ] || exit 1 ;;
-  *" exec "*"test -e /app/"*) [ -z "${HIDDEN-}" ] || exit 1 ;;
-  *" exec "*" cat "*) printf '%s\n' "${POD_FILE-log_level: info}" ;;
-  *"get pods"*) echo "cart-abc   true   <none>   0" ;;
 esac
 STUB
 }
@@ -2261,6 +2174,42 @@ STUB
   check liveness-checks-dependency
   [ "$status" -ne 0 ]
 }
+
+# ── stale-upstream-ip ────────────────────────────────────────────────────────
+
+# UP_URL, RESOLVE and the Service the URL names (SVC_IP is its clusterIP,
+# SVC_SELECTOR its selector, BACKENDS the pods that selector finds) describe the
+# app's settings; BAD_EVERY makes every Nth request through the Service fail,
+# BODY is what the app answers.
+upstream_stub() {
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
+  *"get deploy"*"jsonpath={.spec.replicas}"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    echo "${REPLICAS:-2}"
+    ;;
+  *"get deploy"*"jsonpath={.status.readyReplicas}"*) echo "${READY-2}" ;;
+  *'env[?(@.name=="UPSTREAM_URL")].value}'*) printf '%s' "${UP_URL-http://inventory.shop.svc.cluster.local:8080/}" ;;
+  *'env[?(@.name=="UPSTREAM_RESOLVE")].value}'*) printf '%s' "${RESOLVE-once}" ;;
+  *"get svc cart"*"ports[0].port}"*) printf '%s' "${APP_PORT-8080}" ;;
+  *"get svc"*"clusterIP}"*)
+    [ -z "${SVC_GONE-}" ] || exit 1
+    printf '%s' "${SVC_IP-None}"
+    ;;
+  *"get svc"*"go-template"*) printf '%s' "${SVC_SELECTOR-app=inventory,}" ;;
+  *"get pods -l"*"-o name"*) printf '%s' "${BACKENDS-pod/inventory-abc}" ;;
+  *"get --raw /api/v1/namespaces/shop/services/cart:8080/proxy/"*)
+    echo x >>"$STUB_DIR/requests"
+    n="$(wc -l <"$STUB_DIR/requests" | tr -d ' ')"
+    if [ -n "${BAD_EVERY-}" ] && [ $((n % BAD_EVERY)) -eq 0 ]; then exit 1; fi
+    printf '%s' "${BODY-{\"service\":\"cart\",\"upstreamStatus\":200\}}"
+    ;;
+  *"get pods"*) echo "cart-a   true   <none>   0" ;;
+esac
+STUB
+}
+
 @test "stale-upstream-ip passes when the app looks the upstream up on every request" {
   upstream_stub
   RESOLVE=per-request check stale-upstream-ip
@@ -2372,6 +2321,54 @@ STUB
   [[ "$status" -ne 0 && "$output" == *"scaled to 0 replicas"* ]] || false
   DEPLOY_EXISTS=no RESOLVE=per-request check stale-upstream-ip
   [[ "$status" -ne 0 && "$output" == *"deployment shop/cart not found"* ]] || false
+}
+
+# ── configmap-mount-shadows-dir ───────────────────────────────────────────────
+
+# The Deployment and pods as a lab leaves them. COUNTS is the rollout's
+# generation|observed|desired|total|updated|available; SETTINGS_VOLUMES and
+# SETTINGS_MOUNTS are the Deployment's volumes ("name|configmap") and the first
+# container's mounts ("name|mountPath|subPath"); STUCK is a pod that cannot
+# start; CM_GONE removes the ConfigMap, HIDDEN is a file the mount covers and
+# POD_FILE what the pods read from the settings file.
+mount_stub() {
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *"get configmap labfault-configmap-mount-shadows-dir"*)
+    [ "${NO_RECORD-}" != yes ] || exit 0
+    args="$*"
+    key="${args##*jsonpath=\{.data.}"
+    key="${key%%\}*}"
+    case "$key" in
+      settings-configmap) printf 'cart-settings' ;;
+      config-key) printf 'config.yaml' ;;
+      known-file) printf 'app' ;;
+      mount-dir) printf '/app' ;;
+      replicas) printf '%s' "${RECORDED_REPLICAS-2}" ;;
+    esac
+    ;;
+  *"get cm cart-settings"*"jsonpath"*) printf 'log_level: info' ;;
+  *"get cm cart-settings"*) [ -z "${CM_GONE-}" ] || exit 1 ;;
+  *"get deploy"*"jsonpath={.spec.replicas}"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    echo "${REPLICAS:-2}"
+    ;;
+  *"get deploy"*"go-template"*) printf 'app.kubernetes.io/name=cart,' ;;
+  *"get deploy"*"jsonpath={.metadata.generation}"*) printf '%s' "${COUNTS-7|7|2|2|2|2}" ;;
+  *"get deploy"*"configMap.items[0].path"*) printf '%s' "${ITEM-}" ;;
+  *"get deploy"*"volumeMounts[*]"*) printf '%s\n' "${SETTINGS_MOUNTS-settings|/app/config.yaml|config.yaml}" ;;
+  *"get deploy"*"volumes[*]"*) printf '%s\n' "${SETTINGS_VOLUMES-$(printf 'tmp|\nsettings|cart-settings')}" ;;
+  *"get deploy"*"containers[0].name}"*) printf 'app' ;;
+  *"get deploy"*"containerPort}"*) printf '8080' ;;
+  *"get pods"*"waiting.reason"*) printf '%s\n' "${STUCK-}" ;;
+  *"get pods"*"status.phase=Running"*) printf '%s\n' "${RUNNING_PODS-$(printf 'cart-a\ncart-b')}" ;;
+  *"get --raw"*) [ "${POD_GET:-ok}" = ok ] || exit 1 ;;
+  *" exec "*"test -e /app/"*) [ -z "${HIDDEN-}" ] || exit 1 ;;
+  *" exec "*" cat "*) printf '%s\n' "${POD_FILE-log_level: info}" ;;
+esac
+STUB
+}
+
 @test "configmap-mount-shadows-dir passes when the settings are mounted as one file and /app is intact" {
   mount_stub
   check configmap-mount-shadows-dir
@@ -2485,6 +2482,41 @@ exit 1
 STUB
   check configmap-mount-shadows-dir
   [[ "$status" -ne 0 && "$output" == *"not found"* ]] || false
+}
+
+# ── dns-search-list-overridden ────────────────────────────────────────────────
+
+# RECORDED is the service the fault's record names, UPSTREAM the app's
+# UPSTREAM_URL, BODY what "/" answers through the Service, GET=fail makes every
+# request fail and GET_FAILS_AT=<n> only the n-th, and CLUSTER=down a cluster
+# that does not answer.
+dns_search_stub() {
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *"get configmap labfault-dns-search-list-overridden"*"data.upstream-host}"*) printf '%s' "${RECORDED-echo-server.echo-server}" ;;
+  *'env[?(@.name=="UPSTREAM_URL")].value}'*) printf '%s' "${UPSTREAM-http://echo-server.echo-server:8080/}" ;;
+  *"get svc cart"*"ports[0].port}"*)
+    [ "${CLUSTER:-up}" = up ] || exit 1
+    printf '%s' "${SVC_PORT-8080}"
+    ;;
+  *"get --raw /api/v1/namespaces/shop/services/cart:8080/proxy/"*)
+    [ "${CLUSTER:-up}" = up ] || exit 1
+    [ "${GET:-ok}" = ok ] || exit 1
+    echo x >>"$STUB_DIR/raw.calls"
+    [ "$(wc -l <"$STUB_DIR/raw.calls" | tr -d ' ')" != "${GET_FAILS_AT:-0}" ] || exit 1
+    printf '%s' "${BODY-{\"service\":\"cart\",\"upstreamStatus\":200\}}"
+    ;;
+  *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
+  *"get deploy"*"jsonpath={.spec.replicas}"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    echo "${REPLICAS:-2}"
+    ;;
+  *"get deploy"*"jsonpath={.status.readyReplicas}"*) echo "${READY-2}" ;;
+  *"get pods"*) echo "cart-abc   true   <none>   0" ;;
+esac
+STUB
+}
+
 @test "dns-search-list-overridden passes when requests through the Service reach the upstream by its short name" {
   dns_search_stub
   check dns-search-list-overridden
