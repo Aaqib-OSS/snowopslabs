@@ -45,8 +45,12 @@ JSON="$(printf '%s' "$RAW" | base64 -d | base64 -d | gunzip)" || {
   echo "FAIL: cannot read the release payload of $NS/$BASE." >&2
   exit 1
 }
+# The cancelled upgrade carries its own time, in local time with an RFC 3339
+# offset as Helm writes it, so `helm history` shows it in the same zone.
+NOW="$(date +%Y-%m-%dT%H:%M:%S)$(date +%z | sed 's/\(..\)$/:\1/')"
 EDITED="$(printf '%s' "$JSON" | sed \
   -e 's/"status":"deployed"/"status":"pending-upgrade"/' \
+  -e "s/\"last_deployed\":\"[^\"]*\"/\"last_deployed\":\"$NOW\"/" \
   -e 's/"description":"[^"]*"/"description":"Preparing upgrade"/' \
   -e "s/,\"version\":$DEPLOYED,\"namespace\"/,\"version\":$NEXT,\"namespace\"/")"
 case "$EDITED" in

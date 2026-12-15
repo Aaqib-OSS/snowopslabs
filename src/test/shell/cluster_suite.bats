@@ -255,6 +255,26 @@ tls-cert-renewal-failed|-n go-api patch certificate go-api-tls --type=merge
 TABLE
 }
 
+@test "helm-release-stuck's solve rolls back to the last deployed revision, else removes the pending one" {
+  export WORKLOAD_NAME=go-api WORKLOAD_NAMESPACE=go-api PROJECT_ROOT="$ROOT"
+  stub_command kubectl
+  stub_script helm <<'STUB'
+case "$*" in
+  *" history "*) printf '[{"revision":3,"status":"deployed"},{"revision":4,"status":"pending-upgrade"}]' ;;
+  *" rollback "*) [ -z "${ROLLBACK_REFUSED-}" ] || exit 1 ;;
+esac
+exit 0
+STUB
+  run "$ROOT/incidents/helm-release-stuck/test/solve.sh"
+  [ "$status" -eq 0 ]
+  assert_called helm "-n go-api rollback go-api 3"
+  refute_called kubectl "delete secret"
+  reset_calls
+  ROLLBACK_REFUSED=1 run "$ROOT/incidents/helm-release-stuck/test/solve.sh"
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n go-api delete secret -l owner=helm,name=go-api,status=pending-upgrade"
+}
+
 @test "every verified fault has a solve script" {
   for dir in "$ROOT"/incidents/*/; do
     [ -f "$dir/fault.yaml" ] || continue

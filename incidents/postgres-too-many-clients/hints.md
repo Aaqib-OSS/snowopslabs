@@ -8,8 +8,10 @@ separately: `kubectl logs -n go-api <pod>`. Do the pods that fail say the same
 thing, and do the pods that work say anything?
 
 ## Hint 2
-The failing pods log a `FATAL` line from Postgres itself:
-`sorry, too many clients already (SQLSTATE 53300)`. The server is refusing to
+The failing pods log a `FATAL` line from Postgres itself, with
+`SQLSTATE 53300`: `remaining connection slots are reserved for roles with the
+SUPERUSER attribute`. Once even those reserved slots are taken, the same code
+reads `sorry, too many clients already`. Either way the server is refusing to
 open another connection because it has reached the number of clients it
 allows. That number is `max_connections`, and each open connection is one row
 of `pg_stat_activity`. Count them from the database's primary, grouped by who

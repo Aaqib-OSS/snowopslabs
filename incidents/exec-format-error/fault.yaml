@@ -1,4 +1,5 @@
 name: exec-format-error
+verified: true
 displayName: "Exec format error: a release built for the wrong CPU"
 description: "A new {{.WorkloadName}} release went out and the rollout never finished. The new pod starts, dies at once and goes into CrashLoopBackOff, while the old pod keeps serving. Users see no errors, but the release is not live and the crash-loop alert is firing."
 category: workload

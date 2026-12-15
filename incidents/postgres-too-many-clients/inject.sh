@@ -150,14 +150,17 @@ done
 kubectl -n "$NS" set env "deploy/$DEPLOY" "DB_POOL_SIZE=$POOL" >/dev/null
 kubectl -n "$NS" scale "deploy/$DEPLOY" --replicas=1 >/dev/null
 kubectl -n "$NS" rollout status "deploy/$DEPLOY" --timeout=120s >/dev/null 2>&1 || true
-# The server keeps a few slots back for superusers, so a pool that wants them
-# all stops about three short of max_connections.
+# The server keeps superuser_reserved_connections back for superusers, so the
+# first pod has every slot the app can use once that many short of the limit.
+# A slot left free would go to the next pod, which would then serve.
+RESERVED="$(psql_primary 'show superuser_reserved_connections' 2>/dev/null || true)"
+case "$RESERVED" in '' | *[!0-9]*) RESERVED=3 ;; esac
 waited=0
-while [ "$waited" -lt 60 ]; do
+while [ "$waited" -lt 90 ]; do
   USED="$(psql_primary "select count(*) from pg_stat_activity where backend_type = 'client backend'" 2>/dev/null || true)"
   case "$USED" in
     '' | *[!0-9]*) ;;
-    *) [ "$USED" -lt $((MAX - 5)) ] || break ;;
+    *) [ "$USED" -lt $((MAX - RESERVED)) ] || break ;;
   esac
   sleep 3
   waited=$((waited + 3))

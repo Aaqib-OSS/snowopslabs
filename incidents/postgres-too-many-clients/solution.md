@@ -12,7 +12,10 @@ This morning's change raised `DB_POOL_SIZE` for the sale to a value that, over
 all the pods, is more than the server will give clients. The pods that started
 first opened their whole pool and hold every connection the server has. The
 pod that started after them asks for its connections and gets
-`FATAL: sorry, too many clients already (SQLSTATE 53300)` each time. It has
+`FATAL: remaining connection slots are reserved for roles with the SUPERUSER
+attribute (SQLSTATE 53300)` each time. The server keeps
+`superuser_reserved_connections` (3 by default) for superusers; when those are
+gone too, the same refusal reads `sorry, too many clients already`. It has
 no connection, so every request to `/` that lands on it fails with a 500.
 
 Nothing else breaks. `/health` and `/ready` never query the database, so every
@@ -27,7 +30,7 @@ connection is ever released, so it never gets one. The page is
 ```bash
 curl -s http://go-api.{{.IngressURLSuffix}}/
 # {"error":"database: failed to connect to `user=app database=app`: server error
-#   (FATAL: sorry, too many clients already (SQLSTATE 53300))"}  (some requests)
+#   FATAL: remaining connection slots are reserved for roles with the SUPERUSER attribute (SQLSTATE 53300)"}  (some requests)
 kubectl -n go-api get pods                    # all Ready, restarts 0
 kubectl -n go-api logs <pod>                  # each pod: failing ones log the FATAL line
 

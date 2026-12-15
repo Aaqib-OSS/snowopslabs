@@ -1,4 +1,5 @@
 name: postgres-too-many-clients
+verified: true
 displayName: "Too many clients: go-api cannot get a database connection"
 description: "go-api moved onto the lab's Postgres last week and has been healthy since. This morning's change went out for the sale, and now a share of requests to go-api fail with a 500. The pods are all Ready and none restarts, and the requests that fail are served by some pods and not by others. Postgres itself is up."
 category: resources

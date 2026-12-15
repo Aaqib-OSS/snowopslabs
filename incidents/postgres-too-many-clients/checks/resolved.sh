@@ -86,10 +86,12 @@ fi
 # while the rest of the pool is still refused.
 PRIMARY="$(kubectl -n "$PG_NS" get cluster "$PG_CLUSTER" -o 'jsonpath={.status.currentPrimary}' 2>/dev/null || true)"
 COUNTS=""
+PSQL_OUT=""
 if [ -n "$PRIMARY" ]; then
-  COUNTS="$(kubectl -n "$PG_NS" exec "$PRIMARY" -c postgres -- psql -U postgres -tAc \
-    "select count(*) filter (where backend_type = 'client backend' and pid <> pg_backend_pid()), current_setting('max_connections'), current_setting('superuser_reserved_connections') from pg_stat_activity" \
-    2>/dev/null | tr -d ' \r' || true)"
+  if PSQL_OUT="$(kubectl -n "$PG_NS" exec "$PRIMARY" -c postgres -- psql -U postgres -tAc \
+    "select count(*) filter (where backend_type = 'client backend' and pid <> pg_backend_pid()), current_setting('max_connections'), current_setting('superuser_reserved_connections') from pg_stat_activity" 2>&1)"; then
+    COUNTS="$(printf '%s' "$PSQL_OUT" | tr -d ' \r')"
+  fi
 fi
 USED="$(printf '%s' "$COUNTS" | awk -F'|' '{ print $1 }')"
 MAX="$(printf '%s' "$COUNTS" | awk -F'|' '{ print $2 }')"
@@ -97,6 +99,14 @@ RESERVED="$(printf '%s' "$COUNTS" | awk -F'|' '{ print $3 }')"
 for n in "$USED" "$MAX" "$RESERVED"; do
   case "$n" in
     '' | *[!0-9]*)
+      # A server with every slot taken, the reserved ones too, refuses even
+      # the superuser this check connects as.
+      case "$PSQL_OUT" in
+        *"too many clients"* | *53300*)
+          echo "FAIL: Postgres refused even a superuser connection: every slot it has, the reserved ones too, is in use." >&2
+          exit 1
+          ;;
+      esac
       echo "FAIL: could not read the connection counts from the Postgres primary of $PG_CLUSTER in $PG_NS." >&2
       echo "  Is the database Ready? kubectl -n $PG_NS get cluster $PG_CLUSTER" >&2
       exit 1

@@ -1,4 +1,5 @@
 name: helm-release-stuck
+verified: true
 displayName: "Helm release stuck: a deploy that never finished"
 description: "A deploy of go-api was cancelled halfway when its CI job timed out. The app still serves the version it had, every pod is Ready, and nothing is crashing. But every new deploy now fails: `labctl app deploy go-api` and `helm upgrade` both end with `Error: UPGRADE FAILED: another operation (install/upgrade/rollback) is in progress`."
 category: config

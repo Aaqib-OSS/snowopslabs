@@ -66,9 +66,11 @@ fi
 if [ -z "$NODE_ARCH" ]; then
   NODE_ARCH="$(kubectl get nodes -o 'jsonpath={.items[0].status.nodeInfo.architecture}' 2>/dev/null || true)"
 fi
+# The other mainstream architecture first; the rest only for a Docker that
+# runs that one through emulation (Colima and Docker Desktop register qemu).
 case "$NODE_ARCH" in
-  amd64) OTHER_ARCH=arm64 ;;
-  arm64) OTHER_ARCH=amd64 ;;
+  amd64) CANDIDATES="arm64 riscv64 ppc64le s390x loong64" ;;
+  arm64) CANDIDATES="amd64 riscv64 ppc64le s390x loong64" ;;
   *)
     echo "ERROR: cannot tell which CPU architecture the cluster's nodes use (got '${NODE_ARCH}')." >&2
     echo "  Check the nodes are Ready: kubectl get nodes" >&2
@@ -112,8 +114,25 @@ echo "Rolling out a new release of $NS/$DEPLOY..."
 LOG="$(mktemp "${TMPDIR:-/tmp}/release-build.XXXXXX")"
 # The Go compiler cross-compiles the binary; the image metadata stays native,
 # which is what a binary copied in from another machine produces.
-docker build --build-arg "GOARCH=$OTHER_ARCH" --build-arg "VERSION=$RELEASE_TAG" \
-  -t "$NEW_IMAGE" "$SRC_DIR" >"$LOG" 2>&1 || abort "building the release image failed."
+# A binary the kernel can run, natively or through an emulator, would start
+# and show nothing, so each build is started once on the lab's Docker first.
+CHOSEN=""
+for arch in $CANDIDATES; do
+  PROBE="release-check-$arch-$$"
+  docker build --build-arg "GOARCH=$arch" --build-arg "VERSION=$RELEASE_TAG" \
+    -t "$NEW_IMAGE" "$SRC_DIR" >"$LOG" 2>&1 || abort "building the release image failed."
+  # Docker reports a container started before its binary runs, so the probe
+  # reads whether it is still running a moment later.
+  docker run -d --name "$PROBE" "$NEW_IMAGE" >>"$LOG" 2>&1 || true
+  sleep "${PROBE_SECONDS:-3}"
+  RUNNING="$(docker inspect -f '{{.State.Running}}' "$PROBE" 2>/dev/null || echo false)"
+  docker rm -f "$PROBE" >/dev/null 2>&1 || true
+  if [ "$RUNNING" != true ]; then
+    CHOSEN="$arch"
+    break
+  fi
+done
+[ -n "$CHOSEN" ] || abort "this Docker runs every architecture tried through emulation, so a wrong-architecture binary starts instead of failing. The fault cannot be shown on this machine."
 # The lab's own image load, as src/engine/deploy.sh does it for every build.
 case "$PROFILE" in
   k3d) k3d image import "$NEW_IMAGE" -c "$CLUSTER" >"$LOG" 2>&1 || abort "loading the release image into the cluster failed." ;;

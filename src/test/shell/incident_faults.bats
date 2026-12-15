@@ -17,13 +17,17 @@ setup() {
   export DOMAIN_SUFFIX=lab.test INGRESS_URL_SUFFIX=lab.test
   export PKI_DIR="$BATS_FILE_TMPDIR/pki"
   mkdir -p "$PKI_DIR"
-  stub_command sleep
   # helm-release-stuck reads and rolls back a release; no test reaches a real helm.
   stub_command helm
   RELEASE_JSON='{"name":"cart","info":{"first_deployed":"2026-12-01T10:00:00Z","last_deployed":"2026-12-01T10:00:00Z","deleted":"","description":"Install complete","status":"deployed"},"chart":{"metadata":{"name":"cart","version":"0.1.0","description":"A chart"}},"manifest":"kind: Deployment\n","version":2,"namespace":"shop"}'
   HELM_PAYLOAD="$(printf '%s' "$RELEASE_JSON" | gzip -c | base64 | tr -d '\n' | base64 | tr -d '\n')"
   export RELEASE_JSON HELM_PAYLOAD
   stub_command sleep docker k3d kind
+  # A developer's own lab settings would change which cluster a fault loads into.
+  unset CLUSTER_NAME PROFILE
+  # A wrong-architecture binary exits as soon as it starts; emulated_arch
+  # prepends an exception for an architecture this Docker runs through an emulator.
+  stub_when docker "inspect -f {{.State.Running}}" 0 false
   # exec-format-error builds the app from source it finds here.
   export APP_SOURCE_DIR="$BATS_FILE_TMPDIR/src-cart"
   mkdir -p "$APP_SOURCE_DIR"
@@ -88,7 +92,8 @@ case "$*" in
   # settings; DB_SECRET_EXISTS says the app's cart-db Secret is already there
   *"get cluster lab-postgres"*"currentPrimary"*) printf '%s' "${PG_PRIMARY-lab-postgres-1}" ;;
   *" exec "*"show max_connections"*) [ -z "${PG_FAIL-}" ] || exit 1; printf '%s\n' "${PG_MAX-100}" ;;
-  *" exec "*"pg_stat_activity"*) [ -z "${PG_FAIL-}" ] || exit 1; printf '%s\n' "${PG_USED-95}" ;;
+  *" exec "*"show superuser_reserved_connections"*) [ -z "${PG_FAIL-}" ] || exit 1; printf '3\n' ;;
+  *" exec "*"pg_stat_activity"*) [ -z "${PG_FAIL-}" ] || exit 1; printf '%s\n' "${PG_USED-97}" ;;
   *"get secret lab-postgres-app"*) printf 'x' ;;
   *"get secret cart-db"*) [ -n "${DB_SECRET_EXISTS-}" ] || exit 1 ;;
   *'env[?(@.name=="DATABASE_URL")].valueFrom.secretKeyRef.name}'*) printf '%s' "${DB_URL_SECRET-}" ;;
@@ -703,6 +708,32 @@ EOF
 }
 
 # ── exec-format-error ─────────────────────────────────────────────────────────
+
+# emulated_arch <arch> - the stubbed Docker starts binaries built for <arch>.
+emulated_arch() {
+  local rules="$STUB_DIR/spec/docker/rules"
+  { printf 'inspect -f {{.State.Running}} release-check-%s-\t0\ttrue\n' "$1"; cat "$rules"; } >"$rules.new"
+  mv "$rules.new" "$rules"
+}
+
+@test "exec-format-error: inject moves on to an architecture this Docker cannot emulate" {
+  emulated_arch amd64
+  NODE1_ARCH=arm64 inject exec-format-error
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  assert_called docker "build --build-arg GOARCH=amd64"
+  assert_called docker "build --build-arg GOARCH=riscv64"
+  assert_called docker "rm -f release-check-amd64-"
+  assert_called kubectl "set image deploy/cart"
+}
+
+@test "exec-format-error: inject stops and leaves the lab as it was when every architecture is emulated" {
+  for arch in amd64 riscv64 ppc64le s390x loong64; do emulated_arch "$arch"; done
+  NODE1_ARCH=arm64 inject exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"emulation"* ]] || false
+  refute_called kubectl "set image"
+  assert_called kubectl "delete configmap labfault-exec-format-error"
+}
 
 @test "exec-format-error: inject builds for the other architecture when the nodes are arm64" {
   NODE1_ARCH=arm64 inject exec-format-error
@@ -1770,6 +1801,18 @@ cart-abc " inject dns-egress-blocked
   [ -n "$zero" ] && [ "$zero" -lt "$big" ] && [ "$big" -lt "$one" ] && [ "$one" -lt "$two" ]
 }
 
+@test "postgres-too-many-clients: inject starts the other pods only once the first holds every slot the app can use" {
+  # 97 of 100 is every slot a non-superuser can take: the wait ends at once.
+  PG_USED=97 inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  assert_call_count kubectl 1 "client backend"
+  # 96 leaves one free, so inject keeps waiting for the first pod.
+  reset_calls
+  PG_USED=96 inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  [ "$(call_count kubectl "client backend")" -gt 1 ] || { echo "moved on with a slot still free"; return 1; }
+}
+
 @test "postgres-too-many-clients: inject sizes the pool from max_connections and the replica count" {
   while IFS='|' read -r max replicas want_pool want_replicas; do
     reset_calls
@@ -2495,6 +2538,8 @@ STUB
   MESH_PROTO=grpc FAIL_ON="patch svc" resolve envoy-upstream-reset
   [ "$status" -eq 0 ]
   [[ "$output" == *"by hand"* ]] || false
+}
+
 # ── helm-release-stuck ────────────────────────────────────────────────────────
 
 # release_history <"rev status">... - what `helm history -o json` prints.
@@ -2541,6 +2586,8 @@ applied_release() {
   decoded="$(applied_release)"
   [[ "$decoded" == *'"status":"pending-upgrade"'* ]] || false
   [[ "$decoded" == *'"description":"Preparing upgrade"'* ]] || false
+  # The pending revision is stamped when it was made, not with the deployed one's time.
+  [[ "$decoded" != *'"last_deployed":"2026-12-01T10:00:00Z"'* ]] || false
   [[ "$decoded" == *',"version":3,"namespace":"shop"'* ]] || false
   [[ "$decoded" != *'"status":"deployed"'* ]] || false
   # Everything else the release carries is untouched.

@@ -3,7 +3,10 @@
 ## What happened
 
 A new {{.WorkloadName}} release was built for a different CPU architecture than
-the cluster's nodes (an `arm64` binary for `amd64` nodes, or the reverse). The
+the cluster's nodes. In most labs that is an `amd64` binary on `arm64` nodes, or
+the reverse; where the lab's Docker emulates that architecture (Colima and Docker
+Desktop register qemu for it), the release uses one the nodes cannot run at all,
+such as `riscv64`. The
 image looks normal and pulls fine, but the kernel cannot execute the binary
 inside it. The container exits before the app starts, so the new pod loops in
 CrashLoopBackOff and the rollout never finishes. The old ReplicaSet keeps its

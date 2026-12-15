@@ -1528,38 +1528,6 @@ case "$*" in
       *) [ "$code" = 200 ] || exit 1 ;;
     esac
     ;;
-# ── helm-release-stuck ────────────────────────────────────────────────────────
-
-# release_history <"rev status">... - what `helm history -o json` prints.
-release_history() {
-  local out="" sep="" row
-  for row in "$@"; do
-    out="$out$sep{\"revision\":${row% *},\"updated\":\"2026-12-15T10:00:00Z\",\"status\":\"${row#* }\",\"chart\":\"cart-0.1.0\",\"app_version\":\"1\",\"description\":\"x\"}"
-    sep=,
-  done
-  printf '[%s]' "$out"
-}
-
-# HELM_HISTORY is what helm prints, HELM_FAILS=yes makes it report no such
-# release. The fault's record holds revision 2 and the UID of its Secret;
-# SECRET_UID is the UID the cluster reports now.
-helm_release_stub() {
-  stub_script helm <<'STUB'
-case "$*" in
-  *history*)
-    [ "${HELM_FAILS-}" != yes ] || { echo "Error: release: not found" >&2; exit 1; }
-    printf '%s' "$HELM_HISTORY"
-    ;;
-esac
-STUB
-  stub_script kubectl <<'STUB'
-case "$*" in
-  *"get configmap"*"{.data.revision}"*) printf '%s' "${RECORD_revision-2}" ;;
-  *"get configmap"*"{.data.uid}"*) printf '%s' "${RECORD_uid-uid-2}" ;;
-  *"get secret sh.helm.release"*"metadata.uid"*) printf '%s' "${SECRET_UID-uid-2}" ;;
-  *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
-  *"get deploy"*"jsonpath={.spec.replicas}"*) echo 1 ;;
-  *"get deploy"*"jsonpath={.status.readyReplicas}"*) echo "${READY-1}" ;;
 esac
 STUB
 }
@@ -1636,6 +1604,44 @@ STUB
   CURL="" WGET="" check envoy-upstream-reset
   [ "$status" -ne 0 ]
   [[ "$output" == *"neither curl in istio-proxy nor wget in k6"* ]] || false
+}
+
+# ── helm-release-stuck ────────────────────────────────────────────────────────
+
+# release_history <"rev status">... - what `helm history -o json` prints.
+release_history() {
+  local out="" sep="" row
+  for row in "$@"; do
+    out="$out$sep{\"revision\":${row% *},\"updated\":\"2026-12-15T10:00:00Z\",\"status\":\"${row#* }\",\"chart\":\"cart-0.1.0\",\"app_version\":\"1\",\"description\":\"x\"}"
+    sep=,
+  done
+  printf '[%s]' "$out"
+}
+
+# HELM_HISTORY is what helm prints, HELM_FAILS=yes makes it report no such
+# release. The fault's record holds revision 2 and the UID of its Secret;
+# SECRET_UID is the UID the cluster reports now.
+helm_release_stub() {
+  stub_script helm <<'STUB'
+case "$*" in
+  *history*)
+    [ "${HELM_FAILS-}" != yes ] || { echo "Error: release: not found" >&2; exit 1; }
+    printf '%s' "$HELM_HISTORY"
+    ;;
+esac
+STUB
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *"get configmap"*"{.data.revision}"*) printf '%s' "${RECORD_revision-2}" ;;
+  *"get configmap"*"{.data.uid}"*) printf '%s' "${RECORD_uid-uid-2}" ;;
+  *"get secret sh.helm.release"*"metadata.uid"*) printf '%s' "${SECRET_UID-uid-2}" ;;
+  *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
+  *"get deploy"*"jsonpath={.spec.replicas}"*) echo 1 ;;
+  *"get deploy"*"jsonpath={.status.readyReplicas}"*) echo "${READY-1}" ;;
+esac
+STUB
+}
+
 @test "helm-release-stuck passes when the release is deployed at its recorded revision" {
   helm_release_stub
   HELM_HISTORY="$(release_history '1 superseded' '2 deployed')" check helm-release-stuck
@@ -1728,6 +1734,8 @@ STUB
   HELM_HISTORY="$(release_history '2 deployed')" READY=0 check helm-release-stuck
   [ "$status" -ne 0 ]
   [[ "$output" == *"0/1 replicas ready"* ]] || false
+}
+
 # ── exec-format-error ─────────────────────────────────────────────────────────
 
 # The Deployment as the check reads it. REPLICAS is what the Deployment asks
@@ -1853,6 +1861,8 @@ STUB
   check exec-format-error
   [ "$status" -ne 0 ]
   [[ "$output" == *"not found"* ]] || false
+}
+
 # ── postgres-too-many-clients ─────────────────────────────────────────────────
 
 # RUNNING_PODS are the running pods, BAD_PODS the ones whose "/" fails; PG_COUNTS is
@@ -1865,7 +1875,7 @@ case "$*" in
   *'env[?(@.name=="DATABASE_URL")].name}'*) printf '%s' "${DB_ENV-DATABASE_URL}" ;;
   *"get cluster lab-postgres"*) printf '%s' "${PG_PRIMARY-lab-postgres-1}" ;;
   *" exec "*)
-    [ -z "${PG_FAIL-}" ] || exit 1
+    [ -z "${PG_FAIL-}" ] || { printf '%s\n' "${PG_FAIL_MSG-}" >&2; exit 1; }
     printf '%s\n' "${PG_COUNTS-12|100|3}"
     ;;
   *"go-template"*) printf 'app.kubernetes.io/name=cart,' ;;
@@ -1951,6 +1961,15 @@ STUB
   PG_PRIMARY="" check postgres-too-many-clients
   [ "$status" -ne 0 ]
   [[ "$output" == *"could not read the connection counts"* ]] || false
+}
+
+@test "postgres-too-many-clients says so when the full server refuses even the check's own connection" {
+  pg_stub
+  PG_FAIL=1 PG_FAIL_MSG='psql: error: connection to server on socket "/controller/run/.s.PGSQL.5432" failed: FATAL:  sorry, too many clients already' \
+    check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"refused even a superuser connection"* ]] || false
+  [[ "$output" != *"could not read the connection counts"* ]] || false
 }
 
 @test "postgres-too-many-clients fails an app that answers without using the database" {
