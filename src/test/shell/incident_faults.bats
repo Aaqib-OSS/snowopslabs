@@ -94,7 +94,10 @@ case "$*" in
   *"get cluster lab-postgres"*"currentPrimary"*) printf '%s' "${PG_PRIMARY-lab-postgres-1}" ;;
   *" exec "*"show max_connections"*) [ -z "${PG_FAIL-}" ] || exit 1; printf '%s\n' "${PG_MAX-100}" ;;
   *" exec "*"show superuser_reserved_connections"*) [ -z "${PG_FAIL-}" ] || exit 1; printf '3\n' ;;
-  *" exec "*"pg_stat_activity"*) [ -z "${PG_FAIL-}" ] || exit 1; printf '%s\n' "${PG_USED-97}" ;;
+  # PG_USED is the app's sessions; a count that does not leave out its own
+  # session sees one more.
+  *" exec "*"pg_stat_activity"*"pg_backend_pid"*) [ -z "${PG_FAIL-}" ] || exit 1; printf '%s\n' "${PG_USED-97}" ;;
+  *" exec "*"pg_stat_activity"*) [ -z "${PG_FAIL-}" ] || exit 1; printf '%s\n' "$((${PG_USED-97} + 1))" ;;
   *"get secret lab-postgres-app"*) printf 'x' ;;
   *"get secret cart-db"*) [ -n "${DB_SECRET_EXISTS-}" ] || exit 1 ;;
   *'env[?(@.name=="DATABASE_URL")].valueFrom.secretKeyRef.name}'*) printf '%s' "${DB_URL_SECRET-}" ;;

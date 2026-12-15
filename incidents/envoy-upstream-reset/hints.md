@@ -1,8 +1,9 @@
 # Hints: envoy-upstream-reset
 
 ## Hint 1
-The 502 and its body come from a proxy, not from the app: the app's logs show
-no error and every pod is Ready. Look at what the mesh recorded. In Prometheus,
+The 502 and its body come from a proxy, not from the app: every pod is Ready,
+and the app logs no error of its own, only odd `PRI * HTTP/2.0` requests it
+answers with 400. Look at what the mesh recorded. In Prometheus,
 `istio_requests_total` for `destination_service_name="{{.WorkloadName}}-canary"` with
 `response_code="502"` carries a `response_flags` label (the mesh dashboard in
 Grafana shows the same traffic). To see a failing response yourself, send one from the load client, whose

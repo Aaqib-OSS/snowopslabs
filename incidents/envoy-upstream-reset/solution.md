@@ -11,13 +11,14 @@ HTTP/1.1, the app resets them, and the caller gets
 
 Nothing restarts and no pod goes NotReady, because the pods are healthy: the
 readiness probe talks to the app directly, not through the sidecar. The app
-logs nothing, because the bad request never reaches its handler.
+logs no error of its own: the only trace is `PRI * HTTP/2.0` answered with
+400, which is the HTTP/2 connection preface reaching an HTTP/1.1 server.
 
 ## Diagnosis path
 
 ```bash
 kubectl -n {{.WorkloadNamespace}} get pods                                        # Running, Ready, no restarts
-kubectl -n {{.WorkloadNamespace}} logs deploy/{{.WorkloadName}}-v1 -c {{.WorkloadName}} --tail=20              # no errors
+kubectl -n {{.WorkloadNamespace}} logs deploy/{{.WorkloadName}}-v1 -c {{.WorkloadName}} --tail=20              # no app errors, only 'PRI * HTTP/2.0' 400 lines
 # Prometheus: sum by (response_code, response_flags) (rate(istio_requests_total{destination_service_name="{{.WorkloadName}}-canary",reporter="destination"}[2m]))   # 502, flag UPE
 kubectl -n {{.WorkloadNamespace}} exec deploy/{{.WorkloadName}}-canary-client -c k6 -- wget -S -O - http://{{.WorkloadName}}-canary/    # 502, server: istio-envoy
 kubectl -n {{.WorkloadNamespace}} get svc {{.WorkloadName}}-canary -o yaml                       # appProtocol: grpc on an HTTP port  <- the tell

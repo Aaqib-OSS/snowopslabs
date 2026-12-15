@@ -159,12 +159,13 @@ kubectl -n "$NS" scale "deploy/$DEPLOY" --replicas=1 >/dev/null
 kubectl -n "$NS" rollout status "deploy/$DEPLOY" --timeout=120s >/dev/null 2>&1 || true
 # The server keeps superuser_reserved_connections back for superusers, so the
 # first pod has every slot the app can use once that many short of the limit.
-# A slot left free would go to the next pod, which would then serve.
+# A slot left free would go to the next pod, which would then serve. The count
+# leaves out this probe's own session, which closes as soon as it answers.
 RESERVED="$(psql_primary 'show superuser_reserved_connections' 2>/dev/null || true)"
 case "$RESERVED" in '' | *[!0-9]*) RESERVED=3 ;; esac
 waited=0
-while [ "$waited" -lt 90 ]; do
-  USED="$(psql_primary "select count(*) from pg_stat_activity where backend_type = 'client backend'" 2>/dev/null || true)"
+while [ "$waited" -lt 150 ]; do
+  USED="$(psql_primary "select count(*) from pg_stat_activity where backend_type = 'client backend' and pid <> pg_backend_pid()" 2>/dev/null || true)"
   case "$USED" in
     '' | *[!0-9]*) ;;
     *) [ "$USED" -lt $((MAX - RESERVED)) ] || break ;;
