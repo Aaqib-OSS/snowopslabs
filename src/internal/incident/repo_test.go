@@ -109,7 +109,8 @@ func TestRepoFaults_HintsHaveProgression(t *testing.T) {
 const stubKubectl = `#!/usr/bin/env bash
 # Stub: log calls, return empty for reads, succeed for writes.
 echo "$@" >> "$KUBECTL_LOG"
-if [ "$1" = "apply" ]; then cat > /dev/null 2>&1 || true; fi
+# Any apply from stdin reads all of it, wherever -n sits, so the writer never gets SIGPIPE.
+case " $* " in *" apply "*"-f - "*) cat > /dev/null 2>&1 || true ;; esac
 # A fault that issues from the lab CA reads the ingress host and the CA key pair,
 # made on first use.
 lab_ca() {
@@ -233,6 +234,29 @@ func TestRepoFaults_ScriptsExecute(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The stub reads all of stdin for any apply from "-f -", wherever the flags sit,
+// as kubectl does. A stub that exits unread kills the writer with SIGPIPE, and a
+// fault script under pipefail then fails at random.
+func TestStubKubectl_DrainsStdinForApply(t *testing.T) {
+	binDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(binDir, "kubectl"), []byte(stubKubectl), 0755); err != nil {
+		t.Fatal(err)
+	}
+	calls := []string{"apply -f -", "-n go-api apply -f -", "apply -n monitoring -f -"}
+	for _, call := range calls {
+		t.Run(call, func(t *testing.T) {
+			// More than a pipe buffer, so an unread pipe stops the writer every time.
+			cmd := exec.Command("bash", "-c", "set -o pipefail; head -c 1048576 /dev/zero | kubectl "+call)
+			cmd.Env = append(os.Environ(),
+				"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+				"KUBECTL_LOG="+filepath.Join(binDir, "kubectl.log"))
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("kubectl %s with a large manifest on stdin: %v\n%s", call, err, out)
+			}
+		})
 	}
 }
 
