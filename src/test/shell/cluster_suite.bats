@@ -238,18 +238,45 @@ STUB
 service-selector-broken|-n go-api patch svc go-api
 crashloop-bad-config|-n go-api set env deploy/go-api PORT=8080
 bad-deploy-rollout|-n go-api rollout undo deploy/go-api
+exec-format-error|-n go-api rollout undo deploy/go-api
 network-blackhole|-n go-api delete networkpolicy default-deny-ingress
 oom-kill|-n go-api set resources deploy/go-api --limits=memory=128Mi --requests=memory=32Mi
 noisy-neighbor|-n labfault-batch set resources deploy/report-batch --requests=cpu=100m --limits=cpu=200m
 pending-unschedulable|-n go-api set resources deploy/go-api --requests=cpu=100m --limits=cpu=500m
 liveness-probe-kill|-n go-api patch deploy go-api --type=json
+liveness-checks-dependency|-n go-api patch deploy go-api --type=json
 missing-secret-key|-n go-api patch deploy go-api --type=strategic
 cpu-throttling|-n go-api set resources deploy/go-api --requests=cpu=50m --limits=cpu=200m
 dns-egress-blocked|-n go-api patch networkpolicy default-deny-egress --type=json
+dns-search-list-overridden|-n go-api patch deploy/go-api --type=json
+postgres-too-many-clients|-n go-api set env deploy/go-api DB_POOL_SIZE=
 rbac-forbidden-serviceaccount|-n go-api patch rolebinding pod-reporter --type=json
 stray-pod-behind-service|-n go-api delete pod go-api-debug --ignore-not-found
+envoy-upstream-reset|-n go-api patch svc go-api-canary --type=json
 tls-cert-renewal-failed|-n go-api patch certificate go-api-tls --type=merge
+stale-upstream-ip|-n go-api set env deploy/go-api UPSTREAM_RESOLVE=per-request
+configmap-mount-shadows-dir|-n go-api patch deploy go-api --type=json -p [{"op":"replace","path":"/spec/template/spec/containers/0/volumeMounts/0"
 TABLE
+}
+
+@test "helm-release-stuck's solve rolls back to the last deployed revision, else removes the pending one" {
+  export WORKLOAD_NAME=go-api WORKLOAD_NAMESPACE=go-api PROJECT_ROOT="$ROOT"
+  stub_command kubectl
+  stub_script helm <<'STUB'
+case "$*" in
+  *" history "*) printf '[{"revision":3,"status":"deployed"},{"revision":4,"status":"pending-upgrade"}]' ;;
+  *" rollback "*) [ -z "${ROLLBACK_REFUSED-}" ] || exit 1 ;;
+esac
+exit 0
+STUB
+  run "$ROOT/incidents/helm-release-stuck/test/solve.sh"
+  [ "$status" -eq 0 ]
+  assert_called helm "-n go-api rollback go-api 3"
+  refute_called kubectl "delete secret"
+  reset_calls
+  ROLLBACK_REFUSED=1 run "$ROOT/incidents/helm-release-stuck/test/solve.sh"
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n go-api delete secret -l owner=helm,name=go-api,status=pending-upgrade"
 }
 
 @test "every verified fault has a solve script" {

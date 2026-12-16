@@ -105,6 +105,13 @@ startupDelaySeconds: 0
 # cpuWorkMs: CPU work "/" does per request, in ms of an unthrottled core (CPU_WORK_MS).
 cpuWorkMs: 0
 
+# Postgres access, off by default. secretName names a Secret in the app's
+# namespace with the connection URL under the key DATABASE_URL; poolSize is the
+# connections each replica opens and keeps (DB_POOL_SIZE, 5 when unset).
+database:
+  secretName: ""
+  poolSize: ""
+
 # Node selector
 nodeSelector: {}
 

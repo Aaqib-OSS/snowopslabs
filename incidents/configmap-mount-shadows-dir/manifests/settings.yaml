@@ -1,0 +1,10 @@
+# Applied by inject.sh into the workload's namespace: the settings file the
+# team mounts into the app.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ${TARGET_WORKLOAD}-settings
+data:
+  config.yaml: |
+    log_level: info
+    request_timeout: 5s

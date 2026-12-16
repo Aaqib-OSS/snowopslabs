@@ -89,6 +89,17 @@ spec:
         - name: CPU_WORK_MS
           value: {{ . | quote }}
         {{- end }}
+        {{- with .Values.database.secretName }}
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: {{ . | quote }}
+              key: DATABASE_URL
+        {{- end }}
+        {{- with .Values.database.poolSize }}
+        - name: DB_POOL_SIZE
+          value: {{ . | quote }}
+        {{- end }}
         {{- if .Values.secrets.enabled }}
         {{- range $name, $key := .Values.secrets.env }}
         - name: {{ $name }}

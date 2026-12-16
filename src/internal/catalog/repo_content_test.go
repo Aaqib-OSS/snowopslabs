@@ -115,7 +115,7 @@ func TestVerifiedContentSet(t *testing.T) {
 			t.Errorf("incident %q is unverified but not in the known unverified set", f.Name)
 		}
 	}
-	if verifiedIncidents != 14 {
-		t.Errorf("verified incidents = %d, want 14 (every shipped fault, all review-confirmed)", verifiedIncidents)
+	if verifiedIncidents != 22 {
+		t.Errorf("verified incidents = %d, want 22 (every shipped fault, all review-confirmed)", verifiedIncidents)
 	}
 }

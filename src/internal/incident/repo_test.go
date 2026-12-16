@@ -50,18 +50,26 @@ func fileExists(p string) bool {
 
 var shippedFaults = []string{
 	"bad-deploy-rollout",
+	"configmap-mount-shadows-dir",
 	"cpu-throttling",
 	"crashloop-bad-config",
 	"dns-egress-blocked",
+	"dns-search-list-overridden",
+	"envoy-upstream-reset",
+	"exec-format-error",
+	"helm-release-stuck",
+	"liveness-checks-dependency",
 	"liveness-probe-kill",
 	"missing-secret-key",
 	"network-blackhole",
 	"noisy-neighbor",
 	"oom-kill",
 	"pending-unschedulable",
+	"postgres-too-many-clients",
 	"probe-misconfigured",
 	"rbac-forbidden-serviceaccount",
 	"service-selector-broken",
+	"stale-upstream-ip",
 	"stray-pod-behind-service",
 	"tls-cert-renewal-failed",
 	"webhook-cert-expired",
@@ -108,22 +116,68 @@ lab_ca() {
   [ -f "$STUB_CA_DIR/ca.crt" ] || openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=lab-ca \
     -keyout "$STUB_CA_DIR/ca.key" -out "$STUB_CA_DIR/ca.crt" >/dev/null 2>&1
 }
+# A fault that edits a Helm release reads it the way Helm stores it in a Secret.
+helm_release() {
+  printf '%s' '{"name":"go-api","info":{"description":"Install complete","status":"deployed"},"version":1,"namespace":"go-api"}' |
+    gzip -c | base64 | tr -d '\n' | base64 | tr -d '\n'
+}
 case "$*" in
   *"get ingress"*"rules[0].host"*) printf 'app.lab.test' ;;
+  *"get node"*"nodeInfo.architecture"*) printf 'arm64' ;;
+  *"get deploy"*"containers[0].image}"*) printf 'echo-server:latest' ;;
+  *"get secret -l owner=helm"*"status in ("*) ;;
+  *"get secret -l owner=helm"*) printf '1\n' ;;
+  *"get secret sh.helm.release.v1."*".data.release"*) helm_release ;;
+  *"get cluster lab-postgres"*"currentPrimary"*) printf 'lab-postgres-1' ;;
+  *"get secret lab-postgres-app"*"username"*) printf 'app' ;;
+  *" exec "*"pg_roles"*) echo -1 ;;
+  *" exec "*"pg_stat_activity"*) echo 40 ;;
+  *"get svc kube-dns"*) printf '10.43.0.10' ;;
   *"get clusterissuer lab-ca-issuer"*"spec.ca.secretName"*) printf 'lab-ca-secret' ;;
   *"get secret lab-ca-secret"*'tls\.crt'*) lab_ca; base64 < "$STUB_CA_DIR/ca.crt" | tr -d '\n' ;;
   *"get secret lab-ca-secret"*'tls\.key'*) lab_ca; base64 < "$STUB_CA_DIR/ca.key" | tr -d '\n' ;;
+  # configmap-mount-shadows-dir reads the container name, a running pod and
+  # what the pod's /app holds before it mounts over it.
+  *"get deploy"*"containers[0].name}"*) printf 'app' ;;
+  *"get pods"*"status.phase=Running"*) [ -z "${STUB_APP_POD-}" ] || printf '%s\n' "$STUB_APP_POD" ;;
+  *" exec "*"ls -A /app"*) printf 'app\n' ;;
 esac
 exit 0
 `
 
-// runWithStubKubectl executes a fault script with a stub kubectl on PATH.
+// stubTools stand in for the other binaries fault scripts call, so no test
+// reaches a real Helm release or Docker daemon. helm reports one deployed
+// revision; docker reports every container stopped by an exec format error,
+// as one running a binary built for another CPU architecture is.
+var stubTools = map[string]string{
+	"helm": `#!/usr/bin/env bash
+echo "helm $*" >> "$KUBECTL_LOG.tools"
+case "$*" in *" history "*) printf '[{"revision":1,"status":"deployed"}]' ;; esac
+exit 0
+`,
+	"docker": `#!/usr/bin/env bash
+echo "docker $*" >> "$KUBECTL_LOG.tools"
+[ "$1" != inspect ] || echo false
+[ "$1" != logs ] || echo "exec ./app: exec format error"
+exit 0
+`,
+	"k3d":  "#!/usr/bin/env bash\nexit 0\n",
+	"kind": "#!/usr/bin/env bash\nexit 0\n",
+}
+
+// runWithStubKubectl executes a fault script with a stub kubectl and the
+// stubTools on PATH.
 func runWithStubKubectl(t *testing.T, script string) (string, string, error) {
 	t.Helper()
 	binDir := t.TempDir()
 	logFile := filepath.Join(binDir, "kubectl.log")
 	if err := os.WriteFile(filepath.Join(binDir, "kubectl"), []byte(stubKubectl), 0755); err != nil {
 		t.Fatal(err)
+	}
+	for name, body := range stubTools {
+		if err := os.WriteFile(filepath.Join(binDir, name), []byte(body), 0755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	cmd := exec.Command("bash", script)
 	cmd.Env = append(os.Environ(),
@@ -135,6 +189,10 @@ func runWithStubKubectl(t *testing.T, script string) (string, string, error) {
 		"FAULT_WAIT_SECONDS=0",
 		"FAULT_SAMPLE_SECONDS=0",
 	)
+	// Only the fault that execs into a running pod is given one to find.
+	if strings.Contains(script, "/incidents/configmap-mount-shadows-dir/") {
+		cmd.Env = append(cmd.Env, "STUB_APP_POD=app-pod")
+	}
 	out, err := cmd.CombinedOutput()
 	log, _ := os.ReadFile(logFile)
 	return string(out), string(log), err

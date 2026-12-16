@@ -48,6 +48,8 @@ you want it.
 | `bad-deploy-rollout` | medium | A release is stuck. New pods never start while the old version keeps serving. |
 | `liveness-probe-kill` | high | The app restarts every 40 seconds or so and users get bursts of errors. Every restart looks clean, with no crash and no OOM kill. |
 | `probe-misconfigured` | high | Every request fails after a rollout, though every pod is Running with zero restarts. READY never reaches 1/1, and the Service has no endpoints. |
+| `liveness-checks-dependency` | high | During an announced database maintenance window the whole app is down, not only the pages that need the database. Every pod restarts about once a minute and the Service has no endpoints for long stretches, yet `/version` and the other database-free pages work on a pod you ask directly. |
+| `exec-format-error` | medium | A new release never finishes rolling out. The new pod crash-loops while the old one keeps serving, so users see nothing wrong and the crash-loop alert is the only page. |
 
 ### Network
 
@@ -57,6 +59,9 @@ you want it.
 | `stray-pod-behind-service` | high | A steady fraction of requests fails, not all of them. Every pod is Ready and the app's own error panel is flat. |
 | `dns-egress-blocked` | high | After a security hardening, most requests fail with 502. `/health` answers, every pod is Ready, and the dependency the app calls is healthy from anywhere else. |
 | `tls-cert-renewal-failed` | high | Users get certificate errors on the app's HTTPS host: the certificate has expired. Every pod is Ready, the app answers, and cert-manager was supposed to renew it. |
+| `envoy-upstream-reset` | high | Calls to the canary Service from the meshed load client fail with a 502 from the proxy (`upstream connect error or disconnect/reset before headers`). Every pod is Ready, nothing restarted and the app logs no errors. Needs the `mesh-traffic-management` scenario. |
+| `stale-upstream-ip` | high | Since the upstream team redeployed, every request that needs their service fails with a 502, connection refused or a timeout. The name resolves to the new pod and the service answers from any other pod, and the app is Ready and has not restarted. |
+| `dns-search-list-overridden` | high | Every request that calls the upstream fails with 502 and the error says the upstream's host was not found. `/health` answers, every pod is Ready, and the upstream and cluster DNS are fine for other pods. |
 
 ### Resources
 
@@ -66,6 +71,7 @@ you want it.
 | `cpu-throttling` | medium | p99 latency is in seconds while the median looks fine. No restarts, no errors, and the node is nearly idle. |
 | `pending-unschedulable` | medium | The app was scaled to 4 for a launch and READY has said 3/4 ever since, on mostly idle nodes. |
 | `noisy-neighbor` | low | The node the app runs on is out of CPU. Nothing you deployed changed, and the other nodes are idle. |
+| `postgres-too-many-clients` | high | go-api moved onto the lab's Postgres last week and has been healthy. After this morning's change a share of requests fail with a 500, some pods serve and others do not, and every pod is Ready. |
 
 ### Config
 
@@ -73,7 +79,9 @@ you want it.
 |---|---|---|
 | `service-selector-broken` | medium | The Service has no ready endpoints and every request is a 503, but every pod is Running and Ready. |
 | `missing-secret-key` | high | After a credential rotation and a node rotation, no pod has started. There are no logs and no restarts. |
+| `helm-release-stuck` | medium | Every deploy fails with `another operation (install/upgrade/rollback) is in progress`. The app still serves the version it had, and every pod is Ready. |
 | `webhook-cert-expired` | high | A routine release is stuck. The old pod keeps serving, but no new pod ever appears: nothing to describe, no logs to read. |
+| `configmap-mount-shadows-dir` | medium | A change that added a settings file never went live. The new pod will not run and restarts, the old one keeps serving, and the pod's events say a file the image should have is not there. |
 | `rbac-forbidden-serviceaccount` | high | The pod-reporter in the `ops` namespace, which reports on the app's pods, started failing and restarting. Nothing in its image changed and the app itself was not touched. |
 
 ## Challenges built on them

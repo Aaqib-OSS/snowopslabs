@@ -1500,3 +1500,1155 @@ STUB
   [ "$status" -ne 0 ]
   [[ "$output" == *"did not answer whether"* ]] || false
 }
+
+# ── envoy-upstream-reset ──────────────────────────────────────────────────────
+
+# SVC_EXISTS, ENDPOINTS (addresses), POD_LIST (pods behind the Service, one
+# "<pod>=<containers>" per line), CLIENT (the meshed load client's pod) and
+# WGET (where its k6 container has it) describe the lab. MESH_CODE is the status
+# every request gets; MESH_FLAKY fails every fourth request.
+mesh_stub() {
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *"get svc cart-canary"*"ports[0].port}"*) printf '80' ;;
+  *"get svc cart-canary"*) [ "${SVC_EXISTS:-yes}" = yes ] || exit 1 ;;
+  *"get endpoints cart-canary"*) printf '%s' "${ENDPOINTS-10.42.0.7}" ;;
+  *"get pods"*"app=cart-canary-client"*) printf '%s' "${CLIENT-cart-canary-client-abc}" ;;
+  *"get pods"*"app=cart-canary"*) printf '%s\n' "${POD_LIST-cart-v1-abc=cart istio-proxy}" ;;
+  *"exec"*"-c k6"*"command -v wget"*) printf '%s' "${WGET-/usr/bin/wget}" ;;
+  *"exec"*" wget "*)
+    code="${MESH_CODE-200}"
+    if [ -n "${MESH_FLAKY-}" ]; then
+      echo x >>"$STUB_DIR/requests"
+      [ $(($(wc -l <"$STUB_DIR/requests") % 4)) -ne 0 ] || code=502
+    fi
+    printf '  HTTP/1.1 %s X\n' "$code"
+    [ "$code" = 200 ] || exit 1
+    ;;
+  *"exec"*) exit 1 ;;
+esac
+STUB
+}
+
+@test "envoy-upstream-reset passes when every request from the meshed client returns 200" {
+  mesh_stub
+  check envoy-upstream-reset
+  [ "$status" -eq 0 ]
+  assert_call_count kubectl 10 "exec cart-canary-client-abc -c k6 -- wget -S -q -O /dev/null"
+}
+
+@test "envoy-upstream-reset sends its requests through the client's sidecar, never from the sidecar itself" {
+  mesh_stub
+  check envoy-upstream-reset
+  [ "$status" -eq 0 ]
+  refute_called kubectl "-c istio-proxy"
+}
+
+@test "envoy-upstream-reset fails while the fault is in: the mesh answers 502" {
+  mesh_stub
+  MESH_CODE=502 check envoy-upstream-reset
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"10 of 10 requests"* ]] || false
+  [[ "$output" == *"did not return 200 (last: HTTP 502)"* ]] || false
+  [[ "$output" != *appProtocol* && "$output" != *grpc* ]] || false
+}
+
+@test "envoy-upstream-reset fails when only some requests succeed" {
+  mesh_stub
+  MESH_FLAKY=1 check envoy-upstream-reset
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"2 of 10 requests"* ]] || false
+}
+
+@test "envoy-upstream-reset fails the wrong fix: the pods taken out of the mesh" {
+  mesh_stub
+  POD_LIST="cart-v1-abc=cart" check envoy-upstream-reset
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no istio-proxy sidecar: cart-v1-abc"* ]] || false
+  POD_LIST="$(printf 'cart-v1-abc=cart istio-proxy\ncart-v2-def=cart')" check envoy-upstream-reset
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cart-v2-def"* ]] || false
+}
+
+@test "envoy-upstream-reset fails the wrong fix: the Service deleted or left with no endpoints" {
+  mesh_stub
+  SVC_EXISTS=no check envoy-upstream-reset
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Service shop/cart-canary not found"* ]] || false
+  ENDPOINTS="" check envoy-upstream-reset
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"has no endpoints"* ]] || false
+}
+
+@test "envoy-upstream-reset fails with a reason when no pod is running behind the Service" {
+  mesh_stub
+  POD_LIST="" check envoy-upstream-reset
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no Running pod of shop/cart-canary"* ]] || false
+}
+
+@test "envoy-upstream-reset fails with a reason when the load client pod is missing" {
+  mesh_stub
+  CLIENT="" check envoy-upstream-reset
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no Running pod of cart-canary-client in shop"* ]] || false
+}
+
+@test "envoy-upstream-reset fails with a reason when the client has no tool to send a request" {
+  mesh_stub
+  WGET="" check envoy-upstream-reset
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"has no wget in its k6 container"* ]] || false
+}
+
+# ── helm-release-stuck ────────────────────────────────────────────────────────
+
+# release_history <"rev status">... - what `helm history -o json` prints.
+release_history() {
+  local out="" sep="" row
+  for row in "$@"; do
+    out="$out$sep{\"revision\":${row% *},\"updated\":\"2026-12-15T10:00:00Z\",\"status\":\"${row#* }\",\"chart\":\"cart-0.1.0\",\"app_version\":\"1\",\"description\":\"x\"}"
+    sep=,
+  done
+  printf '[%s]' "$out"
+}
+
+# HELM_HISTORY is what helm prints, HELM_FAILS=yes makes it report no such
+# release. The fault's record holds revision 2 and the UID of its Secret;
+# SECRET_UID is the UID the cluster reports now.
+helm_release_stub() {
+  stub_script helm <<'STUB'
+case "$*" in
+  *history*)
+    [ "${HELM_FAILS-}" != yes ] || { echo "Error: release: not found" >&2; exit 1; }
+    printf '%s' "$HELM_HISTORY"
+    ;;
+esac
+STUB
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *"get configmap"*"{.data.revision}"*) printf '%s' "${RECORD_revision-2}" ;;
+  *"get configmap"*"{.data.uid}"*) printf '%s' "${RECORD_uid-uid-2}" ;;
+  *"get secret sh.helm.release"*"metadata.uid"*) printf '%s' "${SECRET_UID-uid-2}" ;;
+  *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
+  *"get deploy"*"jsonpath={.spec.replicas}"*) echo 1 ;;
+  *"get deploy"*"jsonpath={.status.readyReplicas}"*) echo "${READY-1}" ;;
+esac
+STUB
+}
+
+@test "helm-release-stuck passes when the release is deployed at its recorded revision" {
+  helm_release_stub
+  HELM_HISTORY="$(release_history '1 superseded' '2 deployed')" check helm-release-stuck
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"revision 2"* ]] || false
+}
+
+@test "helm-release-stuck passes after a rollback, which deploys a new revision past the pending one" {
+  helm_release_stub
+  HELM_HISTORY="$(release_history '1 superseded' '2 superseded' '3 superseded' '4 deployed')" check helm-release-stuck
+  [ "$status" -eq 0 ]
+}
+
+@test "helm-release-stuck passes after a rollback that leaves the old pending revision in the history" {
+  helm_release_stub
+  HELM_HISTORY="$(release_history '1 superseded' '2 superseded' '3 pending-upgrade' '4 deployed')" check helm-release-stuck
+  [ "$status" -eq 0 ]
+}
+
+@test "helm-release-stuck passes after a later upgrade, and when the record is gone" {
+  helm_release_stub
+  HELM_HISTORY="$(release_history '2 superseded' '3 superseded' '4 deployed')" check helm-release-stuck
+  [ "$status" -eq 0 ]
+  RECORD_revision= RECORD_uid= HELM_HISTORY="$(release_history '1 superseded' '2 deployed')" check helm-release-stuck
+  [ "$status" -eq 0 ]
+}
+
+@test "helm-release-stuck fails while the latest revision is pending, saying so" {
+  helm_release_stub
+  HELM_HISTORY="$(release_history '1 superseded' '2 deployed' '3 pending-upgrade')" check helm-release-stuck
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"is 3, with status pending-upgrade, not deployed"* ]] || false
+}
+
+@test "helm-release-stuck fails when the latest revision failed" {
+  helm_release_stub
+  HELM_HISTORY="$(release_history '2 superseded' '3 failed')" check helm-release-stuck
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"status failed"* ]] || false
+}
+
+@test "helm-release-stuck fails the wrong fix: the release removed and installed again, so the history starts over" {
+  helm_release_stub
+  HELM_HISTORY="$(release_history '1 deployed')" check helm-release-stuck
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"history was lost or restarted"* ]] || false
+}
+
+@test "helm-release-stuck fails the wrong fix: a new history that has grown past the recorded revision" {
+  helm_release_stub
+  SECRET_UID=uid-new HELM_HISTORY="$(release_history '1 superseded' '2 superseded' '3 deployed')" check helm-release-stuck
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"history was lost or restarted"* ]] || false
+}
+
+@test "helm-release-stuck fails the wrong fix: every release Secret deleted and one revision restored by a deploy" {
+  helm_release_stub
+  SECRET_UID= HELM_HISTORY="$(release_history '1 deployed' '2 deployed')" check helm-release-stuck
+  [ "$status" -ne 0 ]
+}
+
+@test "helm-release-stuck fails with a reason when the release does not exist" {
+  helm_release_stub
+  HELM_FAILS=yes check helm-release-stuck
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"helm cannot read release cart in namespace shop: Error: release: not found"* ]] || false
+}
+
+@test "helm-release-stuck fails with a reason when helm reports no revisions" {
+  helm_release_stub
+  HELM_HISTORY='[]' check helm-release-stuck
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"has no revisions"* ]] || false
+}
+
+@test "helm-release-stuck fails with a reason when helm is not installed" {
+  helm_release_stub
+  rm "$STUB_BIN/helm"
+  if PATH="/usr/bin:/bin" command -v helm >/dev/null; then skip "helm is in a system directory"; fi
+  PATH="$STUB_BIN:/usr/bin:/bin" check helm-release-stuck
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"helm is not installed"* ]] || false
+}
+
+@test "helm-release-stuck fails when the release is deployed but the Deployment is not available" {
+  helm_release_stub
+  HELM_HISTORY="$(release_history '1 superseded' '2 deployed')" ROLLED_OUT=no check helm-release-stuck
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"rollout of shop/cart has not completed"* ]] || false
+  HELM_HISTORY="$(release_history '2 deployed')" READY=0 check helm-release-stuck
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"0/1 replicas ready"* ]] || false
+}
+
+# ── exec-format-error ─────────────────────────────────────────────────────────
+
+# The Deployment as the check reads it. REPLICAS is what the Deployment asks
+# for and REC_REPLICAS what the fault's record says it ran with. OBSERVED,
+# TOTAL, UPDATED and AVAILABLE are its status; PODS is "<pod> <waiting reason>"
+# per line; PAUSED is "true" for a paused rollout.
+exec_format_stub() {
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *"get configmap labfault-exec-format-error"*"data.replicas"*) printf '%s' "${REC_REPLICAS-1}" ;;
+  *"get deploy"*"go-template"*) printf 'app.kubernetes.io/name=cart,' ;;
+  *"get deploy"*"jsonpath={.metadata.generation}|"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    printf '7|%s|%s|%s|%s|%s' "${OBSERVED-7}" "${REPLICAS-1}" "${TOTAL-1}" "${UPDATED-1}" "${AVAILABLE-1}"
+    ;;
+  *"get deploy"*"jsonpath={.spec.paused}"*) printf '%s' "${PAUSED-}" ;;
+  *"get deploy"*"jsonpath={.spec.replicas}"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    printf '%s' "${REPLICAS-1}"
+    ;;
+  *"get pods"*"range"*) printf '%s\n' "${PODS-cart-7d9f-abcde }" ;;
+  *"get pods"*) printf '%s\n' "  ${PODS-cart-7d9f-abcde}" ;;
+esac
+exit 0
+STUB
+}
+
+@test "exec-format-error passes when the rollout is complete and no pod is failing" {
+  exec_format_stub
+  check exec-format-error
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "exec-format-error passes after a rollback: one pod, the release complete" {
+  exec_format_stub
+  REPLICAS=2 REC_REPLICAS=2 TOTAL=2 UPDATED=2 AVAILABLE=2 check exec-format-error
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "exec-format-error passes when the workload was scaled above its original size" {
+  exec_format_stub
+  REPLICAS=3 REC_REPLICAS=1 TOTAL=3 UPDATED=3 AVAILABLE=3 check exec-format-error
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "exec-format-error passes with no record, asking only for one replica" {
+  exec_format_stub
+  REC_REPLICAS="" check exec-format-error
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "exec-format-error fails while the fault is in: the new pod crash-loops beside the old one" {
+  exec_format_stub
+  TOTAL=2 UPDATED=1 AVAILABLE=1 PODS=$'cart-old \ncart-new CrashLoopBackOff' check exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"rollout of shop/cart has not completed"* ]] || false
+  [[ "$output" == *"1 updated, 1 available, 2 total, 1 wanted"* ]] || false
+}
+
+@test "exec-format-error fails the wrong fix: scaled to zero" {
+  exec_format_stub
+  REPLICAS=0 TOTAL=0 UPDATED=0 AVAILABLE=0 PODS="" check exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"scaled to 0 replicas"* ]] || false
+}
+
+@test "exec-format-error fails the wrong fix: scaled below the original size" {
+  exec_format_stub
+  REC_REPLICAS=2 REPLICAS=1 check exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"below the 2 it ran with"* ]] || false
+}
+
+@test "exec-format-error fails the wrong fix: the rollout paused with the crashing pod in place" {
+  exec_format_stub
+  PAUSED=true TOTAL=2 UPDATED=1 AVAILABLE=1 PODS=$'cart-old \ncart-new CrashLoopBackOff' check exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"paused"* ]] || false
+}
+
+@test "exec-format-error fails a paused rollout even when the counts look complete" {
+  exec_format_stub
+  PAUSED=true check exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"paused"* ]] || false
+}
+
+@test "exec-format-error fails the wrong fix: only the crashing pod deleted, its replacement not up yet" {
+  exec_format_stub
+  TOTAL=2 UPDATED=0 AVAILABLE=1 PODS=$'cart-old ' check exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"has not completed"* ]] || false
+}
+
+@test "exec-format-error fails when the controller has not seen the latest spec" {
+  exec_format_stub
+  OBSERVED=6 check exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"has not completed"* ]] || false
+}
+
+@test "exec-format-error fails a complete rollout while a pod still waits in a crash state" {
+  exec_format_stub
+  for reason in CrashLoopBackOff Error StartError; do
+    PODS="cart-abc $reason" check exec-format-error
+    [ "$status" -ne 0 ] || { echo "$reason passed"; return 1; }
+    [[ "$output" == *"still failing to run"* ]] || false
+    [[ "$output" == *"cart-abc $reason"* ]] || false
+  done
+}
+
+@test "exec-format-error fails with a reason when the Deployment is missing" {
+  exec_format_stub
+  DEPLOY_EXISTS=no check exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"deployment shop/cart not found"* ]] || false
+}
+
+@test "exec-format-error fails with a reason when the cluster cannot answer" {
+  stub_script kubectl <<'STUB'
+exit 1
+STUB
+  check exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"not found"* ]] || false
+}
+
+# ── postgres-too-many-clients ─────────────────────────────────────────────────
+
+# RUNNING_PODS are the running pods, BAD_PODS the ones whose "/" fails;
+# ROLE_LIMIT is the app role's rolconnlimit on the primary and RECORDED_LIMIT the
+# quota inject set; POOL_NOW the app's DB_POOL_SIZE; DB_ENV the name of the
+# app's database variable; RECORDED_REPLICAS what the fault's record says.
+pg_stub() {
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *"get configmap labfault-postgres-too-many-clients"*"data.original-replicas}"*) printf '%s' "${RECORDED_REPLICAS-1}" ;;
+  *"get configmap labfault-postgres-too-many-clients"*"data.role-limit}"*) printf '%s' "${RECORDED_LIMIT-40}" ;;
+  *'env[?(@.name=="DATABASE_URL")].name}'*) printf '%s' "${DB_ENV-DATABASE_URL}" ;;
+  *'env[?(@.name=="DB_POOL_SIZE")].value}'*) printf '%s' "${POOL_NOW-10}" ;;
+  *"get secret lab-postgres-app"*) printf 'appuser' ;;
+  *"get cluster lab-postgres"*) printf '%s' "${PG_PRIMARY-lab-postgres-1}" ;;
+  *" exec "*)
+    [ -z "${PG_FAIL-}" ] || { printf '%s\n' "${PG_FAIL_MSG-}" >&2; exit 1; }
+    printf '%s\n' "${ROLE_LIMIT-40}"
+    ;;
+  *"go-template"*) printf 'app.kubernetes.io/name=cart,' ;;
+  *"get pods"*"status.phase=Running"*) printf '%s\n' "${RUNNING_PODS-$(printf 'cart-a\ncart-b')}" ;;
+  *"containers[0].ports[0].containerPort}"*) printf '8080' ;;
+  *"get --raw /api/v1/namespaces/shop/pods/"*)
+    args="$*"
+    pod="${args#*pods/}"
+    pod="${pod%%:*}"
+    case " ${BAD_PODS-} " in *" $pod "*) exit 1 ;; esac
+    printf '%s' "${BODY-{\"service\":\"cart\",\"database\":\"ok\"\}}"
+    ;;
+  *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
+  *"get deploy"*"jsonpath={.spec.replicas}"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    echo "${REPLICAS:-2}"
+    ;;
+  *"get deploy"*"jsonpath={.status.readyReplicas}"*) echo "${READY-2}" ;;
+  *"get pods"*) echo "cart-a   true   <none>   0" ;;
+esac
+STUB
+}
+
+@test "postgres-too-many-clients passes when every pod answers through the database and the server has room" {
+  pg_stub
+  check postgres-too-many-clients
+  [ "$status" -eq 0 ]
+}
+
+@test "postgres-too-many-clients fails while the fault is in: one pod has no connection" {
+  pg_stub
+  BAD_PODS="cart-b" POOL_NOW=50 check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"requests to / fail on: cart-b"* ]] || false
+}
+
+@test "postgres-too-many-clients fails the wrong fix: restart alone, the pods come back with the same pool" {
+  pg_stub
+  # Even if a restart left every pod one connection, the pool asks for more than the quota.
+  POOL_NOW=50 check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"ask for 100 connections; role appuser may open 40"* ]] || false
+}
+
+@test "postgres-too-many-clients fails the wrong fix: scaled to one pod" {
+  pg_stub
+  REPLICAS=1 READY=1 RUNNING_PODS=cart-a POOL_NOW=50 check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"runs 1 replica(s) and needs at least 2"* ]] || false
+}
+
+@test "postgres-too-many-clients fails when the app runs fewer replicas than it did before the fault" {
+  pg_stub
+  RECORDED_REPLICAS=3 REPLICAS=2 check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"needs at least 3"* ]] || false
+}
+
+@test "postgres-too-many-clients fails the wrong fix: DATABASE_URL removed" {
+  pg_stub
+  DB_ENV="" check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no longer has a DATABASE_URL"* ]] || false
+}
+
+@test "postgres-too-many-clients fails the wrong fix: only the newest pods replaced, which come back failing" {
+  pg_stub
+  BAD_PODS="cart-c cart-d" RUNNING_PODS="$(printf 'cart-a\ncart-c\ncart-d')" REPLICAS=3 READY=3 check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cart-c cart-d"* ]] || false
+}
+
+@test "postgres-too-many-clients fails the wrong fix: the role's limit removed, although every pod answers" {
+  pg_stub
+  ROLE_LIMIT=-1 POOL_NOW=50 check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"has been removed"* ]] || false
+  [[ "$output" == *"the quota is the DBA's"* ]] || false
+}
+
+@test "postgres-too-many-clients fails the wrong fix: the role's limit raised, although every pod answers" {
+  pg_stub
+  ROLE_LIMIT=200 POOL_NOW=50 check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"was raised to 200 from 40"* ]] || false
+}
+
+@test "postgres-too-many-clients fails when the pool times the replicas is over the limit although pods answer" {
+  pg_stub
+  POOL_NOW=21 check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"ask for 42 connections; role appuser may open 40"* ]] || false
+}
+
+@test "postgres-too-many-clients passes when the pool times the replicas exactly fits the limit" {
+  pg_stub
+  POOL_NOW=20 check postgres-too-many-clients
+  [ "$status" -eq 0 ]
+}
+
+@test "postgres-too-many-clients fails when the app has no numeric pool size" {
+  pg_stub
+  POOL_NOW="" check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no numeric DB_POOL_SIZE"* ]] || false
+}
+
+@test "postgres-too-many-clients fails with a reason when the primary cannot be asked" {
+  pg_stub
+  PG_FAIL=1 check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"could not read the connection limit"* ]] || false
+  PG_PRIMARY="" check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"could not read the connection limit"* ]] || false
+}
+
+@test "postgres-too-many-clients fails an app that answers without using the database" {
+  pg_stub
+  BODY='{"service":"cart"}' check postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"labctl app build cart"* ]] || false
+}
+
+@test "postgres-too-many-clients asks every pod several times" {
+  pg_stub
+  check postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  [ "$(call_count kubectl 'pods/cart-a:8080/proxy/')" -ge 3 ]
+  [ "$(call_count kubectl 'pods/cart-b:8080/proxy/')" -ge 3 ]
+}
+
+@test "postgres-too-many-clients fails with a reason when no pod is running, the rollout is stuck, scaled to zero or gone" {
+  pg_stub
+  RUNNING_PODS="" check postgres-too-many-clients
+  [[ "$status" -ne 0 && "$output" == *"no pod of shop/cart is running"* ]] || false
+  ROLLED_OUT=no READY=0 check postgres-too-many-clients
+  [[ "$status" -ne 0 && "$output" == *"rollout of shop/cart has not completed"* ]] || false
+  REPLICAS=0 check postgres-too-many-clients
+  [[ "$status" -ne 0 && "$output" == *"scaled to 0 replicas"* ]] || false
+  DEPLOY_EXISTS=no check postgres-too-many-clients
+  [[ "$status" -ne 0 && "$output" == *"deployment shop/cart not found"* ]] || false
+}
+
+# ── liveness-checks-dependency ────────────────────────────────────────────────
+
+# MAINT_POLICY=no removes the maintenance policy, DB_REACHABLE=yes lets "/" use
+# the database, FAILING_PATHS are the pod paths that answer with an error,
+# SVC_VERSION=fail breaks /version through the Service, and FINISHED holds
+# "<pod>|<deletion time>|<last termination times>" rows; RECORDED_POLICY is the
+# policy name in the record. CHECK_NOW_EPOCH fixes the clock at 10:00:00 UTC.
+ldep_stub() {
+  export CHECK_NOW_EPOCH=1797415200
+  stub_script kubectl <<'STUB'
+default_probe='{"httpGet":{"path":"/health","port":"http"}}'
+case "$*" in
+  *"get configmap labfault-liveness-checks-dependency"*"data.policy}"*) printf '%s' "${RECORDED_POLICY-db-maintenance-window}" ;;
+  *"-n postgres get networkpolicy db-maintenance-window"*) [ "${MAINT_POLICY:-yes}" = yes ] || exit 1 ;;
+  *'env[?(@.name=="DATABASE_URL")].name}'*) printf '%s' "${DB_ENV-DATABASE_URL}" ;;
+  *"livenessProbe.httpGet.path}"*) printf '%s' "${PROBE_PATH-/health}" ;;
+  *"livenessProbe.httpGet.port}"*) printf 'http' ;;
+  *"livenessProbe.httpGet.scheme}"*) printf 'HTTP' ;;
+  *"livenessProbe}"*) printf '%s' "${PROBE-$default_probe}" ;;
+  *'ports[?(@.name=="http")].containerPort}'*) printf '8080' ;;
+  *"containers[0].ports[0].containerPort}"*) printf '8080' ;;
+  *"go-template"*) printf 'app.kubernetes.io/name=cart,' ;;
+  *"get pods"*"status.phase=Running"*) printf '%s' "${RUNNING-cart-abc}" ;;
+  *"finishedAt"*) printf '%s\n' "${FINISHED-cart-abc||}" ;;
+  *"get --raw /api/v1/namespaces/shop/services/cart:8080/proxy/version"*) [ "${SVC_VERSION:-ok}" = ok ] || exit 1 ;;
+  *"get --raw /api/v1/namespaces/shop/pods/"*)
+    args="$*"
+    path="${args#*/proxy}"
+    path="${path%% *}"
+    if [ "$path" = / ]; then
+      [ "${DB_REACHABLE-}" = yes ] || exit 1
+      printf '{"service":"cart","database":"ok"}'
+    else
+      case " ${FAILING_PATHS-} " in *" $path "*) exit 1 ;; esac
+    fi
+    ;;
+  *"get svc cart"*"ports[0].port}"*) printf '8080' ;;
+  *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
+  *"get deploy"*"jsonpath={.spec.replicas}"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    echo "${REPLICAS:-2}"
+    ;;
+  *"get deploy"*"jsonpath={.status.readyReplicas}"*) echo "${READY-2}" ;;
+  *"get pods"*) echo "cart-abc   false   <none>   4" ;;
+esac
+STUB
+}
+
+@test "liveness-checks-dependency passes when the probe answers with the database down, nothing restarted and /version answers" {
+  ldep_stub
+  check liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "get --raw /api/v1/namespaces/shop/pods/cart-abc:8080/proxy/health"
+  assert_called kubectl "get --raw /api/v1/namespaces/shop/services/cart:8080/proxy/version"
+}
+
+@test "liveness-checks-dependency passes a liveness probe moved to a path that does not use the database" {
+  ldep_stub
+  PROBE_PATH=/ready FAILING_PATHS="/health" check liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "pods/cart-abc:8080/proxy/ready"
+}
+
+@test "liveness-checks-dependency passes a probe that is not an HTTP request when nothing restarts" {
+  ldep_stub
+  PROBE='{"tcpSocket":{"port":"http"}}' PROBE_PATH="" check liveness-checks-dependency
+  [ "$status" -eq 0 ]
+}
+
+@test "liveness-checks-dependency passes when the record is lost, using the policy's usual name" {
+  ldep_stub
+  RECORDED_POLICY="" check liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n postgres get networkpolicy db-maintenance-window"
+}
+
+@test "liveness-checks-dependency fails while the fault is in: the probe's path needs the database" {
+  ldep_stub
+  FAILING_PATHS="/health" check liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"(GET /health on port 8080) fails on cart-abc while the database is down"* ]] || false
+}
+
+@test "liveness-checks-dependency fails the wrong fix: the policy removed" {
+  ldep_stub
+  MAINT_POLICY=no DB_REACHABLE=yes check liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"the database is down for maintenance; the app must survive it"* ]] || false
+}
+
+@test "liveness-checks-dependency fails the wrong fix: the policy changed so that the database answers again" {
+  ldep_stub
+  DB_REACHABLE=yes check liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"the maintenance window is not in effect"* ]] || false
+}
+
+@test "liveness-checks-dependency fails the wrong fix: the liveness probe deleted" {
+  ldep_stub
+  PROBE="" PROBE_PATH="" check liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"has no liveness probe"* ]] || false
+}
+
+@test "liveness-checks-dependency fails the wrong fix: the deployment restarted and the probe unchanged" {
+  ldep_stub
+  FAILING_PATHS="/health" FINISHED="cart-new||" check liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"fails on cart-abc"* ]] || false
+}
+
+@test "liveness-checks-dependency fails the wrong fix: the probe slowed down but still on the path that needs the database" {
+  ldep_stub
+  FAILING_PATHS="/health" PROBE='{"httpGet":{"path":"/health"},"periodSeconds":600,"failureThreshold":30}' \
+    check liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"fails on cart-abc"* ]] || false
+}
+
+@test "liveness-checks-dependency fails the wrong fix: DATABASE_URL removed" {
+  ldep_stub
+  DB_ENV="" check liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no longer has a DATABASE_URL"* ]] || false
+}
+
+@test "liveness-checks-dependency fails when a container was killed in the last two minutes" {
+  ldep_stub
+  FINISHED="cart-abc||2026-12-16T09:58:30Z" check liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"killed in the last 120s: cart-abc (90s ago)"* ]] || false
+}
+
+@test "liveness-checks-dependency passes when the last kill was more than two minutes ago" {
+  ldep_stub
+  FINISHED="cart-abc||2026-12-16T09:57:59Z" check liveness-checks-dependency
+  [ "$status" -eq 0 ]
+}
+
+@test "liveness-checks-dependency ignores a pod that is being deleted, and reads every container's last kill" {
+  ldep_stub
+  FINISHED="$(printf 'cart-old|2026-12-16T09:59:50Z|2026-12-16T09:59:40Z\ncart-abc||2026-12-16T08:00:00Z 2026-12-16T09:59:00Z')" \
+    check liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cart-abc (60s ago)"* ]] || false
+  [[ "$output" != *"cart-old"* ]] || false
+}
+
+@test "liveness-checks-dependency reads a kill that crosses a month and year boundary" {
+  ldep_stub
+  CHECK_NOW_EPOCH=1767225610 FINISHED="cart-abc||2025-12-31T23:59:50Z" check liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cart-abc (20s ago)"* ]] || false
+}
+
+@test "liveness-checks-dependency fails when /version does not answer through the Service" {
+  ldep_stub
+  SVC_VERSION=fail check liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"GET /version through the Service shop/cart does not answer"* ]] || false
+}
+
+@test "liveness-checks-dependency fails with a reason when no pod is running, the rollout is stuck, scaled to zero or gone" {
+  ldep_stub
+  RUNNING="" check liveness-checks-dependency
+  [[ "$status" -ne 0 && "$output" == *"no pod of shop/cart is running"* ]] || false
+  ROLLED_OUT=no READY=0 check liveness-checks-dependency
+  [[ "$status" -ne 0 && "$output" == *"rollout of shop/cart has not completed"* ]] || false
+  REPLICAS=0 check liveness-checks-dependency
+  [[ "$status" -ne 0 && "$output" == *"scaled to 0 replicas"* ]] || false
+  DEPLOY_EXISTS=no check liveness-checks-dependency
+  [[ "$status" -ne 0 && "$output" == *"deployment shop/cart not found"* ]] || false
+}
+
+@test "liveness-checks-dependency fails when the cluster cannot answer" {
+  stub_command kubectl
+  stub_exit kubectl 1
+  check liveness-checks-dependency
+  [ "$status" -ne 0 ]
+}
+
+# ── stale-upstream-ip ────────────────────────────────────────────────────────
+
+# UP_URL, RESOLVE and the Service the URL names (SVC_IP is its clusterIP,
+# SVC_SELECTOR its selector, BACKENDS the pods that selector finds) describe the
+# app's settings; BAD_EVERY makes every Nth request through the Service fail,
+# BODY is what the app answers.
+upstream_stub() {
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
+  *"get deploy"*"jsonpath={.spec.replicas}"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    echo "${REPLICAS:-2}"
+    ;;
+  *"get deploy"*"jsonpath={.status.readyReplicas}"*) echo "${READY-2}" ;;
+  *'env[?(@.name=="UPSTREAM_URL")].value}'*) printf '%s' "${UP_URL-http://inventory.shop.svc.cluster.local:8080/}" ;;
+  *'env[?(@.name=="UPSTREAM_RESOLVE")].value}'*) printf '%s' "${RESOLVE-once}" ;;
+  *"get svc cart"*"ports[0].port}"*) printf '%s' "${APP_PORT-8080}" ;;
+  *"get svc"*"clusterIP}"*)
+    [ -z "${SVC_GONE-}" ] || exit 1
+    printf '%s' "${SVC_IP-None}"
+    ;;
+  *"get svc"*"go-template"*) printf '%s' "${SVC_SELECTOR-app=inventory,}" ;;
+  *"get pods -l"*"-o name"*) printf '%s' "${BACKENDS-pod/inventory-abc}" ;;
+  *"get --raw /api/v1/namespaces/shop/services/cart:8080/proxy/"*)
+    echo "$*" >>"$STUB_DIR/requests"
+    n="$(wc -l <"$STUB_DIR/requests" | tr -d ' ')"
+    if [ -n "${BAD_EVERY-}" ] && [ $((n % BAD_EVERY)) -eq 0 ]; then exit 1; fi
+    printf '%s' "${BODY-{\"service\":\"cart\",\"upstreamStatus\":200\}}"
+    ;;
+  *"get pods"*) echo "cart-a   true   <none>   0" ;;
+esac
+STUB
+}
+
+@test "stale-upstream-ip gives each request a time limit, so ten hung requests still fit in the check's minute" {
+  upstream_stub
+  RESOLVE=per-request check stale-upstream-ip
+  [ "$status" -eq 0 ]
+  [ "$(wc -l <"$STUB_DIR/requests" | tr -d ' ')" -eq 10 ]
+  if grep -v -- '--request-timeout=4s' "$STUB_DIR/requests"; then return 1; fi
+}
+
+@test "stale-upstream-ip passes when the app looks the upstream up on every request" {
+  upstream_stub
+  RESOLVE=per-request check stale-upstream-ip
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  RESOLVE="" check stale-upstream-ip
+  [ "$status" -eq 0 ]
+}
+
+@test "stale-upstream-ip passes when the app calls a Service with a stable IP, whatever it resolves" {
+  upstream_stub
+  SVC_IP=10.43.7.7 UP_URL=http://inventory-stable:8080/ check stale-upstream-ip
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "stale-upstream-ip fails while the fault is in, naming the failing requests and not the cause" {
+  upstream_stub
+  BAD_EVERY=1 check stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"10 of 10 requests"*"failed"* ]] || false
+  [[ "$output" != *"once"* ]] || false
+}
+
+@test "stale-upstream-ip fails the wrong fix: the app restarted and the settings left as they were" {
+  upstream_stub
+  # A restart gives the new pods the current IP, so every request is answered.
+  check stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"requests work now"*"looks up inventory.shop.svc.cluster.local once"* ]] || false
+}
+
+@test "stale-upstream-ip fails the wrong fix: UPSTREAM_URL removed" {
+  upstream_stub
+  UP_URL="" RESOLVE=per-request check stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no longer calls its upstream"* ]] || false
+}
+
+@test "stale-upstream-ip fails the wrong fix: UPSTREAM_URL set to the upstream pod's IP" {
+  upstream_stub
+  UP_URL=http://10.42.0.7:8080/ RESOLVE=per-request check stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"calls the address 10.42.0.7"* ]] || false
+}
+
+@test "stale-upstream-ip fails the wrong fix: UPSTREAM_URL set to another namespace's Service" {
+  upstream_stub
+  UP_URL=http://echo-server.echo-server.svc.cluster.local:8080/ RESOLVE=per-request check stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"namespace echo-server"* ]] || false
+}
+
+@test "stale-upstream-ip fails the wrong fix: a stable Service that routes somewhere other than the upstream" {
+  upstream_stub
+  SVC_IP=10.43.7.7 BACKENDS="pod/other-abc" UP_URL=http://other:8080/ check stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"does not route to the pods of inventory"* ]] || false
+  SVC_IP=10.43.7.7 BACKENDS="" check stale-upstream-ip
+  [ "$status" -ne 0 ]
+  SVC_IP=10.43.7.7 SVC_SELECTOR="" check stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"does not route to the pods of inventory"* ]] || false
+}
+
+@test "stale-upstream-ip fails when requests through the Service still fail" {
+  upstream_stub
+  BAD_EVERY=4 RESOLVE=per-request check stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"2 of 10 requests"* ]] || false
+}
+
+@test "stale-upstream-ip fails an app that answers without calling its upstream" {
+  upstream_stub
+  BODY='{"service":"cart"}' RESOLVE=per-request check stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"labctl app build cart"* ]] || false
+}
+
+@test "stale-upstream-ip sends ten requests through the Service and changes nothing" {
+  upstream_stub
+  RESOLVE=per-request check stale-upstream-ip
+  [ "$status" -eq 0 ]
+  [ "$(call_count kubectl 'services/cart:8080/proxy/')" -eq 10 ]
+  check stale-upstream-ip
+  # Nothing but reads and rollout status: no patch, set, delete, apply or restart.
+  if calls_for kubectl | grep -v -e ' get ' -e '^get ' -e 'rollout status' | grep .; then
+    echo "the check changed or ran something other than a read"
+    return 1
+  fi
+}
+
+@test "stale-upstream-ip fails with a reason when the cluster cannot answer" {
+  upstream_stub
+  SVC_GONE=1 RESOLVE=per-request check stale-upstream-ip
+  [[ "$status" -ne 0 && "$output" == *"no Service inventory"* ]] || false
+  APP_PORT="" RESOLVE=per-request check stale-upstream-ip
+  [[ "$status" -ne 0 && "$output" == *"could not read the port"* ]] || false
+  stub_script kubectl <<'STUB'
+exit 1
+STUB
+  check stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [ -n "$output" ]
+}
+
+@test "stale-upstream-ip fails with a reason when the app is stuck, scaled to zero or gone" {
+  upstream_stub
+  ROLLED_OUT=no READY=0 RESOLVE=per-request check stale-upstream-ip
+  [[ "$status" -ne 0 && "$output" == *"rollout of shop/cart has not completed"* ]] || false
+  REPLICAS=0 RESOLVE=per-request check stale-upstream-ip
+  [[ "$status" -ne 0 && "$output" == *"scaled to 0 replicas"* ]] || false
+  DEPLOY_EXISTS=no RESOLVE=per-request check stale-upstream-ip
+  [[ "$status" -ne 0 && "$output" == *"deployment shop/cart not found"* ]] || false
+}
+
+# ── configmap-mount-shadows-dir ───────────────────────────────────────────────
+
+# The Deployment and pods as a lab leaves them. COUNTS is the rollout's
+# generation|observed|desired|total|updated|available; SETTINGS_VOLUMES and
+# SETTINGS_MOUNTS are the Deployment's volumes ("name|configmap") and the first
+# container's mounts ("name|mountPath|subPath"); STUCK is a pod that cannot
+# start; CM_GONE removes the ConfigMap, HIDDEN is a file the mount covers and
+# POD_FILE what the pods read from the settings file.
+mount_stub() {
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *"get configmap labfault-configmap-mount-shadows-dir"*)
+    [ "${NO_RECORD-}" != yes ] || exit 0
+    args="$*"
+    key="${args##*jsonpath=\{.data.}"
+    key="${key%%\}*}"
+    case "$key" in
+      settings-configmap) printf 'cart-settings' ;;
+      config-key) printf 'config.yaml' ;;
+      known-file) printf 'app' ;;
+      mount-dir) printf '/app' ;;
+      replicas) printf '%s' "${RECORDED_REPLICAS-2}" ;;
+    esac
+    ;;
+  *"get cm cart-settings"*"jsonpath"*) printf 'log_level: info' ;;
+  *"get cm cart-settings"*) [ -z "${CM_GONE-}" ] || exit 1 ;;
+  *"get deploy"*"jsonpath={.spec.replicas}"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    echo "${REPLICAS:-2}"
+    ;;
+  *"get deploy"*"go-template"*) printf 'app.kubernetes.io/name=cart,' ;;
+  *"get deploy"*"jsonpath={.metadata.generation}"*) printf '%s' "${COUNTS-7|7|2|2|2|2}" ;;
+  *"get deploy"*"configMap.items[0].path"*) printf '%s' "${ITEM-}" ;;
+  *"get deploy"*"volumeMounts[*]"*) printf '%s\n' "${SETTINGS_MOUNTS-settings|/app/config.yaml|config.yaml}" ;;
+  *"get deploy"*"volumes[*]"*) printf '%s\n' "${SETTINGS_VOLUMES-$(printf 'tmp|\nsettings|cart-settings')}" ;;
+  *"get deploy"*"containers[0].name}"*) printf 'app' ;;
+  *"get deploy"*"containerPort}"*) printf '8080' ;;
+  *"get pods"*"waiting.reason"*) printf '%s\n' "${STUCK-}" ;;
+  *"get pods"*"status.phase=Running"*) printf '%s\n' "${RUNNING_PODS-$(printf 'cart-a\ncart-b')}" ;;
+  *"get --raw"*) [ "${POD_GET:-ok}" = ok ] || exit 1 ;;
+  *" exec "*"test -e /app/"*) [ -z "${HIDDEN-}" ] || exit 1 ;;
+  *" exec "*" cat "*) printf '%s\n' "${POD_FILE-log_level: info}" ;;
+esac
+STUB
+}
+
+@test "configmap-mount-shadows-dir passes when the settings are mounted as one file and /app is intact" {
+  mount_stub
+  check configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"/app/config.yaml"* ]] || false
+  [ "$(call_count kubectl 'exec cart-a -c app -- test -e /app/app')" -eq 1 ]
+  [ "$(call_count kubectl 'exec cart-b -c app -- cat /app/config.yaml')" -eq 1 ]
+}
+
+@test "configmap-mount-shadows-dir passes when the ConfigMap is mounted at a directory of its own" {
+  mount_stub
+  SETTINGS_MOUNTS="settings|/etc/cart|" check configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  [ "$(call_count kubectl 'cat /etc/cart/config.yaml')" -eq 2 ]
+}
+
+@test "configmap-mount-shadows-dir reads the file where an items entry puts it" {
+  mount_stub
+  SETTINGS_MOUNTS="settings|/etc/cart|" ITEM=app.yaml check configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  [ "$(call_count kubectl 'cat /etc/cart/app.yaml')" -eq 2 ]
+}
+
+@test "configmap-mount-shadows-dir fails while the fault is in: the new pod cannot start" {
+  mount_stub
+  COUNTS="7|7|2|2|1|1" STUCK="cart-new RunContainerError" SETTINGS_MOUNTS="settings|/app|" check configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"rollout of shop/cart has not completed"* ]] || false
+}
+
+@test "configmap-mount-shadows-dir fails when a pod is still failing although the counts look complete" {
+  mount_stub
+  STUCK="cart-new CrashLoopBackOff" check configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cart-new CrashLoopBackOff"* ]] || false
+}
+
+@test "configmap-mount-shadows-dir fails the wrong fix: the mount removed" {
+  mount_stub
+  SETTINGS_VOLUMES="tmp|" SETTINGS_MOUNTS="" check configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no longer mounts the ConfigMap cart-settings"* ]] || false
+}
+
+@test "configmap-mount-shadows-dir fails the wrong fix: the ConfigMap deleted" {
+  mount_stub
+  CM_GONE=1 check configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cart-settings is gone"* ]] || false
+}
+
+@test "configmap-mount-shadows-dir fails when the volume is not mounted into the container" {
+  mount_stub
+  SETTINGS_MOUNTS="tmp|/tmp|" check configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"is not mounted into the container"* ]] || false
+}
+
+@test "configmap-mount-shadows-dir fails the wrong fix: another command runs while the mount still hides /app" {
+  mount_stub
+  HIDDEN=1 SETTINGS_MOUNTS="settings|/app|" check configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"/app/app is missing inside cart-a"* ]] || false
+}
+
+@test "configmap-mount-shadows-dir fails the wrong fix: scaled to zero" {
+  mount_stub
+  REPLICAS=0 check configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"scaled to 0 replicas"* ]] || false
+}
+
+@test "configmap-mount-shadows-dir fails when the app runs fewer replicas than it did before" {
+  mount_stub
+  RECORDED_REPLICAS=3 check configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"below the 3 it ran with"* ]] || false
+}
+
+@test "configmap-mount-shadows-dir fails when the settings file inside a pod is missing or different" {
+  mount_stub
+  POD_FILE="" check configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"/app/config.yaml is missing or different inside cart-a"* ]] || false
+  POD_FILE="log_level: debug" check configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+}
+
+@test "configmap-mount-shadows-dir fails when a pod does not answer /health" {
+  mount_stub
+  POD_GET=fail check configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cart-a does not answer /health"* ]] || false
+}
+
+@test "configmap-mount-shadows-dir passes with no record when the rollout is healthy" {
+  mount_stub
+  NO_RECORD=yes check configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"has rolled out"* ]] || false
+}
+
+@test "configmap-mount-shadows-dir fails with a reason when no pod is running, the workload is gone or kubectl cannot answer" {
+  mount_stub
+  RUNNING_PODS="" check configmap-mount-shadows-dir
+  [[ "$status" -ne 0 && "$output" == *"no pod of shop/cart is running"* ]] || false
+  DEPLOY_EXISTS=no check configmap-mount-shadows-dir
+  [[ "$status" -ne 0 && "$output" == *"deployment shop/cart not found"* ]] || false
+  stub_script kubectl <<'STUB'
+exit 1
+STUB
+  check configmap-mount-shadows-dir
+  [[ "$status" -ne 0 && "$output" == *"not found"* ]] || false
+}
+
+# ── dns-search-list-overridden ────────────────────────────────────────────────
+
+# RECORDED is the service the fault's record names, UPSTREAM the app's
+# UPSTREAM_URL, BODY what "/" answers through the Service, GET=fail makes every
+# request fail and GET_FAILS_AT=<n> only the n-th, and CLUSTER=down a cluster
+# that does not answer.
+dns_search_stub() {
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *"get configmap labfault-dns-search-list-overridden"*"data.upstream-host}"*) printf '%s' "${RECORDED-echo-server.echo-server}" ;;
+  *'env[?(@.name=="UPSTREAM_URL")].value}'*) printf '%s' "${UPSTREAM-http://echo-server.echo-server:8080/}" ;;
+  *"get svc cart"*"ports[0].port}"*)
+    [ "${CLUSTER:-up}" = up ] || exit 1
+    printf '%s' "${SVC_PORT-8080}"
+    ;;
+  *"get --raw /api/v1/namespaces/shop/services/cart:8080/proxy/"*)
+    [ "${CLUSTER:-up}" = up ] || exit 1
+    [ "${GET:-ok}" = ok ] || exit 1
+    echo x >>"$STUB_DIR/raw.calls"
+    [ "$(wc -l <"$STUB_DIR/raw.calls" | tr -d ' ')" != "${GET_FAILS_AT:-0}" ] || exit 1
+    printf '%s' "${BODY-{\"service\":\"cart\",\"upstreamStatus\":200\}}"
+    ;;
+  *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
+  *"get deploy"*"jsonpath={.spec.replicas}"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    echo "${REPLICAS:-2}"
+    ;;
+  *"get deploy"*"jsonpath={.status.readyReplicas}"*) echo "${READY-2}" ;;
+  *"get pods"*) echo "cart-abc   true   <none>   0" ;;
+esac
+STUB
+}
+
+@test "dns-search-list-overridden passes when requests through the Service reach the upstream by its short name" {
+  dns_search_stub
+  check dns-search-list-overridden
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"answered 5 requests through its Service"* ]] || false
+}
+
+@test "dns-search-list-overridden fails while the fault is in: requests through the Service fail" {
+  dns_search_stub
+  GET=fail check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"through Service shop/cart still fails"* ]] || false
+}
+
+@test "dns-search-list-overridden fails the wrong fix: a restart alone leaves the same requests failing" {
+  dns_search_stub
+  ROLLED_OUT=yes READY=2 GET=fail check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+}
+
+@test "dns-search-list-overridden fails when only some requests through the Service succeed" {
+  dns_search_stub
+  GET_FAILS_AT=4 check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+}
+
+@test "dns-search-list-overridden passes the upstream addressed by its full name, with or without the trailing dot" {
+  dns_search_stub
+  for url in http://echo-server.echo-server.svc.cluster.local:8080/ http://echo-server.echo-server.svc.cluster.local.:8080/ http://echo-server.echo-server.svc/; do
+    UPSTREAM="$url" check dns-search-list-overridden
+    [ "$status" -eq 0 ] || { echo "$url: $output"; return 1; }
+  done
+}
+
+@test "dns-search-list-overridden fails the wrong fix: the upstream call removed" {
+  dns_search_stub
+  UPSTREAM="" check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  [[ "$output" == *'UPSTREAM_URL is ""'* ]] || false
+}
+
+@test "dns-search-list-overridden fails the wrong fix: the upstream call removed in an app that still answers 200" {
+  dns_search_stub
+  UPSTREAM="" BODY='{"service":"cart"}' check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+}
+
+@test "dns-search-list-overridden fails the wrong fix: the upstream addressed by IP" {
+  dns_search_stub
+  UPSTREAM=http://10.43.207.135:8080/ check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no longer calls its upstream echo-server.echo-server by name"* ]] || false
+}
+
+@test "dns-search-list-overridden fails an app pointed at some other host" {
+  dns_search_stub
+  UPSTREAM=http://echo-server.other:8080/ check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  UPSTREAM=http://echo-server.echo-servers.svc/ check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+}
+
+@test "dns-search-list-overridden fails an app that answers without calling its upstream" {
+  dns_search_stub
+  BODY='{"service":"cart"}' check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"answers without calling its upstream"* ]] || false
+}
+
+@test "dns-search-list-overridden passes a healthy lab with no record" {
+  dns_search_stub
+  RECORDED="" UPSTREAM="" BODY='{"service":"cart"}' check dns-search-list-overridden
+  [ "$status" -eq 0 ]
+}
+
+@test "dns-search-list-overridden fails with a reason when the cluster does not answer" {
+  dns_search_stub
+  CLUSTER=down check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"could not read the port of Service shop/cart"* ]] || false
+}
+
+@test "dns-search-list-overridden fails with a reason when the Service has no port" {
+  dns_search_stub
+  SVC_PORT="" check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"could not read the port of Service shop/cart"* ]] || false
+}
+
+@test "dns-search-list-overridden fails while the rollout has not completed, or scaled to zero, or gone" {
+  dns_search_stub
+  ROLLED_OUT=no READY=0 check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"rollout of shop/cart has not completed"* ]] || false
+  REPLICAS=0 check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"scaled to 0 replicas"* ]] || false
+  DEPLOY_EXISTS=no check dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"deployment shop/cart not found"* ]] || false
+}

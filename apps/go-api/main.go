@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -61,6 +62,11 @@ var (
 	// RESPONSE_CACHE_MB caps the memory "/" spends keeping recent responses,
 	// so the app's memory climbs with the traffic it serves until the cap.
 	responses = newResponseCache(getIntEnv("RESPONSE_CACHE_MB", 0))
+
+	// DATABASE_URL is a Postgres the app queries on "/". DB_POOL_SIZE is the
+	// connections each replica opens to it and keeps.
+	databaseURL = getEnv("DATABASE_URL", "")
+	db          database
 
 	upstreamClient = &http.Client{}
 	// upstreamTimeout bounds the call "/" makes. It stays under the server's
@@ -146,11 +152,36 @@ func main() {
 		}
 	}
 	tracer = otel.Tracer(serviceName)
+	resolveMode, resolveErr := parseUpstreamResolve(os.Getenv("UPSTREAM_RESOLVE"))
+	if resolveErr != nil {
+		logger.Error("invalid upstream configuration", "error", resolveErr)
+		os.Exit(1)
+	}
+	pinned := ""
+	if resolveMode == resolveOnce && upstreamURL != "" {
+		pinned = resolveUpstreamOnce(context.Background(), upstreamURL)
+	}
+	target := ""
+	if pinned != "" {
+		host, port, _ := upstreamHostPort(upstreamURL)
+		target = net.JoinHostPort(host, port)
+	}
+	upstreamClient.Transport = newUpstreamTransport(target, pinned)
 	if otelEndpoint != "" {
-		upstreamClient.Transport = otelhttp.NewTransport(http.DefaultTransport)
+		upstreamClient.Transport = otelhttp.NewTransport(upstreamClient.Transport)
 	}
 	if cpuWorkMS > 0 {
 		calibrateWork()
+	}
+
+	var dbErr error
+	if db, dbErr = configureDatabase(context.Background(), databaseURL, os.Getenv("DB_POOL_SIZE")); dbErr != nil {
+		logger.Error("invalid database configuration", "error", dbErr)
+		os.Exit(1)
+	}
+	if db != nil {
+		defer db.close()
+		prometheus.MustRegister(newPoolCollector(db))
 	}
 
 	// Routes
@@ -158,6 +189,7 @@ func main() {
 	mux.HandleFunc("/health", handleHealth)
 	mux.HandleFunc("/ready", handleReady)
 	mux.HandleFunc("/version", handleVersion)
+	mux.HandleFunc("/stream", handleStream)
 	mux.HandleFunc("/toggle-failure", handleToggleFailure)
 	mux.Handle("/metrics", promhttp.Handler())
 	mux.HandleFunc("/", handleRoot)
@@ -199,7 +231,7 @@ func main() {
 
 	go func() {
 		logger.Info("server starting", "port", port, "service", serviceName, "simulateFailure", simulateFailure.Load(),
-			"upstream", upstreamURL, "cpuWorkMs", cpuWorkMS)
+			"upstream", upstreamURL, "cpuWorkMs", cpuWorkMS, "database", db != nil)
 		if otelEndpoint != "" {
 			logger.Info("tracing enabled", "endpoint", otelEndpoint)
 		}
@@ -271,10 +303,11 @@ func handleRoot(w http.ResponseWriter, r *http.Request) {
 		"env":             getEnv("ENV_NAME", "unknown"),
 		"simulateFailure": simulateFailure.Load(),
 		"endpoints": []string{
-			"/health          - Health check (always 200)",
+			"/health          - Health check (200; 503 when HEALTH_CHECK_DATABASE is on and the database does not answer)",
 			"/ready           - Readiness check (503 when failure simulated)",
 			"/toggle-failure  - Toggle readiness failure simulation",
-			"/version         - Build version info",
+			"/version         - Build version info and supported features",
+			"/stream          - Server-sent events, one line a second (?seconds=N, default 30, max 900)",
 			"/metrics         - Prometheus metrics",
 		},
 	}
@@ -286,6 +319,14 @@ func handleRoot(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		body["upstreamStatus"] = code
+	}
+	if db != nil {
+		if err := db.ping(ctx); err != nil {
+			logger.Warn("database query failed", "error", err)
+			respondJSON(w, http.StatusInternalServerError, map[string]string{"error": "database: " + err.Error()})
+			return
+		}
+		body["database"] = "ok"
 	}
 	encoded, _ := json.Marshal(body)
 	responses.add(encoded)
@@ -354,6 +395,10 @@ func (r *statusRecorder) WriteHeader(code int) {
 	r.ResponseWriter.WriteHeader(code)
 }
 
+// Unwrap lets http.ResponseController reach the real writer for flushes and
+// deadlines.
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
 // isInfraPath reports whether a path is kubelet/Prometheus traffic rather than a
 // real request: scraped or probed on a timer, and noise in logs and traces.
 func isInfraPath(path string) bool {
@@ -391,7 +436,8 @@ func accessLog(next http.Handler) http.Handler {
 }
 
 func handleVersion(w http.ResponseWriter, r *http.Request) {
-	respondJSON(w, http.StatusOK, map[string]string{
+	respondJSON(w, http.StatusOK, map[string]any{
+		"features":    features,
 		"app":         serviceName,
 		"version":     version,
 		"commit":      commit,
@@ -406,6 +452,15 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 	defer span.End()
 
 	logger.Debug("health check", "remote", r.RemoteAddr)
+	if err := checkHealthDatabase(r.Context()); err != nil {
+		logger.Warn("health check failed", "check", "database", "error", err)
+		respondJSON(w, http.StatusServiceUnavailable, map[string]string{
+			"status": "unhealthy",
+			"check":  "database",
+			"error":  "database: " + err.Error(),
+		})
+		return
+	}
 	respondJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
@@ -435,6 +490,11 @@ func handleReady(w http.ResponseWriter, r *http.Request) {
 			body["upstream"] = err.Error()
 		}
 	}
+	// Only whether a database is set: a database outage must not take every
+	// replica out of the Service.
+	if db != nil {
+		body["database"] = "configured"
+	}
 	respondJSON(w, http.StatusOK, body)
 }
 
@@ -454,7 +514,7 @@ func handleToggleFailure(w http.ResponseWriter, r *http.Request) {
 // any client create a new time series per URL and blow up Prometheus cardinality.
 var knownRoutes = map[string]bool{
 	"/": true, "/health": true, "/ready": true, "/version": true,
-	"/toggle-failure": true, "/metrics": true,
+	"/toggle-failure": true, "/metrics": true, "/stream": true,
 }
 
 func routeLabel(path string) string {

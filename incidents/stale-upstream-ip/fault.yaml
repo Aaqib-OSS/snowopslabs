@@ -1,0 +1,36 @@
+name: stale-upstream-ip
+verified: true
+displayName: "Connection refused: the app keeps dialling an address that is gone"
+description: "The inventory team redeployed their service this morning, and since then every request to {{.WorkloadName}} that needs it fails with a 502: connection refused, or a timeout. The name still resolves, and it resolves to the new pod. The service is healthy, and calling it from any other pod works. {{.WorkloadName}} itself is Ready and has not restarted."
+category: network
+severity: high
+track: kubernetes
+level: intermediate
+minutes: 20
+target:
+  namespace: "{{.WorkloadNamespace}}"
+  workload: "{{.WorkloadName}}"
+prerequisites:
+  apps:
+    - "{{.WorkloadName}}"
+    - echo-server
+detection:
+  name: requests-reach-the-current-upstream
+  type: script
+  script: checks/resolved.sh
+  timeoutSeconds: 60
+expectAlert: LabFaultErrorRate
+
+references:
+  - label: "Kubernetes - Headless Services"
+    url: "https://kubernetes.io/docs/concepts/services-networking/service/#headless-services"
+    note: "A Service with clusterIP None has no virtual IP: its name resolves to the IPs of the pods behind it."
+  - label: "Kubernetes - DNS for Services and Pods"
+    url: "https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/"
+    note: "What a Service name resolves to, and that a pod IP changes every time the pod is replaced."
+  - label: "Kubernetes - Debug Services"
+    url: "https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/"
+    note: "Checking a Service's endpoints and calling it from another pod."
+  - label: "Java - Networking properties (DNS caching)"
+    url: "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/net/doc-files/net-properties.html"
+    note: "networkaddress.cache.ttl: how long a JVM keeps a resolved address, which is forever with a security manager."

@@ -17,7 +17,22 @@ setup() {
   export DOMAIN_SUFFIX=lab.test INGRESS_URL_SUFFIX=lab.test
   export PKI_DIR="$BATS_FILE_TMPDIR/pki"
   mkdir -p "$PKI_DIR"
-  stub_command sleep
+  # helm-release-stuck reads and rolls back a release; no test reaches a real helm.
+  stub_command helm
+  RELEASE_JSON='{"name":"cart","info":{"first_deployed":"2026-12-01T10:00:00Z","last_deployed":"2026-12-01T10:00:00Z","deleted":"","description":"Install complete","status":"deployed"},"chart":{"metadata":{"name":"cart","version":"0.1.0","description":"A chart"}},"manifest":"kind: Deployment\n","version":2,"namespace":"shop"}'
+  HELM_PAYLOAD="$(printf '%s' "$RELEASE_JSON" | gzip -c | base64 | tr -d '\n' | base64 | tr -d '\n')"
+  export RELEASE_JSON HELM_PAYLOAD
+  stub_command sleep docker k3d kind
+  # A developer's own lab settings would change which cluster a fault loads into.
+  unset CLUSTER_NAME PROFILE
+  # A wrong-architecture binary exits as soon as it starts; emulated_arch
+  # prepends an exception for an architecture this Docker runs through an emulator.
+  stub_when docker "inspect -f {{.State.Running}}" 0 false
+  stub_when docker "logs release-check-" 0 "exec ./app: exec format error"
+  # exec-format-error builds the app from source it finds here.
+  export APP_SOURCE_DIR="$BATS_FILE_TMPDIR/src-cart"
+  mkdir -p "$APP_SOURCE_DIR"
+  printf 'FROM scratch\nARG GOARCH=\n' >"$APP_SOURCE_DIR/Dockerfile"
   lab_stub
 }
 
@@ -38,6 +53,7 @@ healthy_selector='{"app.kubernetes.io/name":"cart","tier":"web"}'
 healthy_probe='{"httpGet":{"path":"/health","port":"http"}}'
 healthy_readiness_probe='{"httpGet":{"path":"/ready","port":"http"}}'
 healthy_refs="$(printf 'PORT||\nAPI_TOKEN|cart-secret|api-token')"
+mesh_ports='[{"name":"http","port":80,"protocol":"TCP","targetPort":8080}]'
 case "$*" in
   *"apply -n monitoring -f -"*) cat >>"$STUB_DIR/applied-monitoring.yaml" ;;
   *"apply"*"-f -"*) cat >>"$STUB_DIR/applied.yaml" ;;
@@ -49,6 +65,66 @@ case "$*" in
     var="RECORD_$(printf '%s' "$key" | tr '-' '_')"
     printf '%s' "${!var:-}"
     ;;
+
+  # stale-upstream-ip: UPSTREAM_EXISTS says the inventory Deployment and Service
+  # are already there; UPSTREAM_PODS is its "<pod> <ip>" line before the redeploy
+  # (a restart swaps it for a new pod), ALL_POD_IPS every pod IP in the cluster,
+  # UPSTREAM_SVCS the Services that select it, VERSION_BODY what the app's
+  # /version says and RESOLVE_NOW the app's UPSTREAM_RESOLVE. These sit above
+  # the generic "get pods" and "get --raw" arms, which would answer them first.
+  *"get deploy inventory"* | *"get svc inventory"*) [ -z "${UPSTREAM_EXISTS-}" ] || echo "deployment.apps/inventory" ;;
+  *"rollout restart deploy/inventory"*) : >"$STUB_DIR/upstream-restarted" ;;
+  *"get pods -l app=inventory"*)
+    if [ -e "$STUB_DIR/upstream-restarted" ]; then
+      printf 'inventory-new 10.42.0.7\n'
+    else
+      printf '%s\n' "${UPSTREAM_PODS-inventory-old 10.42.0.5}"
+    fi
+    ;;
+  *"get pods -A"*) printf '%s' "${ALL_POD_IPS-10.42.0.9 10.42.0.6}" ;;
+  *"get svc -o"*"selector.app"*) printf '%s' "${UPSTREAM_SVCS-inventory}" ;;
+  *"get --raw"*"/proxy/version"*) printf '%s' "${VERSION_BODY-{\"features\":[\"database\",\"health-database\",\"resolve-once\",\"stream\"]\}}" ;;
+  *'env[?(@.name=="UPSTREAM_RESOLVE")].value}'*) printf '%s' "${RESOLVE_NOW-}" ;;
+
+  # envoy-upstream-reset: the mesh scenario's canary Service. MESH_SVC_GONE
+  # removes it, MESH_PROTO is the appProtocol its port declares, MESH_PORTS its
+  # ports as the API prints them
+  *"get svc cart-canary"*)
+    [ -z "${MESH_SVC_GONE-}" ] || exit 1
+    case "$*" in
+      *"appProtocol}"*) printf '%s' "${MESH_PROTO-}" ;;
+      *"jsonpath={.spec.ports}"*) printf '%s' "${MESH_PORTS-$mesh_ports}" ;;
+      *"ports[0].port}"*) printf '80' ;;
+    esac
+    ;;
+  *"get pods"*"app=cart-canary-client"*) printf 'cart-canary-client-abc' ;;
+  # exec-format-error: POD_NODE is the node the workload's pod runs on; the
+  # architecture its kubelet reports is NODE1_ARCH, or NODE2_ARCH for node-2;
+  # FIRST_NODE_ARCH is the first node in the cluster. PAUSED is "true" for a
+  # paused rollout.
+  *"get pods"*"items[0].spec.nodeName"*) printf '%s' "${POD_NODE-node-1}" ;;
+  *"get node node-2 "*"nodeInfo.architecture"*) printf '%s' "${NODE2_ARCH-amd64}" ;;
+  *"get node "*"nodeInfo.architecture"*) printf '%s' "${NODE1_ARCH-arm64}" ;;
+  *"get nodes"*"nodeInfo.architecture"*) printf '%s' "${FIRST_NODE_ARCH-${NODE1_ARCH-arm64}}" ;;
+  *"get deploy"*"jsonpath={.spec.paused}"*) printf '%s' "${PAUSED-}" ;;
+  # postgres-too-many-clients: PG_PRIMARY is the cluster's current primary,
+  # PG_ROLE_LIMIT the app role's rolconnlimit and PG_ROLE_USED the connections
+  # the role holds (PG_FAIL makes psql fail); DB_URL_NOW, DB_URL_SECRET and
+  # POOL_NOW are the app's own settings; DB_SECRET_EXISTS says the app's cart-db
+  # Secret is already there
+  *"get cluster lab-postgres"*"currentPrimary"*) printf '%s' "${PG_PRIMARY-lab-postgres-1}" ;;
+  # liveness-checks-dependency: POD_IPS are the workload's pod addresses
+  *"get pods -l"*"status.podIP"*) printf '%s' "${POD_IPS-10.42.0.5 10.42.1.6 }" ;;
+  *" exec "*"pg_terminate_backend"*) [ -z "${PG_FAIL-}" ] || exit 1; printf '1\n' ;;
+  *" exec "*"pg_roles"*) [ -z "${PG_FAIL-}" ] || exit 1; printf '%s\n' "${PG_ROLE_LIMIT--1}" ;;
+  *" exec "*"pg_stat_activity"*) [ -z "${PG_FAIL-}" ] || exit 1; printf '%s\n' "${PG_ROLE_USED-40}" ;;
+  *" exec "*"ALTER ROLE"*) [ -z "${PG_ALTER_FAIL-}" ] || exit 1; printf 'ALTER ROLE\n' ;;
+  *"get secret lab-postgres-app"*"username"*) printf '%s' "${PG_ROLE-appuser}" ;;
+  *"get secret lab-postgres-app"*) printf 'x' ;;
+  *"get secret cart-db"*) [ -n "${DB_SECRET_EXISTS-}" ] || exit 1 ;;
+  *'env[?(@.name=="DATABASE_URL")].valueFrom.secretKeyRef.name}'*) printf '%s' "${DB_URL_SECRET-}" ;;
+  *'env[?(@.name=="DATABASE_URL")].value}'*) printf '%s' "${DB_URL_NOW-}" ;;
+  *'env[?(@.name=="DB_POOL_SIZE")].value}'*) printf '%s' "${POOL_NOW-}" ;;
 
   # stale bookkeeping: DEPLOY_ANNOTATIONS and RS_ANNOTATIONS are the
   # annotation keys, one per line, on the Deployment and on each ReplicaSet
@@ -82,6 +158,15 @@ case "$*" in
   *"get clusterissuer internal-ca-issuer"*"Ready"*) printf '%s' "${BROKEN_ISSUER_READY-False}" ;;
   *"get certificate cart-tls"*"issuerRef.name"*) printf '%s' "${CERT_ISSUER-internal-ca-issuer}" ;;
   *"get certificate cart-tls"*"Ready"*) printf '%s' "${CERT_READY-False}" ;;
+
+  # helm-release-stuck: HELM_DEPLOYED and HELM_HIGHEST are the revisions on the
+  # release's Secrets, HELM_PENDING the names of the pending ones, and
+  # HELM_PAYLOAD the release as Helm stores it
+  *"get secret -l owner=helm,name=cart,status in"*) printf '%s' "${HELM_PENDING-}" ;;
+  *"get secret -l owner=helm,name=cart,status=deployed"*) printf '%s\n' "${HELM_DEPLOYED-2}" ;;
+  *"get secret -l owner=helm,name=cart -o"*) printf '%s\n' "${HELM_HIGHEST-2}" ;;
+  *"get secret sh.helm.release.v1.cart."*"metadata.uid"*) printf 'uid-2' ;;
+  *"get secret sh.helm.release.v1.cart."*"jsonpath={.data.release}"*) printf '%s' "$HELM_PAYLOAD" ;;
 
   # service-selector-broken
   *"get svc"*"jsonpath={.spec.selector}"*) printf '%s' "${SELECTOR-$healthy_selector}" ;;
@@ -151,7 +236,14 @@ case "$*" in
   *"get --raw"*"pods/cart-old:"*"/proxy/ready"*) printf '{"status":"ready"}' ;;
   *"get --raw"*"/proxy/ready"*)
     [ "${POD_GET:-ok}" = ok ] || exit 1
-    printf '%s' "${READY_BODY-{\"status\":\"ready\",\"upstream\":\"ok\"\}}"
+    printf '%s' "${READY_BODY-{\"status\":\"ready\",\"upstream\":\"ok\",\"database\":\"configured\"\}}"
+    ;;
+  # ROOT_GET=fail fails only requests to "/" (postgres-too-many-clients).
+  *"get --raw"*"/proxy/") [ "${POD_GET:-ok}" = ok ] && [ "${ROOT_GET:-ok}" = ok ] || exit 1 ;;
+  # liveness-checks-dependency: VERSION_BODY is what a pod's /version answers
+  *"get --raw"*"/proxy/version"*)
+    [ "${POD_GET:-ok}" = ok ] || exit 1
+    printf '%s' "${VERSION_BODY-{\"app\":\"cart\",\"features\":[\"database\",\"health-database\",\"resolve-once\",\"stream\"]\}}"
     ;;
   *"get --raw"*) [ "${POD_GET:-ok}" = ok ] || exit 1 ;;
   *"get svc cart"*"ports[0].port}"*) printf '8080' ;;
@@ -214,6 +306,30 @@ case "$*" in
   *"get node "*) printf '%s' "${NODE_CPU-4}" ;;
   *"get ns"*"jsonpath={.status.phase}"*) printf '%s' "${NS_PHASE-}" ;;
   *"get ns"*) [ -z "${NS_PHASE-}" ] && exit 1 ;;
+
+  # liveness-checks-dependency: MAINT_POLICY says the maintenance policy is in
+  # the database's namespace; HEALTH_ENV_NOW is the app's HEALTH_CHECK_DATABASE
+  *"-n postgres get networkpolicy db-maintenance-window"*) [ -n "${MAINT_POLICY-}" ] || exit 1 ;;
+  *'env[?(@.name=="HEALTH_CHECK_DATABASE")].value}'*) printf '%s' "${HEALTH_ENV_NOW-}" ;;
+  # configmap-mount-shadows-dir: SETTINGS_IN_USE is the volume that reads the
+  # settings ConfigMap, EXISTING_SETTINGS says the ConfigMap is already there,
+  # APP_DIR_LS is what the pod lists in /app and WAITING the pods and their
+  # waiting reasons; SETTINGS_VOLUMES ("name|configmap" lines), SETTINGS_CONTAINERS
+  # and SETTINGS_MOUNTS (the first container's mounted volume names) are the
+  # Deployment's own
+  *"get deploy"*"volumeMounts[*]"*) printf '%s\n' "${SETTINGS_MOUNTS-}" ;;
+  *"get deploy"*"volumes[*]"*) printf '%s\n' "${SETTINGS_VOLUMES-}" ;;
+  *"get deploy"*"containers[*]"*) printf '%s\n' "${SETTINGS_CONTAINERS-app}" ;;
+  *"get deploy"*'volumes[?(@.configMap.name=='*) printf '%s' "${SETTINGS_IN_USE-}" ;;
+  *"get cm cart-settings -o name"*) [ -z "${EXISTING_SETTINGS-}" ] || echo configmap/cart-settings ;;
+  *" exec "*"ls -A /app"*) printf '%s' "${APP_DIR_LS-app}" ;;
+  *"get pods"*"waiting.reason"*) printf '%s' "${WAITING-}" ;;
+  # dns-search-list-overridden: DNS_POLICY_NOW and DNS_CONFIG_NOW are the
+  # Deployment's dnsPolicy and dnsConfig; KUBE_DNS_IP is the cluster DNS
+  # Service's address, "none" for a lab without it
+  *"get deploy"*"jsonpath={.spec.template.spec.dnsPolicy}"*) printf '%s' "${DNS_POLICY_NOW-ClusterFirst}" ;;
+  *"get deploy"*"jsonpath={.spec.template.spec.dnsConfig}"*) printf '%s' "${DNS_CONFIG_NOW-}" ;;
+  *"get svc kube-dns"*) [ "${KUBE_DNS_IP-10.43.0.10}" = none ] || printf '%s' "${KUBE_DNS_IP-10.43.0.10}" ;;
 esac
 exit 0
 STUB
@@ -242,16 +358,24 @@ probe-misconfigured|readinessProbe/httpGet/path
 missing-secret-key|patch secret cart-secret --type=json
 cpu-throttling|set resources deploy/cart --limits=cpu=
 dns-egress-blocked|apply -n shop -f -
+postgres-too-many-clients|set env deploy/cart --from=secret/cart-db
 webhook-cert-expired|-n shop rollout restart deploy/cart
 tls-cert-renewal-failed|-n shop create secret tls cart-tls-secret
 rbac-forbidden-serviceaccount|-n shop patch rolebinding pod-reporter --type=json
 stray-pod-behind-service|run cart-debug
+envoy-upstream-reset|-n shop patch svc cart-canary --type=json
+helm-release-stuck|-n shop create -f -
+exec-format-error|set image deploy/cart
+liveness-checks-dependency|apply -n postgres -f -
+stale-upstream-ip|-n shop apply -f -
+configmap-mount-shadows-dir|-n shop patch deploy cart --type=strategic
+dns-search-list-overridden|/spec/template/spec/dnsPolicy
 EOF
 }
 
 # Faults that arm a PrometheusRule.
 paged_faults() {
-  faults
+  faults | grep -v -e '^helm-release-stuck'
 }
 
 # Faults that keep a record of what resolve must undo.
@@ -642,6 +766,260 @@ EOF
   [ "$status" -eq 0 ]
   refute_called kubectl "set image"
   assert_called kubectl "delete configmap labfault-bad-deploy-rollout"
+}
+
+# ── exec-format-error ─────────────────────────────────────────────────────────
+
+# emulated_arch <arch> - the stubbed Docker starts binaries built for <arch>.
+emulated_arch() {
+  local rules="$STUB_DIR/spec/docker/rules"
+  { printf 'inspect -f {{.State.Running}} release-check-%s-\t0\ttrue\n' "$1"; cat "$rules"; } >"$rules.new"
+  mv "$rules.new" "$rules"
+}
+
+@test "exec-format-error: inject moves on to an architecture this Docker cannot emulate" {
+  emulated_arch amd64
+  NODE1_ARCH=arm64 inject exec-format-error
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  assert_called docker "build --build-arg GOARCH=amd64"
+  assert_called docker "build --build-arg GOARCH=riscv64"
+  assert_called docker "rm -f release-check-amd64-"
+  assert_called kubectl "set image deploy/cart"
+}
+
+@test "exec-format-error: inject passes over a build that stops for any reason but an exec format error" {
+  # The amd64 build runs under emulation and exits on its own: not the fault.
+  local rules="$STUB_DIR/spec/docker/rules"
+  { printf 'logs release-check-amd64-\t0\tpanic: no config\n'; cat "$rules"; } >"$rules.new"
+  mv "$rules.new" "$rules"
+  NODE1_ARCH=arm64 inject exec-format-error
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  assert_called docker "build --build-arg GOARCH=riscv64"
+}
+
+@test "exec-format-error: inject stops and leaves the lab as it was when every architecture is emulated" {
+  for arch in amd64 riscv64 ppc64le s390x loong64; do emulated_arch "$arch"; done
+  NODE1_ARCH=arm64 inject exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"emulation"* ]] || false
+  refute_called kubectl "set image"
+  assert_called kubectl "delete configmap labfault-exec-format-error"
+}
+
+@test "exec-format-error: inject builds for the other architecture when the nodes are arm64" {
+  NODE1_ARCH=arm64 inject exec-format-error
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  assert_called docker "build --build-arg GOARCH=amd64"
+  refute_called docker "GOARCH=arm64"
+}
+
+@test "exec-format-error: inject builds for the other architecture when the nodes are amd64" {
+  NODE1_ARCH=amd64 inject exec-format-error
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  assert_called docker "build --build-arg GOARCH=arm64"
+  refute_called docker "GOARCH=amd64"
+}
+
+@test "exec-format-error: inject judges a mixed cluster by the node the workload runs on" {
+  POD_NODE=node-2 NODE2_ARCH=amd64 FIRST_NODE_ARCH=arm64 NODE1_ARCH=arm64 inject exec-format-error
+  [ "$status" -eq 0 ]
+  assert_called docker "GOARCH=arm64"
+  reset_calls
+  POD_NODE=node-2 NODE2_ARCH=arm64 FIRST_NODE_ARCH=amd64 NODE1_ARCH=amd64 inject exec-format-error
+  assert_called docker "GOARCH=amd64"
+}
+
+@test "exec-format-error: inject falls back to the first node when the workload has no running pod" {
+  POD_NODE="" FIRST_NODE_ARCH=amd64 inject exec-format-error
+  [ "$status" -eq 0 ]
+  assert_called docker "GOARCH=arm64"
+}
+
+@test "exec-format-error: inject refuses an architecture it cannot flip, before changing anything" {
+  for arch in "" riscv64; do
+    reset_calls
+    NODE1_ARCH="$arch" FIRST_NODE_ARCH="$arch" inject exec-format-error
+    [ "$status" -ne 0 ] || { echo "injected on '$arch'"; return 1; }
+    [[ "$output" == *"cannot tell which CPU architecture"* ]] || false
+    refute_called docker
+    refute_called kubectl "set image"
+    refute_called kubectl "create configmap"
+  done
+}
+
+@test "exec-format-error: inject builds the app source under the next release tag and loads it into k3d" {
+  inject exec-format-error
+  [ "$status" -eq 0 ]
+  assert_called docker "-t registry.lab:5000/shop/cart:v1.8.4 $APP_SOURCE_DIR"
+  assert_called k3d "image import registry.lab:5000/shop/cart:v1.8.4 -c snowops"
+  assert_called kubectl "set image deploy/cart app=registry.lab:5000/shop/cart:v1.8.4"
+}
+
+@test "exec-format-error: inject loads the image into kind on a kind lab" {
+  PROFILE=kind CLUSTER_NAME=drill inject exec-format-error
+  [ "$status" -eq 0 ]
+  assert_called kind "load docker-image registry.lab:5000/shop/cart:v1.8.4 --name drill"
+  refute_called k3d
+}
+
+@test "exec-format-error: inject loads the image before the Deployment points at it" {
+  inject exec-format-error
+  built="$(calls_for docker | grep -n 'build' | head -1 | cut -d: -f1)"
+  [ -n "$built" ]
+  [ "$(grep -n -e '^k3d' -e '^docker' -e 'set image deploy/cart' "$STUB_LOG" | tail -1 | grep -c 'set image')" -eq 1 ]
+  [ "$(grep -n '^k3d' "$STUB_LOG" | head -1 | cut -d: -f1)" -lt "$(grep -n 'set image deploy/cart' "$STUB_LOG" | head -1 | cut -d: -f1)" ]
+}
+
+@test "exec-format-error: inject refuses a runtime that cannot load a local image, before changing anything" {
+  PROFILE=incluster inject exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"incluster runtime"* ]] || false
+  refute_called docker
+  refute_called kubectl "set image"
+  refute_called kubectl "create configmap"
+}
+
+@test "exec-format-error: inject says so when the app source is not there" {
+  APP_SOURCE_DIR="$BATS_TEST_TMPDIR/missing" inject exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no buildable cart source found at $BATS_TEST_TMPDIR/missing"* ]] || false
+  refute_called docker
+  refute_called kubectl "set image"
+  refute_called kubectl "create configmap"
+}
+
+@test "exec-format-error: inject refuses a Dockerfile that cannot cross-compile" {
+  printf 'FROM scratch\n' >"$APP_SOURCE_DIR/Dockerfile"
+  inject exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no buildable cart source"* ]] || false
+  refute_called docker
+}
+
+@test "exec-format-error: inject records the image, the replica count and the release before it changes anything" {
+  REPLICAS=3 inject exec-format-error
+  [ "$status" -eq 0 ]
+  assert_called kubectl "--from-literal=original-image=registry.lab:5000/shop/cart:v1.4.0"
+  assert_called kubectl "--from-literal=replicas=3"
+  assert_called kubectl "--from-literal=faulty-image=registry.lab:5000/shop/cart:v1.8.4"
+  [ "$(line_of 'create configmap labfault-exec-format-error')" -lt "$(line_of 'set image')" ]
+}
+
+@test "exec-format-error: the release tag and the output do not name the architecture or the fault" {
+  stub_stdout docker "step 5: RUN GOARCH=amd64 go build"
+  for arch in arm64 amd64; do
+    reset_calls
+    NODE1_ARCH="$arch" inject exec-format-error
+    [ "$status" -eq 0 ]
+    image="$(calls_for kubectl | grep 'set image' | sed 's/.* app=//')"
+    for text in "$image" "$output"; do
+      case "$text" in
+        *amd* | *arm* | *arch* | *GOARCH* | *fault* | *format*) echo "gives the answer away: $text"; return 1 ;;
+      esac
+    done
+  done
+}
+
+@test "exec-format-error: a second inject changes nothing" {
+  IMAGE=registry.lab:5000/shop/cart:v1.8.4 inject exec-format-error
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  refute_called docker
+  refute_called k3d
+  refute_called kubectl "set image"
+  refute_called kubectl "create configmap"
+}
+
+@test "exec-format-error: a failed build changes nothing and drops the record and the rule" {
+  stub_when docker build 1
+  inject exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"building the release image failed"* ]] || false
+  refute_called k3d
+  refute_called kubectl "set image"
+  assert_called kubectl "-n kube-system delete configmap labfault-exec-format-error"
+  assert_called kubectl "delete prometheusrule labfault-exec-format-error"
+}
+
+@test "exec-format-error: a failed image load changes nothing and drops the record and the rule" {
+  stub_when k3d "image import" 1
+  inject exec-format-error
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"loading the release image into the cluster failed"* ]] || false
+  refute_called kubectl "set image"
+  assert_called kubectl "-n kube-system delete configmap labfault-exec-format-error"
+}
+
+@test "exec-format-error: resolve sets the recorded image back and does not roll back" {
+  RECORD_original_image=registry.lab:5000/shop/cart:v1.4.0 IMAGE=registry.lab:5000/shop/cart:v1.8.4 \
+    resolve exec-format-error
+  [ "$status" -eq 0 ]
+  assert_called kubectl "set image deploy/cart app=registry.lab:5000/shop/cart:v1.4.0"
+  refute_called kubectl "rollout undo"
+  assert_called kubectl "-n kube-system delete configmap labfault-exec-format-error"
+}
+
+@test "exec-format-error: resolve raises replicas that a hand fix lowered, and keeps higher ones" {
+  RECORD_original_image=registry.lab:5000/shop/cart:v1.4.0 RECORD_replicas=3 REPLICAS=0 \
+    IMAGE=registry.lab:5000/shop/cart:v1.8.4 resolve exec-format-error
+  [ "$status" -eq 0 ]
+  assert_called kubectl "scale deploy/cart --replicas=3"
+  reset_calls
+  RECORD_original_image=registry.lab:5000/shop/cart:v1.4.0 RECORD_replicas=2 REPLICAS=4 \
+    IMAGE=registry.lab:5000/shop/cart:v1.8.4 resolve exec-format-error
+  refute_called kubectl "scale"
+}
+
+@test "exec-format-error: resolve resumes a paused rollout" {
+  RECORD_original_image=registry.lab:5000/shop/cart:v1.4.0 PAUSED=true \
+    IMAGE=registry.lab:5000/shop/cart:v1.8.4 resolve exec-format-error
+  [ "$status" -eq 0 ]
+  assert_called kubectl "rollout resume deploy/cart"
+  resumed="$(line_of 'rollout resume')"
+  [ "$(line_of 'set image')" -lt "$resumed" ]
+}
+
+@test "exec-format-error: resolve leaves a running rollout alone" {
+  RECORD_original_image=registry.lab:5000/shop/cart:v1.4.0 IMAGE=registry.lab:5000/shop/cart:v1.8.4 \
+    resolve exec-format-error
+  refute_called kubectl "rollout resume"
+}
+
+@test "exec-format-error: resolve with no record recovers the image from the pod still serving" {
+  IMAGE=registry.lab:5000/shop/cart:v1.8.4 \
+    SERVING="$(printf 'false registry.lab:5000/shop/cart:v1.8.4\ntrue registry.lab:5000/shop/cart:v1.3.0')" \
+    resolve exec-format-error
+  [ "$status" -eq 0 ]
+  assert_called kubectl "set image deploy/cart app=registry.lab:5000/shop/cart:v1.3.0"
+}
+
+@test "exec-format-error: resolve with nothing to recover from says how to roll back" {
+  IMAGE=registry.lab:5000/shop/cart:v1.8.4 resolve exec-format-error
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"rollout undo deploy/cart"* ]] || false
+  refute_called kubectl "set image"
+}
+
+@test "exec-format-error: resolve on a healthy lab changes no image" {
+  resolve exec-format-error
+  [ "$status" -eq 0 ]
+  refute_called kubectl "set image"
+}
+
+@test "exec-format-error: resolve after a hand fix leaves the release the learner shipped" {
+  RECORD_original_image=registry.lab:5000/shop/cart:v1.4.0 IMAGE=registry.lab:5000/shop/cart:v1.5.0 \
+    resolve exec-format-error
+  [ "$status" -eq 0 ]
+  refute_called kubectl "set image"
+  assert_called kubectl "-n kube-system delete configmap labfault-exec-format-error"
+}
+
+@test "exec-format-error: resolve does not fail the learner when a step cannot be done" {
+  for step in "set image" "rollout resume" "scale deploy"; do
+    RECORD_original_image=registry.lab:5000/shop/cart:v1.4.0 RECORD_replicas=3 REPLICAS=0 PAUSED=true \
+      IMAGE=registry.lab:5000/shop/cart:v1.8.4 FAIL_ON="$step" resolve exec-format-error
+    [ "$status" -eq 0 ] || { echo "$step: $output"; return 1; }
+  done
 }
 
 # ── oom-kill ──────────────────────────────────────────────────────────────────
@@ -1473,6 +1851,258 @@ cart-abc " inject dns-egress-blocked
   assert_called kubectl "delete job traffic-k6"
 }
 
+# ── postgres-too-many-clients ────────────────────────────────────────────────
+
+@test "postgres-too-many-clients: inject puts the app on the database with a small pool first, as it ran before the change" {
+  inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop create secret generic cart-db --from-literal=DATABASE_URL=postgres://appuser:x@lab-postgres-rw.postgres.svc.cluster.local:5432/x"
+  assert_called kubectl "-n shop set env deploy/cart --from=secret/cart-db --keys=DATABASE_URL"
+  assert_called kubectl "-n shop set env deploy/cart DB_POOL_SIZE=5"
+  [ "$(line_of "DB_POOL_SIZE=5")" -lt "$(line_of "scale deploy/cart --replicas=0")" ]
+}
+
+@test "postgres-too-many-clients: inject limits the app's role to a per-service quota, after recording what it was" {
+  PG_ROLE=appuser PG_ROLE_LIMIT=-1 inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  assert_called kubectl 'ALTER ROLE "appuser" CONNECTION LIMIT 40'
+  assert_called kubectl "--from-literal=role=appuser"
+  assert_called kubectl "--from-literal=original-role-limit=-1"
+  assert_called kubectl "--from-literal=role-limit=40"
+  [ "$(line_of "create configmap")" -lt "$(line_of "ALTER ROLE")" ]
+  [ "$(line_of "ALTER ROLE")" -lt "$(line_of "scale deploy/cart --replicas=0")" ]
+}
+
+@test "postgres-too-many-clients: inject records a limit the role already had, so resolve can put it back" {
+  PG_ROLE_LIMIT=25 inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  assert_called kubectl "--from-literal=original-role-limit=25"
+  assert_called kubectl 'CONNECTION LIMIT 40'
+}
+
+@test "postgres-too-many-clients: inject sizes the quota to the replicas and the pool above it, so the first pod takes every connection" {
+  while IFS='|' read -r replicas want_limit want_pool want_replicas; do
+    reset_calls
+    REPLICAS="$replicas" inject postgres-too-many-clients
+    [ "$status" -eq 0 ] || { echo "$replicas replicas: $output"; return 1; }
+    assert_called kubectl "CONNECTION LIMIT $want_limit" || { echo "$replicas replicas"; return 1; }
+    assert_called kubectl "set env deploy/cart DB_POOL_SIZE=$want_pool" || { echo "$replicas replicas"; return 1; }
+    assert_called kubectl "scale deploy/cart --replicas=$want_replicas" || { echo "$replicas replicas"; return 1; }
+    # One pod's pool is more than the quota, so it leaves nothing for the rest.
+    [ "$want_pool" -gt "$want_limit" ] || { echo "$replicas replicas: pool $want_pool fits the quota $want_limit"; return 1; }
+    # The pool before the change fit the quota.
+    [ $((5 * want_replicas)) -le "$want_limit" ] || { echo "$replicas replicas: the baseline does not fit"; return 1; }
+  done <<'TABLE'
+1|40|50|2
+2|40|50|2
+3|60|75|3
+4|80|100|4
+TABLE
+}
+
+@test "postgres-too-many-clients: inject undoes itself when the app does not finish rolling out onto the database" {
+  FAIL_ON="rollout status" inject postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"did not finish rolling out"* ]] || false
+  [[ "$output" != *"predates DATABASE_URL"* ]] || false
+  refute_called kubectl "DB_POOL_SIZE=50"
+}
+
+@test "postgres-too-many-clients: inject starts the other pods only once the first holds every connection the role may open" {
+  # 40 of 40: the wait ends at once.
+  PG_ROLE_USED=40 inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  assert_call_count kubectl 1 "pg_stat_activity"
+  # 39 leaves one free, so inject keeps waiting for the first pod.
+  reset_calls
+  PG_ROLE_USED=39 inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  [ "$(call_count kubectl "pg_stat_activity")" -gt 1 ] || { echo "moved on with a connection still free"; return 1; }
+}
+
+@test "postgres-too-many-clients: inject restarts the pods one at a time under the quota and the bigger pool" {
+  inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  zero="$(line_of "-n shop scale deploy/cart --replicas=0")"
+  big="$(line_of "DB_POOL_SIZE=50")"
+  one="$(line_of "-n shop scale deploy/cart --replicas=1")"
+  two="$(line_of "-n shop scale deploy/cart --replicas=2")"
+  [ -n "$zero" ] && [ "$zero" -lt "$big" ] && [ "$big" -lt "$one" ] && [ "$one" -lt "$two" ]
+  # No retry: the quota is certain, so the later pods are scaled in once.
+  assert_call_count kubectl 1 "scale deploy/cart --replicas=2"
+}
+
+@test "postgres-too-many-clients: inject records the app's settings, the replicas and the pool before it changes anything" {
+  POOL_NOW=7 DB_URL_SECRET=old-db REPLICAS=3 DB_SECRET_EXISTS=yes inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  assert_called kubectl "--from-literal=secret=cart-db"
+  assert_called kubectl "--from-literal=secret-existed=yes"
+  assert_called kubectl "--from-literal=original-database-secret=old-db"
+  assert_called kubectl "--from-literal=original-database-url=none"
+  assert_called kubectl "--from-literal=original-pool=7"
+  assert_called kubectl "--from-literal=original-replicas=3"
+  assert_called kubectl "--from-literal=pool=75"
+  [ "$(line_of "create configmap")" -lt "$(line_of "set env deploy/cart")" ]
+}
+
+@test "postgres-too-many-clients: inject leaves a Secret that was already there as it is" {
+  DB_SECRET_EXISTS=yes inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  refute_called kubectl "create secret generic cart-db"
+  assert_called kubectl "set env deploy/cart --from=secret/cart-db"
+}
+
+@test "postgres-too-many-clients: inject refuses an image without database mode, and undoes itself" {
+  READY_BODY='{"status":"ready"}' inject postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"predates DATABASE_URL"* ]] || false
+  [[ "$output" == *"labctl app build cart"* ]] || false
+  refute_called kubectl "--replicas=0"
+  assert_called kubectl "delete configmap labfault-postgres-too-many-clients"
+}
+
+@test "postgres-too-many-clients: inject stops before changing anything when there is no database" {
+  PG_PRIMARY="" inject postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"labctl platform up data/postgres"* ]] || false
+  refute_called kubectl "create configmap"
+  refute_called kubectl "set env"
+}
+
+@test "postgres-too-many-clients: inject stops before changing anything when the role's limit cannot be read" {
+  PG_FAIL=1 inject postgres-too-many-clients
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"could not read the connection limit of role appuser"* ]] || false
+  refute_called kubectl "create configmap"
+  refute_called kubectl "set env"
+  refute_called kubectl "ALTER ROLE"
+}
+
+@test "postgres-too-many-clients: a second inject changes nothing" {
+  RECORD_pool=75 POOL_NOW=75 inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  refute_called kubectl "ALTER ROLE"
+  refute_called kubectl "set env"
+  refute_called kubectl "scale"
+  refute_called kubectl "create configmap"
+}
+
+@test "postgres-too-many-clients: injecting again after a fix keeps what the first inject recorded" {
+  RECORD_pool=75 RECORD_original_replicas=1 RECORD_original_pool=none RECORD_secret_existed=no \
+    RECORD_original_role_limit=-1 PG_ROLE_LIMIT=40 POOL_NOW=20 REPLICAS=2 inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  assert_called kubectl "--from-literal=original-role-limit=-1"
+  refute_called kubectl "original-role-limit=40"
+  assert_called kubectl "--from-literal=original-replicas=1"
+  assert_called kubectl "--from-literal=original-pool=none"
+  assert_called kubectl "--from-literal=secret-existed=no"
+  refute_called kubectl "original-pool=20"
+}
+
+@test "postgres-too-many-clients: inject does not touch the Postgres cluster resource" {
+  inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  refute_called kubectl "patch cluster"
+  refute_called kubectl "-n postgres delete"
+  refute_called kubectl "-n postgres apply"
+}
+
+@test "postgres-too-many-clients: inject says nothing about the pool or the limit" {
+  inject postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  case "$output" in
+    *pool* | *Pool* | *limit* | *quota* | *connections* | *clients*) echo "gives the cause away: $output"; return 1 ;;
+  esac
+}
+
+@test "postgres-too-many-clients: resolve takes the app off the database it was put on, and puts the replicas back" {
+  RECORD_secret=cart-db RECORD_secret_existed=no RECORD_original_database_url=none \
+    RECORD_original_pool=none RECORD_original_replicas=1 resolve postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop set env deploy/cart DATABASE_URL-"
+  assert_called kubectl "-n shop set env deploy/cart DB_POOL_SIZE-"
+  assert_called kubectl "-n shop scale deploy/cart --replicas=1"
+  assert_called kubectl "-n shop delete secret cart-db --ignore-not-found"
+}
+
+@test "postgres-too-many-clients: resolve puts back the settings the app had, and keeps a Secret that was already there" {
+  RECORD_secret=cart-db RECORD_secret_existed=yes RECORD_original_database_url=none \
+    RECORD_original_database_secret=old-db RECORD_original_pool=7 RECORD_original_replicas=3 \
+    resolve postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop set env deploy/cart --from=secret/old-db --keys=DATABASE_URL"
+  assert_called kubectl "-n shop set env deploy/cart DB_POOL_SIZE=7"
+  assert_called kubectl "-n shop scale deploy/cart --replicas=3"
+  refute_called kubectl "delete secret"
+}
+
+@test "postgres-too-many-clients: resolve puts back a plain DATABASE_URL the app had" {
+  RECORD_secret=cart-db RECORD_secret_existed=yes RECORD_original_database_url=postgres://a@db/x \
+    RECORD_original_pool=none RECORD_original_replicas=2 resolve postgres-too-many-clients
+  assert_called kubectl "-n shop set env deploy/cart DATABASE_URL=postgres://a@db/x"
+}
+
+@test "postgres-too-many-clients: resolve puts the role's connection limit back as recorded" {
+  RECORD_secret=cart-db RECORD_secret_existed=no RECORD_original_database_url=none \
+    RECORD_original_pool=none RECORD_original_replicas=1 \
+    RECORD_role=appuser RECORD_original_role_limit=25 resolve postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  assert_called kubectl 'ALTER ROLE "appuser" CONNECTION LIMIT 25'
+}
+
+@test "postgres-too-many-clients: resolve restores no limit as -1" {
+  RECORD_secret=cart-db RECORD_secret_existed=no RECORD_original_database_url=none \
+    RECORD_original_pool=none RECORD_original_replicas=1 \
+    RECORD_role=appuser RECORD_original_role_limit=-1 resolve postgres-too-many-clients
+  assert_called kubectl 'ALTER ROLE "appuser" CONNECTION LIMIT -1'
+}
+
+@test "postgres-too-many-clients: resolve still restores the app's settings when the limit cannot be put back, and says how" {
+  PG_ALTER_FAIL=1 RECORD_secret=cart-db RECORD_secret_existed=no RECORD_original_database_url=none \
+    RECORD_original_pool=none RECORD_original_replicas=1 \
+    RECORD_role=appuser RECORD_original_role_limit=-1 resolve postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'ALTER ROLE "appuser" CONNECTION LIMIT -1'* ]] || false
+  assert_called kubectl "-n shop set env deploy/cart DB_POOL_SIZE-"
+  assert_called kubectl "-n shop scale deploy/cart --replicas=1"
+}
+
+@test "postgres-too-many-clients: resolve does not touch the Postgres cluster resource" {
+  RECORD_secret=cart-db RECORD_secret_existed=no RECORD_original_database_url=none \
+    RECORD_original_pool=none RECORD_original_replicas=1 \
+    RECORD_role=appuser RECORD_original_role_limit=-1 resolve postgres-too-many-clients
+  refute_called kubectl "patch cluster"
+  refute_called kubectl "-n postgres delete"
+  refute_called kubectl "-n postgres apply"
+}
+
+@test "postgres-too-many-clients: resolve with no record leaves the app alone and says how to take it off the database" {
+  resolve postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"No record"* ]] || false
+  [[ "$output" == *"kubectl -n shop set env deploy/cart DATABASE_URL- DB_POOL_SIZE-"* ]] || false
+  refute_called kubectl "set env"
+  refute_called kubectl "scale"
+  refute_called kubectl "delete secret"
+  refute_called kubectl "ALTER ROLE"
+  assert_called kubectl "delete prometheusrule labfault-postgres-too-many-clients"
+}
+
+@test "postgres-too-many-clients: resolve carries on whatever fails along the way" {
+  FAIL_ON="set env" RECORD_secret=cart-db RECORD_secret_existed=no RECORD_original_database_url=none \
+    RECORD_original_pool=none RECORD_original_replicas=1 resolve postgres-too-many-clients
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop scale deploy/cart --replicas=1"
+  assert_called kubectl "delete secret cart-db"
+  assert_called kubectl "-n kube-system delete configmap labfault-postgres-too-many-clients"
+}
+
+@test "postgres-too-many-clients: resolve stops the traffic inject started" {
+  resolve postgres-too-many-clients
+  assert_called kubectl "delete job traffic-k6"
+}
+
 # ── webhook-cert-expired ──────────────────────────────────────────────────────
 
 @test "webhook-cert-expired: inject points a fail-closed webhook at the workload's namespace only" {
@@ -1976,4 +2606,851 @@ STUB
   [[ "$output" == *"leaving it in place"* ]] || false
   refute_called kubectl "delete rolebinding"
   refute_called kubectl "delete namespace"
+}
+
+# ── envoy-upstream-reset ──────────────────────────────────────────────────────
+
+@test "envoy-upstream-reset: inject declares grpc on the canary Service's first port and records the ports first" {
+  inject envoy-upstream-reset
+  [ "$status" -eq 0 ]
+  called_with '-n shop patch svc cart-canary --type=json -p [{"op":"add","path":"/spec/ports/0/appProtocol","value":"grpc"}]'
+  called_with '--from-literal=original-ports=[{"name":"http","port":80,"protocol":"TCP","targetPort":8080}]'
+}
+
+@test "envoy-upstream-reset: inject stops with the scenario to run when the canary Service is missing" {
+  MESH_SVC_GONE=1 inject envoy-upstream-reset
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"labctl scenario up mesh-traffic-management"* ]] || false
+  refute_called kubectl "patch svc"
+  refute_called kubectl "create configmap"
+}
+
+@test "envoy-upstream-reset: a second inject changes nothing and keeps the first record" {
+  MESH_PROTO=grpc inject envoy-upstream-reset
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  refute_called kubectl "patch svc"
+  refute_called kubectl "create configmap"
+  refute_called kubectl "apply"
+}
+
+@test "envoy-upstream-reset: inject waits for a request from the load client to fail" {
+  FAULT_WAIT_SECONDS=3 inject envoy-upstream-reset
+  [ "$status" -eq 0 ]
+  assert_called kubectl "exec cart-canary-client-abc -c k6 -- wget"
+  refute_called kubectl "-c istio-proxy"
+}
+
+@test "envoy-upstream-reset: resolve puts the recorded ports back" {
+  RECORD_original_ports='[{"name":"http","port":80,"protocol":"TCP","targetPort":8080}]' MESH_PROTO=grpc resolve envoy-upstream-reset
+  [ "$status" -eq 0 ]
+  called_with '-n shop patch svc cart-canary --type=json -p [{"op":"replace","path":"/spec/ports","value":[{"name":"http","port":80,"protocol":"TCP","targetPort":8080}]}]'
+}
+
+@test "envoy-upstream-reset: resolve with no record removes the declared protocol" {
+  MESH_PROTO=grpc resolve envoy-upstream-reset
+  [ "$status" -eq 0 ]
+  called_with '-n shop patch svc cart-canary --type=json -p [{"op":"remove","path":"/spec/ports/0/appProtocol"}]'
+}
+
+@test "envoy-upstream-reset: resolve after a hand fix leaves the learner's Service alone and tidies up" {
+  RECORD_original_ports='[{"name":"http","port":80}]' MESH_PROTO=http resolve envoy-upstream-reset
+  [ "$status" -eq 0 ]
+  refute_called kubectl "patch svc"
+  assert_called kubectl "-n kube-system delete configmap labfault-envoy-upstream-reset"
+  assert_called kubectl "delete prometheusrule labfault-envoy-upstream-reset labfault-silent -n monitoring"
+}
+
+@test "envoy-upstream-reset: resolve tolerates a Service that was deleted" {
+  RECORD_original_ports='[{"name":"http","port":80}]' MESH_SVC_GONE=1 resolve envoy-upstream-reset
+  [ "$status" -eq 0 ]
+  refute_called kubectl "patch svc"
+  assert_called kubectl "-n kube-system delete configmap labfault-envoy-upstream-reset"
+}
+
+@test "envoy-upstream-reset: resolve succeeds and says what to do when the restore fails" {
+  MESH_PROTO=grpc FAIL_ON="patch svc" resolve envoy-upstream-reset
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"by hand"* ]] || false
+}
+
+# ── helm-release-stuck ────────────────────────────────────────────────────────
+
+# release_history <"rev status">... - what `helm history -o json` prints.
+release_history() {
+  local out="" sep="" row
+  for row in "$@"; do
+    out="$out$sep{\"revision\":${row% *},\"updated\":\"2026-12-15T10:00:00Z\",\"status\":\"${row#* }\",\"chart\":\"cart-0.1.0\",\"app_version\":\"1\",\"description\":\"x\"}"
+    sep=,
+  done
+  printf '[%s]' "$out"
+}
+
+# helm_history_stub makes helm print HELM_HISTORY for `history`, and record
+# every other call.
+helm_history_stub() {
+  stub_script helm <<'STUB'
+case "$*" in
+  *history*) printf '%s' "${HELM_HISTORY-}" ;;
+esac
+STUB
+}
+
+# applied_release prints the release payload of the Secret inject applied,
+# decoded back to JSON the way Helm reads it.
+applied_release() {
+  awk '$1 == "release:" { print $2 }' "$STUB_DIR/created.yaml" | tail -1 |
+    base64 -d | base64 -d | gunzip
+}
+
+@test "helm-release-stuck: inject adds the next revision as a pending-upgrade release Secret" {
+  inject helm-release-stuck
+  [ "$status" -eq 0 ]
+  grep -q '^  name: sh.helm.release.v1.cart.v3$' "$STUB_DIR/created.yaml"
+  grep -q '^type: helm.sh/release.v1$' "$STUB_DIR/created.yaml"
+  grep -q '^    owner: helm$' "$STUB_DIR/created.yaml"
+  grep -q '^    name: cart$' "$STUB_DIR/created.yaml"
+  grep -q '^    status: pending-upgrade$' "$STUB_DIR/created.yaml"
+  grep -q '^    version: "3"$' "$STUB_DIR/created.yaml"
+  # create, not apply: apply copies the payload into a last-applied annotation.
+  assert_called kubectl "-n shop create -f -"
+  refute_called kubectl "-n shop apply -f -"
+}
+
+@test "helm-release-stuck: the payload inject writes is the deployed release set to pending-upgrade at the next version" {
+  inject helm-release-stuck
+  [ "$status" -eq 0 ]
+  decoded="$(applied_release)"
+  [[ "$decoded" == *'"status":"pending-upgrade"'* ]] || false
+  [[ "$decoded" == *'"description":"Preparing upgrade"'* ]] || false
+  # The pending revision is stamped when it was made, not with the deployed one's time.
+  [[ "$decoded" != *'"last_deployed":"2026-12-01T10:00:00Z"'* ]] || false
+  [[ "$decoded" == *',"version":3,"namespace":"shop"'* ]] || false
+  [[ "$decoded" != *'"status":"deployed"'* ]] || false
+  # Everything else the release carries is untouched.
+  [[ "$decoded" == *'"description":"A chart"'* ]] || false
+  [[ "$decoded" == *'"version":"0.1.0"'* ]] || false
+  [[ "$decoded" == *'"manifest":"kind: Deployment'* ]] || false
+}
+
+@test "helm-release-stuck: inject records the revision it leaves deployed, the pending Secret and the original's UID" {
+  inject helm-release-stuck
+  assert_called kubectl "-n kube-system create configmap labfault-helm-release-stuck"
+  assert_called kubectl "--from-literal=revision=2"
+  assert_called kubectl "--from-literal=pending=sh.helm.release.v1.cart.v3"
+  assert_called kubectl "--from-literal=uid=uid-2"
+}
+
+@test "helm-release-stuck: a second inject changes nothing" {
+  HELM_PENDING=sh.helm.release.v1.cart.v3 inject helm-release-stuck
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  refute_called kubectl "apply"
+  refute_called kubectl "create configmap"
+}
+
+@test "helm-release-stuck: inject numbers the pending revision after the highest one, whatever its status" {
+  HELM_DEPLOYED=2 HELM_HIGHEST=4 inject helm-release-stuck
+  [ "$status" -eq 0 ]
+  grep -q '^  name: sh.helm.release.v1.cart.v5$' "$STUB_DIR/created.yaml"
+  [[ "$(applied_release)" == *',"version":5,"namespace"'* ]] || false
+}
+
+@test "helm-release-stuck: inject fails and changes nothing when the release is not deployed" {
+  HELM_DEPLOYED= HELM_HIGHEST= inject helm-release-stuck
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"labctl app deploy cart"* ]] || false
+  refute_called kubectl "apply"
+}
+
+@test "helm-release-stuck: inject fails and changes nothing when the release payload cannot be read" {
+  HELM_PAYLOAD=bm90IGd6aXA= inject helm-release-stuck
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cannot read the release payload"* ]] || false
+  refute_called kubectl "apply"
+  refute_called kubectl "create configmap"
+}
+
+@test "helm-release-stuck: inject fails and changes nothing when the payload is not in the shape it edits" {
+  HELM_PAYLOAD="$(printf '{"name":"cart"}' | gzip -c | base64 | tr -d '\n' | base64 | tr -d '\n')" inject helm-release-stuck
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"not in the shape"* ]] || false
+  refute_called kubectl "apply"
+}
+
+@test "helm-release-stuck: resolve removes the pending revision and only that one" {
+  RECORD_revision=2 HELM_PENDING=sh.helm.release.v1.cart.v3 resolve helm-release-stuck
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop delete secret sh.helm.release.v1.cart.v3 --ignore-not-found"
+  assert_call_count kubectl 1 "delete secret"
+  assert_called kubectl "-n kube-system delete configmap labfault-helm-release-stuck"
+}
+
+@test "helm-release-stuck: resolve after a rollback leaves the history and the release alone" {
+  helm_history_stub
+  HELM_HISTORY="$(release_history '2 superseded' '3 superseded' '4 deployed')" RECORD_revision=2 \
+    resolve helm-release-stuck
+  [ "$status" -eq 0 ]
+  refute_called kubectl "delete secret"
+  refute_called helm "rollback"
+  assert_called kubectl "-n kube-system delete configmap labfault-helm-release-stuck"
+}
+
+@test "helm-release-stuck: resolve after a rollback tidies the leftover pending revision and does not roll back again" {
+  helm_history_stub
+  HELM_HISTORY="$(release_history '2 superseded' '3 pending-upgrade' '4 deployed')" RECORD_revision=2 \
+    HELM_PENDING=sh.helm.release.v1.cart.v3 resolve helm-release-stuck
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop delete secret sh.helm.release.v1.cart.v3 --ignore-not-found"
+  refute_called helm "rollback"
+}
+
+@test "helm-release-stuck: resolve rolls back to the recorded revision when the release is still not deployed" {
+  helm_history_stub
+  HELM_HISTORY="$(release_history '2 superseded' '3 failed')" RECORD_revision=2 resolve helm-release-stuck
+  [ "$status" -eq 0 ]
+  assert_called helm "-n shop rollback cart 2"
+}
+
+@test "helm-release-stuck: resolve says so when the recorded revision is gone from the history" {
+  helm_history_stub
+  HELM_HISTORY="$(release_history '1 failed')" RECORD_revision=2 resolve helm-release-stuck
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"cannot be restored"* ]] || false
+  refute_called helm "rollback"
+  assert_called kubectl "-n kube-system delete configmap labfault-helm-release-stuck"
+}
+
+@test "helm-release-stuck: resolve leaves the app as it is when the history is wiped" {
+  helm_history_stub
+  HELM_HISTORY= RECORD_revision=2 resolve helm-release-stuck
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"nothing to restore"* ]] || false
+  refute_called helm "rollback"
+}
+
+@test "helm-release-stuck: resolve with no record and no helm still removes the pending revision and succeeds" {
+  rm "$STUB_BIN/helm"
+  if PATH="/usr/bin:/bin" command -v helm >/dev/null; then skip "helm is in a system directory"; fi
+  PATH="$STUB_BIN:/usr/bin:/bin" HELM_PENDING=sh.helm.release.v1.cart.v3 resolve helm-release-stuck
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"helm is not installed"* ]] || false
+  assert_called kubectl "delete secret sh.helm.release.v1.cart.v3"
+  assert_called kubectl "delete configmap labfault-helm-release-stuck"
+}
+
+@test "helm-release-stuck: resolve succeeds when helm and a pending delete both fail" {
+  stub_script helm <<'STUB'
+exit 1
+STUB
+  FAIL_ON="delete secret" HELM_PENDING=sh.helm.release.v1.cart.v3 RECORD_revision=2 resolve helm-release-stuck
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n kube-system delete configmap labfault-helm-release-stuck"
+}
+
+# ── liveness-checks-dependency ───────────────────────────────────────────────
+
+@test "liveness-checks-dependency: inject puts the app on the database, turns the database check on and sets the liveness probe" {
+  inject liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop create secret generic cart-db --from-literal=DATABASE_URL=postgres://appuser:x@lab-postgres-rw.postgres.svc.cluster.local:5432/x"
+  assert_called kubectl "-n shop set env deploy/cart --from=secret/cart-db --keys=DATABASE_URL"
+  assert_called kubectl "-n shop set env deploy/cart HEALTH_CHECK_DATABASE=true"
+  assert_called kubectl '"path":"/spec/template/spec/containers/0/livenessProbe","value":{"httpGet":{"path":"/health","port":"http","scheme":"HTTP"},"initialDelaySeconds":10,"periodSeconds":10,"timeoutSeconds":3,"failureThreshold":3}'
+}
+
+@test "liveness-checks-dependency: inject closes the database off only after the app is rolled out on it" {
+  inject liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  health="$(line_of "HEALTH_CHECK_DATABASE=true")"
+  rolled="$(line_of "rollout status deploy/cart --timeout=180s")"
+  policy="$(line_of "apply -n postgres -f -")"
+  restart="$(line_of "rollout restart deploy/cart")"
+  [ -n "$health" ] && [ "$health" -lt "$rolled" ] && [ "$rolled" -lt "$policy" ] && [ "$policy" -lt "$restart" ]
+}
+
+@test "liveness-checks-dependency: inject leaves a database setting and Secret the app already had" {
+  DB_URL_SECRET=old-db DB_SECRET_EXISTS=yes inject liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  refute_called kubectl "create secret generic"
+  refute_called kubectl "--from=secret/"
+  assert_called kubectl "HEALTH_CHECK_DATABASE=true"
+}
+
+@test "liveness-checks-dependency: inject records the app's settings before it changes anything" {
+  DB_URL_SECRET=old-db HEALTH_ENV_NOW=false inject liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n kube-system create configmap labfault-liveness-checks-dependency"
+  assert_called kubectl "--from-literal=policy=db-maintenance-window"
+  assert_called kubectl "--from-literal=original-database-secret=old-db"
+  assert_called kubectl "--from-literal=original-health-check=false"
+  assert_called kubectl '--from-literal=original-probe={"httpGet":{"path":"/health","port":"http"}}'
+  [ "$(line_of "create configmap labfault-liveness-checks-dependency")" -lt "$(line_of "set env")" ]
+}
+
+@test "liveness-checks-dependency: inject records an app with no database, no health setting and no probe as none" {
+  LIVENESS_PROBE="" inject liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "--from-literal=original-database-url=none"
+  assert_called kubectl "--from-literal=original-health-check=none"
+  assert_called kubectl "--from-literal=original-probe=none"
+  assert_called kubectl "--from-literal=secret-existed=no"
+}
+
+@test "liveness-checks-dependency: the maintenance policy on the database's pods admits every namespace but the app's" {
+  : >"$STUB_DIR/applied.yaml"
+  inject liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "apply -n postgres -f -"
+  grep -q '^kind: NetworkPolicy$' "$STUB_DIR/applied.yaml"
+  grep -q '^  name: db-maintenance-window$' "$STUB_DIR/applied.yaml"
+  grep -q '^  namespace: postgres$' "$STUB_DIR/applied.yaml"
+  grep -q '^      cnpg.io/cluster: "lab-postgres"$' "$STUB_DIR/applied.yaml"
+  grep -q '^    - Ingress$' "$STUB_DIR/applied.yaml"
+  grep -q 'operator: NotIn' "$STUB_DIR/applied.yaml"
+  grep -q '^                  - shop$' "$STUB_DIR/applied.yaml"
+  grep -q '^        - port: 8000$' "$STUB_DIR/applied.yaml"
+  if grep -q 'Egress' "$STUB_DIR/applied.yaml"; then return 1; fi
+}
+
+@test "liveness-checks-dependency: inject closes the database sessions the app's pods already hold" {
+  inject liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n postgres exec lab-postgres-1 -c postgres -- psql -U postgres -Atc"
+  assert_called kubectl "pg_terminate_backend(pid)"
+  assert_called kubectl "host(client_addr) in ('10.42.0.5','10.42.1.6')"
+  [ "$(line_of "apply -n postgres -f -")" -lt "$(line_of "pg_terminate_backend")" ]
+}
+
+@test "liveness-checks-dependency: inject keeps going when the sessions cannot be closed" {
+  PG_FAIL=1 inject liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "rollout restart deploy/cart"
+}
+
+@test "liveness-checks-dependency: inject restarts the pods so they meet the closed database, and starts traffic" {
+  inject liveness-checks-dependency
+  assert_called kubectl "-n shop rollout restart deploy/cart"
+  assert_called kubectl "delete job traffic-k6"
+  grep -q 'http://cart.shop.svc.cluster.local:8080/' "$STUB_DIR/applied.yaml"
+}
+
+@test "liveness-checks-dependency: inject refuses an image without the database health check, and undoes itself" {
+  VERSION_BODY='{"app":"cart","features":["database"]}' inject liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"labctl app build cart && labctl app deploy cart"* ]] || false
+  [[ "$output" == *"Undoing the change"* ]] || false
+  if grep -q 'kind: NetworkPolicy' "$STUB_DIR/applied.yaml" 2>/dev/null; then return 1; fi
+  assert_call_count kubectl 0 "rollout restart"
+  assert_called kubectl "delete configmap labfault-liveness-checks-dependency"
+}
+
+@test "liveness-checks-dependency: inject refuses an image that predates /version features" {
+  VERSION_BODY='{"app":"cart","version":"1.0.0"}' inject liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"predates it"* ]] || false
+}
+
+@test "liveness-checks-dependency: inject undoes itself when the app does not finish rolling out" {
+  FAIL_ON="rollout status" inject liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"did not finish rolling out"* ]] || false
+  [[ "$output" == *"Undoing the change"* ]] || false
+  assert_call_count kubectl 0 "rollout restart"
+}
+
+@test "liveness-checks-dependency: inject stops before changing anything when there is no database" {
+  PG_PRIMARY="" inject liveness-checks-dependency
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"labctl platform up data/postgres"* ]] || false
+  refute_called kubectl "set env"
+  refute_called kubectl "create configmap"
+}
+
+@test "liveness-checks-dependency: a second inject changes nothing" {
+  RECORD_policy=db-maintenance-window MAINT_POLICY=yes HEALTH_ENV_NOW=true inject liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  refute_called kubectl "set env"
+  refute_called kubectl "patch"
+  refute_called kubectl "create configmap"
+}
+
+@test "liveness-checks-dependency: injecting again after the policy was removed keeps what the first inject recorded" {
+  RECORD_policy=db-maintenance-window RECORD_original_database_url=none RECORD_original_health_check=none \
+    RECORD_original_probe='{"httpGet":{"path":"/health","port":"http"}}' RECORD_secret_existed=no \
+    HEALTH_ENV_NOW=true DB_URL_SECRET=cart-db inject liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "--from-literal=original-health-check=none"
+  assert_called kubectl "--from-literal=original-database-secret="
+  assert_called kubectl "--from-literal=secret-existed=no"
+  assert_called kubectl "--from-literal=original-probe={\"httpGet\":{\"path\":\"/health\",\"port\":\"http\"}}"
+  assert_called kubectl "apply -n postgres -f -"
+  grep -q '^  name: db-maintenance-window$' "$STUB_DIR/applied.yaml"
+}
+
+@test "liveness-checks-dependency: inject says nothing about probes or the database" {
+  inject liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  case "$output" in
+    *iveness* | *probe* | *atabase* | *HEALTH* | *olicy* | *aintenance*) echo "gives the cause away: $output"; return 1 ;;
+  esac
+}
+
+@test "liveness-checks-dependency: resolve removes the policy and puts back the probe, the health setting and the database setting" {
+  RECORD_policy=db-maintenance-window RECORD_secret=cart-db RECORD_secret_existed=no \
+    RECORD_original_database_url=none RECORD_original_health_check=none \
+    RECORD_original_probe='{"httpGet":{"path":"/health","port":"http"}}' resolve liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "delete networkpolicy db-maintenance-window -n postgres --ignore-not-found"
+  assert_called kubectl "-n shop set env deploy/cart DATABASE_URL-"
+  assert_called kubectl "-n shop set env deploy/cart HEALTH_CHECK_DATABASE-"
+  assert_called kubectl '"op":"add","path":"/spec/template/spec/containers/0/livenessProbe","value":{"httpGet":{"path":"/health","port":"http"}}'
+  assert_called kubectl "-n shop delete secret cart-db --ignore-not-found"
+  assert_called kubectl "-n kube-system delete configmap labfault-liveness-checks-dependency"
+}
+
+@test "liveness-checks-dependency: resolve puts back the database setting the app had and keeps its Secret" {
+  RECORD_policy=db-maintenance-window RECORD_secret=cart-db RECORD_secret_existed=yes \
+    RECORD_original_database_secret=old-db RECORD_original_database_url=none \
+    RECORD_original_health_check=false RECORD_original_probe='{"httpGet":{"path":"/ready","port":"http"}}' \
+    resolve liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop set env deploy/cart --from=secret/old-db --keys=DATABASE_URL"
+  assert_called kubectl "-n shop set env deploy/cart HEALTH_CHECK_DATABASE=false"
+  assert_called kubectl '"value":{"httpGet":{"path":"/ready","port":"http"}}'
+  refute_called kubectl "delete secret"
+}
+
+@test "liveness-checks-dependency: resolve puts back a plain DATABASE_URL the app had" {
+  RECORD_policy=db-maintenance-window RECORD_secret_existed=yes RECORD_original_database_url=postgres://a@db/x \
+    RECORD_original_health_check=none RECORD_original_probe=none resolve liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop set env deploy/cart DATABASE_URL=postgres://a@db/x"
+}
+
+@test "liveness-checks-dependency: resolve removes a probe the app did not have" {
+  RECORD_policy=db-maintenance-window RECORD_secret_existed=yes RECORD_original_database_url=none \
+    RECORD_original_health_check=none RECORD_original_probe=none resolve liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl '"op":"remove","path":"/spec/template/spec/containers/0/livenessProbe"'
+}
+
+@test "liveness-checks-dependency: resolve succeeds when the policy, the probe and the settings are already gone" {
+  FAIL_ON="delete networkpolicy" RECORD_policy=db-maintenance-window RECORD_secret_existed=no RECORD_secret=cart-db \
+    RECORD_original_database_url=none RECORD_original_health_check=none \
+    RECORD_original_probe='{"httpGet":{"path":"/health","port":"http"}}' resolve liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n kube-system delete configmap labfault-liveness-checks-dependency"
+}
+
+@test "liveness-checks-dependency: resolve removes only its own policy from the Postgres namespace" {
+  RECORD_policy=db-maintenance-window RECORD_secret=cart-db RECORD_secret_existed=no \
+    RECORD_original_database_url=none RECORD_original_health_check=none RECORD_original_probe=none \
+    resolve liveness-checks-dependency
+  assert_called kubectl "delete networkpolicy db-maintenance-window -n postgres --ignore-not-found"
+  refute_called kubectl "patch cluster"
+  refute_called kubectl "delete cluster"
+  refute_called kubectl "-n postgres exec"
+  refute_called kubectl "-n postgres delete"
+}
+
+@test "liveness-checks-dependency: resolve with no record leaves the app alone and says how to put it back" {
+  resolve liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"No record"* ]] || false
+  [[ "$output" == *"kubectl -n postgres delete networkpolicy db-maintenance-window"* ]] || false
+  refute_called kubectl "set env"
+  refute_called kubectl "patch"
+  refute_called kubectl "delete networkpolicy"
+}
+
+@test "liveness-checks-dependency: resolve stops the traffic inject started" {
+  resolve liveness-checks-dependency
+  assert_called kubectl "delete job traffic-k6"
+}
+
+# ── stale-upstream-ip ─────────────────────────────────────────────────────────
+
+@test "stale-upstream-ip: inject runs the upstream on the echo-server image behind a headless Service" {
+  IMAGE=registry.lab:5000/echo-server:v2 inject stale-upstream-ip
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n echo-server get deploy echo-server"
+  grep -q 'image: registry.lab:5000/echo-server:v2' "$STUB_DIR/applied.yaml"
+  grep -q 'clusterIP: None' "$STUB_DIR/applied.yaml"
+  grep -q 'name: inventory' "$STUB_DIR/applied.yaml"
+}
+
+@test "stale-upstream-ip: inject points the app at the upstream by name and has it resolve once, recording what was there" {
+  inject stale-upstream-ip
+  [ "$status" -eq 0 ]
+  assert_called kubectl "set env deploy/cart UPSTREAM_URL=http://inventory.shop.svc.cluster.local:8080/ UPSTREAM_RESOLVE=once"
+  assert_called kubectl "--from-literal=original-url=none"
+  assert_called kubectl "--from-literal=original-resolve=none"
+}
+
+@test "stale-upstream-ip: inject records the settings the app already had" {
+  UPSTREAM_NOW=http://other.shop:9000/ RESOLVE_NOW=per-request inject stale-upstream-ip
+  [ "$status" -eq 0 ]
+  assert_called kubectl "--from-literal=original-url=http://other.shop:9000/"
+  assert_called kubectl "--from-literal=original-resolve=per-request"
+}
+
+@test "stale-upstream-ip: inject redeploys the upstream only after the app is up with it, and waits for the old pod to go" {
+  FAULT_WAIT_SECONDS=3 inject stale-upstream-ip
+  [ "$status" -eq 0 ]
+  applied="$(line_of '-n shop apply -f -')"
+  env_set="$(line_of 'set env deploy/cart UPSTREAM_URL')"
+  asked="$(calls_for kubectl | grep -n 'cart-abc:8080/proxy/' | grep -v 'proxy/version' | head -1 | cut -d: -f1)"
+  restarted="$(line_of 'rollout restart deploy/inventory')"
+  [ -n "$asked" ] && [ -n "$restarted" ]
+  [ "$applied" -lt "$env_set" ]
+  [ "$env_set" -lt "$asked" ]
+  [ "$asked" -lt "$restarted" ]
+  assert_called kubectl "get pods -l app=inventory"
+}
+
+@test "stale-upstream-ip: inject starts traffic so the errors show" {
+  inject stale-upstream-ip
+  [ "$status" -eq 0 ]
+  assert_called kubectl "traffic"
+}
+
+@test "stale-upstream-ip: a second inject changes nothing" {
+  RECORD_upstream=inventory RESOLVE_NOW=once UPSTREAM_EXISTS=yes inject stale-upstream-ip
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  refute_called kubectl "set env"
+  refute_called kubectl "apply"
+  refute_called kubectl "rollout restart"
+}
+
+@test "stale-upstream-ip: inject keeps the recorded originals when run again after a fix" {
+  RECORD_upstream=inventory RECORD_original_url=http://other.shop:9000/ RECORD_original_resolve=none \
+    RESOLVE_NOW=per-request UPSTREAM_NOW=http://inventory.shop.svc.cluster.local:8080/ inject stale-upstream-ip
+  [ "$status" -eq 0 ]
+  assert_called kubectl "--from-literal=original-url=http://other.shop:9000/"
+  assert_called kubectl "--from-literal=original-resolve=none"
+}
+
+@test "stale-upstream-ip: inject refuses to overwrite an inventory it did not create" {
+  UPSTREAM_EXISTS=yes inject stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"already has a Deployment or Service named inventory"* ]] || false
+  refute_called kubectl "apply"
+  refute_called kubectl "set env"
+}
+
+@test "stale-upstream-ip: inject changes nothing and says to rebuild when the app's image cannot resolve once" {
+  VERSION_BODY='{"features":["database"]}' inject stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"labctl app build cart && labctl app deploy cart"* ]] || false
+  refute_called kubectl "-n shop apply -f -"
+  refute_called kubectl "set env"
+  refute_called kubectl "create configmap"
+}
+
+@test "stale-upstream-ip: inject stops when there is no echo-server image to run the upstream from" {
+  IMAGE="" inject stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"labctl app deploy echo-server"* ]] || false
+  refute_called kubectl "-n shop apply -f -"
+}
+
+@test "stale-upstream-ip: inject undoes itself when the app never answers 200 with its upstream in place" {
+  RECORD_upstream=inventory RECORD_original_url=none RECORD_original_resolve=none POD_GET=bad FAULT_WAIT_SECONDS=6 inject stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"did not answer 200"* ]] || false
+  assert_called kubectl "-n shop delete deploy,svc inventory --ignore-not-found"
+  refute_called kubectl "rollout restart deploy/inventory"
+}
+
+@test "stale-upstream-ip: inject undoes itself when the upstream's old address is held by another pod" {
+  RECORD_upstream=inventory RECORD_original_url=none RECORD_original_resolve=none ALL_POD_IPS="10.42.0.3 10.42.0.5" inject stale-upstream-ip
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"10.42.0.5"* ]] || false
+  assert_called kubectl "-n shop delete deploy,svc inventory --ignore-not-found"
+}
+
+@test "stale-upstream-ip: inject undoes itself when the upstream does not become ready" {
+  RECORD_upstream=inventory RECORD_original_url=none RECORD_original_resolve=none FAIL_ON="rollout status deploy/inventory" inject stale-upstream-ip
+  [ "$status" -ne 0 ]
+  assert_called kubectl "-n shop delete deploy,svc inventory --ignore-not-found"
+  refute_called kubectl "set env deploy/cart UPSTREAM_URL=http"
+}
+
+@test "stale-upstream-ip: resolve puts back an app that had no upstream and removes what inject made" {
+  RECORD_upstream=inventory RECORD_original_url=none RECORD_original_resolve=none RESOLVE_NOW=once \
+    resolve stale-upstream-ip
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop set env deploy/cart UPSTREAM_URL- UPSTREAM_RESOLVE-"
+  assert_called kubectl "-n shop delete deploy,svc inventory --ignore-not-found"
+  assert_called kubectl "-n kube-system delete configmap labfault-stale-upstream-ip"
+  assert_called kubectl "delete prometheusrule labfault-stale-upstream-ip labfault-silent -n monitoring"
+}
+
+@test "stale-upstream-ip: resolve restores the exact settings the app had" {
+  RECORD_upstream=inventory RECORD_original_url=http://other.shop:9000/ RECORD_original_resolve=per-request \
+    resolve stale-upstream-ip
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop set env deploy/cart UPSTREAM_URL=http://other.shop:9000/ UPSTREAM_RESOLVE=per-request"
+}
+
+@test "stale-upstream-ip: resolve after a hand fix with a Service of the learner's own removes it too" {
+  UPSTREAM_SVCS="inventory inventory-stable" RECORD_upstream=inventory RECORD_original_url=none \
+    RECORD_original_resolve=none RESOLVE_NOW=per-request resolve stale-upstream-ip
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop delete svc inventory-stable --ignore-not-found"
+  assert_called kubectl "-n shop delete deploy,svc inventory --ignore-not-found"
+}
+
+@test "stale-upstream-ip: resolve restores the app before it takes the upstream away" {
+  RECORD_upstream=inventory RECORD_original_url=none RECORD_original_resolve=none resolve stale-upstream-ip
+  [ "$status" -eq 0 ]
+  [ "$(line_of 'set env deploy/cart')" -lt "$(line_of 'delete deploy,svc inventory')" ]
+}
+
+@test "stale-upstream-ip: resolve survives a failing kubectl for every step but still forgets the record" {
+  FAIL_ON="-n shop" RECORD_upstream=inventory RECORD_original_url=none RECORD_original_resolve=none \
+    resolve stale-upstream-ip
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n kube-system delete configmap labfault-stale-upstream-ip"
+}
+
+@test "stale-upstream-ip: resolve with no record leaves the app's settings and says how to remove them" {
+  resolve stale-upstream-ip
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"set env deploy/cart UPSTREAM_URL- UPSTREAM_RESOLVE-"* ]] || false
+  refute_called kubectl "set env"
+  refute_called kubectl "delete deploy"
+}
+
+# ── configmap-mount-shadows-dir ───────────────────────────────────────────────
+
+@test "configmap-mount-shadows-dir: inject adds the settings ConfigMap and mounts it over /app" {
+  inject configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  grep -q '^  name: cart-settings$' "$STUB_DIR/applied.yaml"
+  assert_called kubectl '"configMap":{"name":"cart-settings"}'
+  assert_called kubectl '"mountPath":"/app"'
+}
+
+@test "configmap-mount-shadows-dir: inject records the ConfigMap, the volume and what /app held" {
+  APP_DIR_LS="$(printf 'app\nstatic')" inject configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  assert_called kubectl "--from-literal=settings-configmap=cart-settings"
+  assert_called kubectl "--from-literal=settings-volume=settings"
+  assert_called kubectl "--from-literal=known-file=app"
+  assert_called kubectl "--from-literal=config-key=config.yaml"
+}
+
+@test "configmap-mount-shadows-dir: a second inject changes nothing" {
+  SETTINGS_IN_USE=settings inject configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  refute_called kubectl "patch"
+  refute_called kubectl "create configmap"
+}
+
+@test "configmap-mount-shadows-dir: inject leaves a ConfigMap of that name that is not its own alone" {
+  EXISTING_SETTINGS=1 inject configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cart-settings already exists"* ]] || false
+  refute_called kubectl "patch"
+  refute_called kubectl "create configmap"
+}
+
+@test "configmap-mount-shadows-dir: inject changes nothing when /app holds nothing to hide" {
+  APP_DIR_LS="" inject configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"nothing in /app"* ]] || false
+  refute_called kubectl "patch"
+  refute_called kubectl "create configmap"
+}
+
+@test "configmap-mount-shadows-dir: inject changes nothing when no pod is running to read /app from" {
+  RUNNING_PODS="" inject configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no pod of shop/cart is running"* ]] || false
+  refute_called kubectl "patch"
+}
+
+@test "configmap-mount-shadows-dir: inject returns once a pod fails to start" {
+  WAITING="cart-new CrashLoopBackOff" FAULT_WAIT_SECONDS=30 inject configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  refute_called kubectl "delete configmap cart-settings"
+}
+
+@test "configmap-mount-shadows-dir: inject undoes itself when no pod fails to start" {
+  WAITING="cart-abc " FAULT_WAIT_SECONDS=3 inject configmap-mount-shadows-dir
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"did not fail to start"* ]] || false
+  assert_called kubectl "-n shop delete configmap cart-settings --ignore-not-found"
+  assert_called kubectl "-n kube-system delete configmap labfault-configmap-mount-shadows-dir"
+}
+
+@test "configmap-mount-shadows-dir: resolve removes the volume, every mount of it and the ConfigMap" {
+  SETTINGS_VOLUMES="$(printf 'tmp|\nsettings|cart-settings')" SETTINGS_MOUNTS="$(printf 'settings\ntmp\nsettings')" \
+    resolve configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  calls_for kubectl | grep -qF -- '-n shop patch deploy cart --type=json -p [{"op":"remove","path":"/spec/template/spec/containers/0/volumeMounts/2"},{"op":"remove","path":"/spec/template/spec/containers/0/volumeMounts/0"},{"op":"remove","path":"/spec/template/spec/volumes/1"}]'
+  assert_called kubectl "-n shop delete configmap cart-settings --ignore-not-found"
+  assert_called kubectl "-n kube-system delete configmap labfault-configmap-mount-shadows-dir"
+}
+
+@test "configmap-mount-shadows-dir: resolve follows the recorded ConfigMap name" {
+  RECORD_settings_configmap=cart-config2 SETTINGS_VOLUMES="settings|cart-config2" SETTINGS_MOUNTS=settings \
+    resolve configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  assert_called kubectl '"path":"/spec/template/spec/volumes/0"'
+  assert_called kubectl "-n shop delete configmap cart-config2 --ignore-not-found"
+}
+
+@test "configmap-mount-shadows-dir: resolve after the volume was removed by hand patches nothing and still removes the ConfigMap" {
+  SETTINGS_VOLUMES="tmp|" SETTINGS_MOUNTS=tmp resolve configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  refute_called kubectl "patch deploy"
+  assert_called kubectl "-n shop delete configmap cart-settings --ignore-not-found"
+  assert_called kubectl "-n kube-system delete configmap labfault-configmap-mount-shadows-dir"
+}
+
+@test "configmap-mount-shadows-dir: resolve leaves the other volumes alone" {
+  SETTINGS_VOLUMES="$(printf 'tmp|\nsettings|cart-settings')" SETTINGS_MOUNTS="$(printf 'tmp\nsettings')" \
+    resolve configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  refute_called kubectl '"path":"/spec/template/spec/volumes/0"'
+  refute_called kubectl 'volumeMounts/0"'
+}
+
+@test "configmap-mount-shadows-dir: resolve succeeds when the patch is refused" {
+  FAIL_ON="patch deploy" SETTINGS_VOLUMES="settings|cart-settings" SETTINGS_MOUNTS=settings \
+    resolve configmap-mount-shadows-dir
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop delete configmap cart-settings --ignore-not-found"
+}
+
+# ── dns-search-list-overridden ────────────────────────────────────────────────
+
+dns_short=http://echo-server.echo-server:8080/
+dns_override='{"nameservers":["10.43.0.10"],"options":[{"name":"ndots","value":"1"}],"searches":["cluster.local"]}'
+
+@test "dns-search-list-overridden: inject calls the upstream by its short name and gives the pods a search list of cluster.local only" {
+  inject dns-search-list-overridden
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop set env deploy/cart UPSTREAM_URL=$dns_short"
+  assert_called kubectl '"path":"/spec/template/spec/dnsPolicy","value":"None"'
+  assert_called kubectl '"nameservers":\["10.43.0.10"\],"searches":\["cluster.local"\],"options":\[{"name":"ndots","value":"1"}\]'
+}
+
+@test "dns-search-list-overridden: inject records the resolver settings and the upstream as they were" {
+  DNS_POLICY_NOW=ClusterFirstWithHostNet DNS_CONFIG_NOW='{"options":[{"name":"timeout","value":"2"}]}' \
+    UPSTREAM_NOW=http://payments.shop.svc:9000/ inject dns-search-list-overridden
+  [ "$status" -eq 0 ]
+  assert_called kubectl "--from-literal=nameserver=10.43.0.10 --from-literal=original-dns-policy=ClusterFirstWithHostNet --from-literal=original-dns-config={\"options\":\\[{\"name\":\"timeout\",\"value\":\"2\"}\\]} --from-literal=original-upstream=http://payments.shop.svc:9000/ --from-literal=upstream=$dns_short"
+}
+
+@test "dns-search-list-overridden: inject records a Deployment with no override and no upstream as none" {
+  inject dns-search-list-overridden
+  assert_called kubectl "--from-literal=original-dns-policy=ClusterFirst --from-literal=original-dns-config=none --from-literal=original-upstream=none"
+}
+
+@test "dns-search-list-overridden: inject stops, before changing anything, when the cluster DNS Service cannot be read" {
+  KUBE_DNS_IP=none inject dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"kubectl -n kube-system get svc kube-dns"* ]] || false
+  refute_called kubectl "set env"
+  refute_called kubectl "patch"
+  refute_called kubectl "create configmap"
+}
+
+@test "dns-search-list-overridden: inject undoes itself when the app does not report an upstream" {
+  RECORD_nameserver=10.43.0.10 RECORD_original_dns_policy=ClusterFirst RECORD_original_dns_config=none \
+    RECORD_original_upstream=none READY_BODY='{"status":"ready"}' inject dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"does not call an upstream"* ]] || false
+  [[ "$output" == *"labctl app build cart && labctl app deploy cart"* ]] || false
+  assert_called kubectl "-n shop set env deploy/cart UPSTREAM_URL-"
+  assert_called kubectl "delete configmap labfault-dns-search-list-overridden"
+}
+
+@test "dns-search-list-overridden: inject undoes itself when the rollout does not finish" {
+  FAIL_ON="rollout status" inject dns-search-list-overridden
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"did not finish rolling out"* ]] || false
+  assert_called kubectl "delete configmap labfault-dns-search-list-overridden"
+}
+
+@test "dns-search-list-overridden: inject asks a new pod, not one still terminating after the rollout" {
+  RUNNING_PODS="cart-old 2026-10-29T10:29:20Z
+cart-abc " inject dns-search-list-overridden
+  [ "$status" -eq 0 ]
+  assert_called kubectl "get --raw /api/v1/namespaces/shop/pods/cart-abc:8080/proxy/ready"
+}
+
+@test "dns-search-list-overridden: a second inject changes nothing" {
+  DNS_POLICY_NOW=None RECORD_nameserver=10.43.0.10 inject dns-search-list-overridden
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  refute_called kubectl "set env"
+  refute_called kubectl "patch"
+  refute_called kubectl "create configmap"
+}
+
+@test "dns-search-list-overridden: inject after a hand fix keeps the originals it recorded" {
+  RECORD_nameserver=10.43.0.10 RECORD_original_dns_policy=ClusterFirstWithHostNet RECORD_original_dns_config=none \
+    RECORD_original_upstream=http://payments.shop.svc:9000/ inject dns-search-list-overridden
+  [ "$status" -eq 0 ]
+  assert_called kubectl "--from-literal=original-dns-policy=ClusterFirstWithHostNet --from-literal=original-dns-config=none --from-literal=original-upstream=http://payments.shop.svc:9000/"
+}
+
+@test "dns-search-list-overridden: the lines inject prints do not name the cause" {
+  inject dns-search-list-overridden
+  [[ "$output" != *dns* ]] && [[ "$output" != *DNS* ]] && [[ "$output" != *resolv* ]] && [[ "$output" != *search* ]] || false
+}
+
+@test "dns-search-list-overridden: resolve puts back the recorded policy, drops the override and the upstream it set" {
+  DNS_POLICY_NOW=None DNS_CONFIG_NOW="$dns_override" RECORD_nameserver=10.43.0.10 RECORD_original_dns_policy=ClusterFirst \
+    RECORD_original_dns_config=none RECORD_original_upstream=none resolve dns-search-list-overridden
+  [ "$status" -eq 0 ]
+  assert_called kubectl '"path":"/spec/template/spec/dnsPolicy","value":"ClusterFirst"},{"op":"remove","path":"/spec/template/spec/dnsConfig"}'
+  assert_called kubectl "-n shop set env deploy/cart UPSTREAM_URL-"
+}
+
+@test "dns-search-list-overridden: resolve puts back the dnsConfig and the upstream the app had" {
+  DNS_POLICY_NOW=None DNS_CONFIG_NOW="$dns_override" RECORD_nameserver=10.43.0.10 RECORD_original_dns_policy=ClusterFirstWithHostNet \
+    RECORD_original_dns_config='{"options":[{"name":"timeout","value":"2"}]}' \
+    RECORD_original_upstream=http://payments.shop.svc:9000/ resolve dns-search-list-overridden
+  [ "$status" -eq 0 ]
+  assert_called kubectl '"value":"ClusterFirstWithHostNet"},{"op":"add","path":"/spec/template/spec/dnsConfig","value":{"options":\[{"name":"timeout","value":"2"}\]}}'
+  assert_called kubectl "-n shop set env deploy/cart UPSTREAM_URL=http://payments.shop.svc:9000/"
+}
+
+@test "dns-search-list-overridden: resolve after the override was removed by hand removes nothing that is gone" {
+  RECORD_nameserver=10.43.0.10 RECORD_original_dns_policy=ClusterFirst RECORD_original_dns_config=none \
+    RECORD_original_upstream=none resolve dns-search-list-overridden
+  [ "$status" -eq 0 ]
+  refute_called kubectl '"op":"remove"'
+  assert_called kubectl '"path":"/spec/template/spec/dnsPolicy","value":"ClusterFirst"}'
+  assert_called kubectl "-n kube-system delete configmap labfault-dns-search-list-overridden --ignore-not-found"
+}
+
+@test "dns-search-list-overridden: resolve after the upstream was switched to the full name puts the recorded one back" {
+  DNS_POLICY_NOW=None DNS_CONFIG_NOW="$dns_override" UPSTREAM_NOW=http://echo-server.echo-server.svc.cluster.local:8080/ \
+    RECORD_nameserver=10.43.0.10 RECORD_original_dns_policy=ClusterFirst RECORD_original_dns_config=none \
+    RECORD_original_upstream=http://echo-server.echo-server.svc.cluster.local:8080/ resolve dns-search-list-overridden
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop set env deploy/cart UPSTREAM_URL=http://echo-server.echo-server.svc.cluster.local:8080/"
+}
+
+@test "dns-search-list-overridden: resolve with no record leaves the Deployment alone and says how to restore it" {
+  DNS_POLICY_NOW=None DNS_CONFIG_NOW="$dns_override" resolve dns-search-list-overridden
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"leaving its DNS settings and upstream in place"* ]] || false
+  refute_called kubectl "patch deploy"
+  refute_called kubectl "set env"
+}
+
+@test "dns-search-list-overridden: resolve stops the traffic inject started" {
+  resolve dns-search-list-overridden
+  assert_called kubectl "delete job traffic-k6"
 }
