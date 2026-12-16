@@ -1,6 +1,6 @@
 # RFC 0003: Opt-in anonymous usage counts
 
-**Status:** Draft
+**Status:** Accepted; not implemented yet
 **Author:** @sagar2395
 **Date:** 2026-12-16
 
