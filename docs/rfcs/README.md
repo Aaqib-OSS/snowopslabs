@@ -27,3 +27,7 @@ See [`0000-template.md`](0000-template.md).
   owners and provide explicit recovery of interrupted work first; store cancellation
   requests in a later phase. Phase 1 supplies owner locks, offline migration,
   explicit operator release and recovery-aware clients. Phase 2 remains planned.
+- [Opt-in anonymous usage counts](0003-opt-in-usage-counts.md): off unless the
+  user turns them on, asked once in a terminal, a fixed list of fields that
+  `labctl usage show` prints, no install ID, and nothing sent or delayed when
+  the receiver is down. **Planned**: not implemented yet.
