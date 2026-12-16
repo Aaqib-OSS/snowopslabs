@@ -3,9 +3,10 @@
 ## What happened
 
 The platform team opened a planned Postgres maintenance window. It is a
-NetworkPolicy in the app's namespace, `db-maintenance-window`, that lets the
-app's pods reach every namespace except the database's, so connections to
-`lab-postgres-rw` on port 5432 are no longer answered. DNS still works.
+NetworkPolicy in the database's namespace, `db-maintenance-window`, that lets
+every namespace except the app's reach the Postgres pods, so the app's
+connections to `lab-postgres-rw` on port 5432 are no longer answered. DNS
+still works.
 
 Some time before, someone made the app's `/health` check the database, to catch
 broken connections: `HEALTH_CHECK_DATABASE=true`. The liveness probe asks
@@ -35,8 +36,8 @@ kubectl get --raw /api/v1/namespaces/{{.WorkloadNamespace}}/pods/<pod>:{{.Worklo
 kubectl get --raw /api/v1/namespaces/{{.WorkloadNamespace}}/pods/<pod>:{{.WorkloadPort}}/proxy/version   # answers: the app itself is fine
 kubectl -n {{.WorkloadNamespace}} logs <pod>                     # the app starts and serves, then gets a termination signal
 
-kubectl -n {{.WorkloadNamespace}} get networkpolicy              # db-maintenance-window: the announced window
-kubectl -n {{.WorkloadNamespace}} describe networkpolicy db-maintenance-window
+kubectl get networkpolicy -A                                    # postgres/db-maintenance-window: the announced window
+kubectl -n postgres describe networkpolicy db-maintenance-window
 ```
 
 The probe's own path is the evidence: it fails from outside the kubelet for the
@@ -93,7 +94,8 @@ kubectl -n myapp patch deploy myapp --type=json -p \
   '[{"op":"replace","path":"/spec/template/spec/containers/0/livenessProbe/httpGet/path","value":"/health"}]'
 ```
 
-then apply an egress NetworkPolicy that leaves out the database's namespace.
+then apply a NetworkPolicy on the database's pods that admits every namespace
+except the app's.
 
 ## Real-world parallel
 

@@ -31,7 +31,7 @@ references:
     note: "Liveness restarts a container, readiness only removes the pod from the Service."
   - label: "Kubernetes - Network policies"
     url: "https://kubernetes.io/docs/concepts/services-networking/network-policies/"
-    note: "How an egress policy selects pods and which destinations it allows."
+    note: "How an ingress policy selects pods and which sources it admits."
   - label: "Kubernetes - Debug running pods"
     url: "https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/"
     note: "Reading a pod's events and last state to see why its container was killed."

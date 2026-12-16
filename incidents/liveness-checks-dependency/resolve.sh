@@ -6,6 +6,7 @@ DEPLOY="${TARGET_WORKLOAD:-go-api}"
 FAULT="liveness-checks-dependency"
 MARK="labfault-$FAULT"
 POLICY="db-maintenance-window"
+PG_NS="${POSTGRES_NAMESPACE:-postgres}"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 LIB="$(cd "$SCRIPT_DIR/../_lib" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
@@ -26,11 +27,11 @@ ORIG_PROBE="$(fault_state_get "$FAULT" original-probe)"
 if [ -z "$RECORDED" ]; then
   echo "No record of what the app was set to before - leaving its settings and any $POLICY policy in place."
   echo "  To restore it by hand: delete the policy, unset HEALTH_CHECK_DATABASE and put the liveness probe back:"
-  echo "    kubectl -n $NS delete networkpolicy $POLICY"
+  echo "    kubectl -n $PG_NS delete networkpolicy $POLICY"
   echo "    kubectl -n $NS set env deploy/$DEPLOY HEALTH_CHECK_DATABASE-"
 else
-  echo "Removing the egress policy..."
-  kubectl delete networkpolicy "$RECORDED" -n "$NS" --ignore-not-found >/dev/null 2>&1 || true
+  echo "Removing the maintenance policy..."
+  kubectl delete networkpolicy "$RECORDED" -n "$PG_NS" --ignore-not-found >/dev/null 2>&1 || true
 
   if [ -n "$ORIG_URL_SECRET" ]; then
     kubectl -n "$NS" set env "deploy/$DEPLOY" "--from=secret/$ORIG_URL_SECRET" --keys=DATABASE_URL >/dev/null 2>&1 || true

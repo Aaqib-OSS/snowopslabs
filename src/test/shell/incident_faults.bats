@@ -308,8 +308,8 @@ case "$*" in
   *"get ns"*) [ -z "${NS_PHASE-}" ] && exit 1 ;;
 
   # liveness-checks-dependency: MAINT_POLICY says the maintenance policy is in
-  # the namespace; HEALTH_ENV_NOW is the app's HEALTH_CHECK_DATABASE
-  *"get networkpolicy db-maintenance-window"*) [ -n "${MAINT_POLICY-}" ] || exit 1 ;;
+  # the database's namespace; HEALTH_ENV_NOW is the app's HEALTH_CHECK_DATABASE
+  *"-n postgres get networkpolicy db-maintenance-window"*) [ -n "${MAINT_POLICY-}" ] || exit 1 ;;
   *'env[?(@.name=="HEALTH_CHECK_DATABASE")].value}'*) printf '%s' "${HEALTH_ENV_NOW-}" ;;
   # configmap-mount-shadows-dir: SETTINGS_IN_USE is the volume that reads the
   # settings ConfigMap, EXISTING_SETTINGS says the ConfigMap is already there,
@@ -366,7 +366,7 @@ stray-pod-behind-service|run cart-debug
 envoy-upstream-reset|-n shop patch svc cart-canary --type=json
 helm-release-stuck|-n shop create -f -
 exec-format-error|set image deploy/cart
-liveness-checks-dependency|apply -n shop -f -
+liveness-checks-dependency|apply -n postgres -f -
 stale-upstream-ip|-n shop apply -f -
 configmap-mount-shadows-dir|-n shop patch deploy cart --type=strategic
 dns-search-list-overridden|/spec/template/spec/dnsPolicy
@@ -2864,7 +2864,7 @@ STUB
   [ "$status" -eq 0 ]
   health="$(line_of "HEALTH_CHECK_DATABASE=true")"
   rolled="$(line_of "rollout status deploy/cart --timeout=180s")"
-  policy="$(line_of "apply -n shop -f -")"
+  policy="$(line_of "apply -n postgres -f -")"
   restart="$(line_of "rollout restart deploy/cart")"
   [ -n "$health" ] && [ "$health" -lt "$rolled" ] && [ "$rolled" -lt "$policy" ] && [ "$policy" -lt "$restart" ]
 }
@@ -2897,17 +2897,20 @@ STUB
   assert_called kubectl "--from-literal=secret-existed=no"
 }
 
-@test "liveness-checks-dependency: the maintenance policy allows every namespace but the database's, for the workload's pods" {
+@test "liveness-checks-dependency: the maintenance policy on the database's pods admits every namespace but the app's" {
   : >"$STUB_DIR/applied.yaml"
   inject liveness-checks-dependency
   [ "$status" -eq 0 ]
+  assert_called kubectl "apply -n postgres -f -"
   grep -q '^kind: NetworkPolicy$' "$STUB_DIR/applied.yaml"
   grep -q '^  name: db-maintenance-window$' "$STUB_DIR/applied.yaml"
-  grep -q '^  namespace: shop$' "$STUB_DIR/applied.yaml"
-  grep -q '^        app.kubernetes.io/name: "cart"$' "$STUB_DIR/applied.yaml"
-  grep -q '^    - Egress$' "$STUB_DIR/applied.yaml"
+  grep -q '^  namespace: postgres$' "$STUB_DIR/applied.yaml"
+  grep -q '^      cnpg.io/cluster: "lab-postgres"$' "$STUB_DIR/applied.yaml"
+  grep -q '^    - Ingress$' "$STUB_DIR/applied.yaml"
   grep -q 'operator: NotIn' "$STUB_DIR/applied.yaml"
-  grep -q '^                  - postgres$' "$STUB_DIR/applied.yaml"
+  grep -q '^                  - shop$' "$STUB_DIR/applied.yaml"
+  grep -q '^        - port: 8000$' "$STUB_DIR/applied.yaml"
+  if grep -q 'Egress' "$STUB_DIR/applied.yaml"; then return 1; fi
 }
 
 @test "liveness-checks-dependency: inject closes the database sessions the app's pods already hold" {
@@ -2916,7 +2919,7 @@ STUB
   assert_called kubectl "-n postgres exec lab-postgres-1 -c postgres -- psql -U postgres -Atc"
   assert_called kubectl "pg_terminate_backend(pid)"
   assert_called kubectl "host(client_addr) in ('10.42.0.5','10.42.1.6')"
-  [ "$(line_of "apply -n shop -f -")" -lt "$(line_of "pg_terminate_backend")" ]
+  [ "$(line_of "apply -n postgres -f -")" -lt "$(line_of "pg_terminate_backend")" ]
 }
 
 @test "liveness-checks-dependency: inject keeps going when the sessions cannot be closed" {
@@ -2982,7 +2985,7 @@ STUB
   assert_called kubectl "--from-literal=original-database-secret="
   assert_called kubectl "--from-literal=secret-existed=no"
   assert_called kubectl "--from-literal=original-probe={\"httpGet\":{\"path\":\"/health\",\"port\":\"http\"}}"
-  assert_called kubectl "apply -n shop -f -"
+  assert_called kubectl "apply -n postgres -f -"
   grep -q '^  name: db-maintenance-window$' "$STUB_DIR/applied.yaml"
 }
 
@@ -2999,7 +3002,7 @@ STUB
     RECORD_original_database_url=none RECORD_original_health_check=none \
     RECORD_original_probe='{"httpGet":{"path":"/health","port":"http"}}' resolve liveness-checks-dependency
   [ "$status" -eq 0 ]
-  assert_called kubectl "delete networkpolicy db-maintenance-window -n shop --ignore-not-found"
+  assert_called kubectl "delete networkpolicy db-maintenance-window -n postgres --ignore-not-found"
   assert_called kubectl "-n shop set env deploy/cart DATABASE_URL-"
   assert_called kubectl "-n shop set env deploy/cart HEALTH_CHECK_DATABASE-"
   assert_called kubectl '"op":"add","path":"/spec/template/spec/containers/0/livenessProbe","value":{"httpGet":{"path":"/health","port":"http"}}'
@@ -3041,18 +3044,22 @@ STUB
   assert_called kubectl "-n kube-system delete configmap labfault-liveness-checks-dependency"
 }
 
-@test "liveness-checks-dependency: resolve does not touch the Postgres cluster" {
+@test "liveness-checks-dependency: resolve removes only its own policy from the Postgres namespace" {
   RECORD_policy=db-maintenance-window RECORD_secret=cart-db RECORD_secret_existed=no \
     RECORD_original_database_url=none RECORD_original_health_check=none RECORD_original_probe=none \
     resolve liveness-checks-dependency
-  refute_called kubectl "-n postgres"
+  assert_called kubectl "delete networkpolicy db-maintenance-window -n postgres --ignore-not-found"
+  refute_called kubectl "patch cluster"
+  refute_called kubectl "delete cluster"
+  refute_called kubectl "-n postgres exec"
+  refute_called kubectl "-n postgres delete"
 }
 
 @test "liveness-checks-dependency: resolve with no record leaves the app alone and says how to put it back" {
   resolve liveness-checks-dependency
   [ "$status" -eq 0 ]
   [[ "$output" == *"No record"* ]] || false
-  [[ "$output" == *"kubectl -n shop delete networkpolicy db-maintenance-window"* ]] || false
+  [[ "$output" == *"kubectl -n postgres delete networkpolicy db-maintenance-window"* ]] || false
   refute_called kubectl "set env"
   refute_called kubectl "patch"
   refute_called kubectl "delete networkpolicy"

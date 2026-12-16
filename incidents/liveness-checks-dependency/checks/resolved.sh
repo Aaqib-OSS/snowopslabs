@@ -25,6 +25,7 @@ LIB="$(cd "$(dirname "$0")/../../_lib" && pwd)"
 
 POLICY="$(fault_state_get "$FAULT" policy)"
 POLICY="${POLICY:-db-maintenance-window}"
+PG_NS="${POSTGRES_NAMESPACE:-postgres}"
 
 assert_scaled_up "$NS" "$DEPLOY"
 
@@ -47,8 +48,8 @@ if [ -z "$HAS_DB" ]; then
   exit 1
 fi
 
-if ! kubectl -n "$NS" get networkpolicy "$POLICY" >/dev/null 2>&1; then
-  echo "FAIL: the NetworkPolicy $POLICY is gone from $NS, so the database is reachable again." >&2
+if ! kubectl -n "$PG_NS" get networkpolicy "$POLICY" >/dev/null 2>&1; then
+  echo "FAIL: the NetworkPolicy $POLICY is gone from $PG_NS, so the database is reachable again." >&2
   echo "  The window is announced: the database is down for maintenance; the app must survive it. Leave the window and fix the app." >&2
   exit 1
 fi

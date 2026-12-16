@@ -4,7 +4,7 @@ set -euo pipefail
 NS="${TARGET_NAMESPACE:-go-api}"
 DEPLOY="${TARGET_WORKLOAD:-go-api}"
 FAULT="liveness-checks-dependency"
-# The window's egress policy, named as an ordinary maintenance object.
+# The window's NetworkPolicy, named as an ordinary maintenance object.
 POLICY="db-maintenance-window"
 # The Secret that carries the app's connection URL, named as an app's own would be.
 SECRET="$DEPLOY-db"
@@ -43,7 +43,7 @@ undo_and_exit() {
 # Without a record this is a first inject. With one, the originals it holds
 # are kept: the Deployment now carries the fault's settings, not the lab's.
 if [ -n "$(fault_state_get "$FAULT" policy)" ]; then
-  if kubectl -n "$NS" get networkpolicy "$POLICY" >/dev/null 2>&1; then
+  if kubectl -n "$PG_NS" get networkpolicy "$POLICY" >/dev/null 2>&1; then
     echo "Fault already injected - nothing to do."
     exit 0
   fi
@@ -140,35 +140,32 @@ if [ -n "$POD" ]; then
   esac
 fi
 
-# The maintenance window: the app's pods may reach every namespace but the
-# database's. DNS stays reachable.
-policy_labels() {
-  printf '%s\n' "$SELECTOR" | tr ',' '\n' | while IFS='=' read -r key value; do
-    if [ -n "$key" ]; then
-      printf '        %s: "%s"\n' "$key" "$value"
-    fi
-  done
-}
-cat <<YAML | kubectl apply -n "$NS" -f - >/dev/null
+# The maintenance window: the database's pods admit every namespace but the
+# app's. An allow list on the database side also holds for app pods that start
+# later, since a new pod's address is never on it. Status and metrics stay open.
+cat <<YAML | kubectl apply -n "$PG_NS" -f - >/dev/null
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: $POLICY
-  namespace: $NS
+  namespace: $PG_NS
 spec:
   podSelector:
     matchLabels:
-$(policy_labels)
+      cnpg.io/cluster: "$PG_CLUSTER"
   policyTypes:
-    - Egress
-  egress:
-    - to:
+    - Ingress
+  ingress:
+    - from:
         - namespaceSelector:
             matchExpressions:
               - key: kubernetes.io/metadata.name
                 operator: NotIn
                 values:
-                  - $PG_NS
+                  - $NS
+    - ports:
+        - port: 8000
+        - port: 9187
 YAML
 
 # A policy governs new connections only, and the app keeps the ones it has
@@ -176,8 +173,8 @@ YAML
 kubectl -n "$NS" rollout restart "deploy/$DEPLOY" >/dev/null
 kubectl -n "$NS" rollout status "deploy/$DEPLOY" --timeout=120s >/dev/null 2>&1 || true
 
-# A pod can connect before the policy reaches its address and keep that
-# connection, so the database closes every session from the app's pods.
+# A policy stops new connections only, so the database closes the sessions the
+# app's pods already hold.
 cut_app_sessions() {
   ips="$(kubectl -n "$NS" get pods -l "$SELECTOR" -o 'jsonpath={range .items[*]}{.status.podIP}{" "}{end}' 2>/dev/null || true)"
   list=""

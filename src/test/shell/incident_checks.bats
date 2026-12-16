@@ -2032,7 +2032,7 @@ ldep_stub() {
 default_probe='{"httpGet":{"path":"/health","port":"http"}}'
 case "$*" in
   *"get configmap labfault-liveness-checks-dependency"*"data.policy}"*) printf '%s' "${RECORDED_POLICY-db-maintenance-window}" ;;
-  *"get networkpolicy db-maintenance-window"*) [ "${MAINT_POLICY:-yes}" = yes ] || exit 1 ;;
+  *"-n postgres get networkpolicy db-maintenance-window"*) [ "${MAINT_POLICY:-yes}" = yes ] || exit 1 ;;
   *'env[?(@.name=="DATABASE_URL")].name}'*) printf '%s' "${DB_ENV-DATABASE_URL}" ;;
   *"livenessProbe.httpGet.path}"*) printf '%s' "${PROBE_PATH-/health}" ;;
   *"livenessProbe.httpGet.port}"*) printf 'http' ;;
@@ -2092,7 +2092,7 @@ STUB
   ldep_stub
   RECORDED_POLICY="" check liveness-checks-dependency
   [ "$status" -eq 0 ]
-  assert_called kubectl "get networkpolicy db-maintenance-window"
+  assert_called kubectl "-n postgres get networkpolicy db-maintenance-window"
 }
 
 @test "liveness-checks-dependency fails while the fault is in: the probe's path needs the database" {
