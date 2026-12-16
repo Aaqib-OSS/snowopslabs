@@ -3398,7 +3398,7 @@ cart-abc " inject dns-search-list-overridden
 
 @test "dns-search-list-overridden: the lines inject prints do not name the cause" {
   inject dns-search-list-overridden
-  [[ "$output" != *dns* ]] && [[ "$output" != *DNS* ]] && [[ "$output" != *resolv* ]] && [[ "$output" != *search* ]]
+  [[ "$output" != *dns* ]] && [[ "$output" != *DNS* ]] && [[ "$output" != *resolv* ]] && [[ "$output" != *search* ]] || false
 }
 
 @test "dns-search-list-overridden: resolve puts back the recorded policy, drops the override and the upstream it set" {
