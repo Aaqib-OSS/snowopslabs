@@ -113,6 +113,9 @@ case "$*" in
   # POOL_NOW are the app's own settings; DB_SECRET_EXISTS says the app's cart-db
   # Secret is already there
   *"get cluster lab-postgres"*"currentPrimary"*) printf '%s' "${PG_PRIMARY-lab-postgres-1}" ;;
+  # liveness-checks-dependency: POD_IPS are the workload's pod addresses
+  *"get pods -l"*"status.podIP"*) printf '%s' "${POD_IPS-10.42.0.5 10.42.1.6 }" ;;
+  *" exec "*"pg_terminate_backend"*) [ -z "${PG_FAIL-}" ] || exit 1; printf '1\n' ;;
   *" exec "*"pg_roles"*) [ -z "${PG_FAIL-}" ] || exit 1; printf '%s\n' "${PG_ROLE_LIMIT--1}" ;;
   *" exec "*"pg_stat_activity"*) [ -z "${PG_FAIL-}" ] || exit 1; printf '%s\n' "${PG_ROLE_USED-40}" ;;
   *" exec "*"ALTER ROLE"*) [ -z "${PG_ALTER_FAIL-}" ] || exit 1; printf 'ALTER ROLE\n' ;;
@@ -2905,6 +2908,21 @@ STUB
   grep -q '^    - Egress$' "$STUB_DIR/applied.yaml"
   grep -q 'operator: NotIn' "$STUB_DIR/applied.yaml"
   grep -q '^                  - postgres$' "$STUB_DIR/applied.yaml"
+}
+
+@test "liveness-checks-dependency: inject closes the database sessions the app's pods already hold" {
+  inject liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n postgres exec lab-postgres-1 -c postgres -- psql -U postgres -Atc"
+  assert_called kubectl "pg_terminate_backend(pid)"
+  assert_called kubectl "host(client_addr) in ('10.42.0.5','10.42.1.6')"
+  [ "$(line_of "apply -n shop -f -")" -lt "$(line_of "pg_terminate_backend")" ]
+}
+
+@test "liveness-checks-dependency: inject keeps going when the sessions cannot be closed" {
+  PG_FAIL=1 inject liveness-checks-dependency
+  [ "$status" -eq 0 ]
+  assert_called kubectl "rollout restart deploy/cart"
 }
 
 @test "liveness-checks-dependency: inject restarts the pods so they meet the closed database, and starts traffic" {

@@ -10,11 +10,11 @@ failed, and which name did it try to look up?
 ## Hint 2
 The call fails at the **lookup**: the name does not exist, so the app never
 connects. The server it asked is the cluster DNS and it answered, so DNS is up.
-Look up the same name from a throwaway pod in the go-api namespace, in the
-short form the app uses and in the full form:
-`kubectl -n go-api run dnstest --rm -it --restart=Never --image=busybox:1.36 --
-sh -c 'nslookup echo-server.echo-server; nslookup echo-server.echo-server.svc.cluster.local'`.
-Which one works from the throwaway pod, and which one does the app get?
+Call the upstream by the short name the app uses, once from a throwaway pod
+in the go-api namespace and once from the app's own pod:
+`kubectl -n go-api run dnstest --rm -it --restart=Never --image=busybox:1.36 -- wget -qO- -T 3 http://echo-server.echo-server:8080/`
+and `kubectl -n go-api exec deploy/go-api -c go-api -- wget -qO- -T 3 http://echo-server.echo-server:8080/`.
+Both pods are in the same namespace. Why does the name resolve in one and not the other?
 
 ## Hint 3
 A short name only works through the search list in the pod's `/etc/resolv.conf`,

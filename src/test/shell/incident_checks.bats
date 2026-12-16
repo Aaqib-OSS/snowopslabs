@@ -2225,7 +2225,7 @@ case "$*" in
   *"get svc"*"go-template"*) printf '%s' "${SVC_SELECTOR-app=inventory,}" ;;
   *"get pods -l"*"-o name"*) printf '%s' "${BACKENDS-pod/inventory-abc}" ;;
   *"get --raw /api/v1/namespaces/shop/services/cart:8080/proxy/"*)
-    echo x >>"$STUB_DIR/requests"
+    echo "$*" >>"$STUB_DIR/requests"
     n="$(wc -l <"$STUB_DIR/requests" | tr -d ' ')"
     if [ -n "${BAD_EVERY-}" ] && [ $((n % BAD_EVERY)) -eq 0 ]; then exit 1; fi
     printf '%s' "${BODY-{\"service\":\"cart\",\"upstreamStatus\":200\}}"
@@ -2233,6 +2233,14 @@ case "$*" in
   *"get pods"*) echo "cart-a   true   <none>   0" ;;
 esac
 STUB
+}
+
+@test "stale-upstream-ip gives each request a time limit, so ten hung requests still fit in the check's minute" {
+  upstream_stub
+  RESOLVE=per-request check stale-upstream-ip
+  [ "$status" -eq 0 ]
+  [ "$(wc -l <"$STUB_DIR/requests" | tr -d ' ')" -eq 10 ]
+  if grep -v -- '--request-timeout=4s' "$STUB_DIR/requests"; then return 1; fi
 }
 
 @test "stale-upstream-ip passes when the app looks the upstream up on every request" {

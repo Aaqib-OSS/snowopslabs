@@ -86,11 +86,12 @@ if [ -z "$PORT" ]; then
   exit 1
 fi
 
-# Asked through the Service, so the requests are spread over every pod.
+# Asked through the Service, so the requests are spread over every pod. A
+# request to a dead address hangs, so each gets 4s and ten fit in the minute.
 failed=0
 i=0
 while [ "$i" -lt "$REQUESTS" ]; do
-  if ! BODY="$(kubectl get --raw "/api/v1/namespaces/$NS/services/$DEPLOY:$PORT/proxy/" 2>/dev/null)"; then
+  if ! BODY="$(kubectl get --raw "/api/v1/namespaces/$NS/services/$DEPLOY:$PORT/proxy/" --request-timeout=4s 2>/dev/null)"; then
     failed=$((failed + 1))
   else
     # A 200 counts only if the call to the upstream happened: an image older

@@ -52,9 +52,11 @@ curl -s http://go-api.{{.IngressURLSuffix}}/
 #   dial tcp: lookup echo-server.echo-server on 10.43.0.10:53: no such host"}
 curl -s http://go-api.{{.IngressURLSuffix}}/health            # {"status":"ok"}
 
-# CoreDNS answers, and the name resolves from a plain pod in the namespace
+# The short name works from a plain pod in the namespace, and not from the app's pod
 kubectl -n go-api run dnstest --rm -it --restart=Never --image=busybox:1.36 -- \
-  sh -c 'nslookup echo-server.echo-server; nslookup echo-server.echo-server.svc.cluster.local'
+  wget -qO- -T 3 http://echo-server.echo-server:8080/          # the echo response
+kubectl -n go-api exec deploy/go-api -c go-api -- \
+  wget -qO- -T 3 http://echo-server.echo-server:8080/          # bad address
 
 # What the app's pods are told to use
 kubectl -n go-api get deploy go-api \

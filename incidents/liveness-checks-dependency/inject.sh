@@ -176,6 +176,21 @@ YAML
 kubectl -n "$NS" rollout restart "deploy/$DEPLOY" >/dev/null
 kubectl -n "$NS" rollout status "deploy/$DEPLOY" --timeout=120s >/dev/null 2>&1 || true
 
+# A pod can connect before the policy reaches its address and keep that
+# connection, so the database closes every session from the app's pods.
+cut_app_sessions() {
+  ips="$(kubectl -n "$NS" get pods -l "$SELECTOR" -o 'jsonpath={range .items[*]}{.status.podIP}{" "}{end}' 2>/dev/null || true)"
+  list=""
+  for ip in $ips; do
+    list="${list:+$list,}'$ip'"
+  done
+  [ -n "$list" ] || return 0
+  kubectl -n "$PG_NS" exec "$PRIMARY" -c postgres -- psql -U postgres -Atc \
+    "select count(pg_terminate_backend(pid)) from pg_stat_activity where host(client_addr) in ($list)" \
+    >/dev/null 2>&1 || true
+}
+cut_app_sessions
+
 # Requests make the outage visible on the dashboards and fire the page.
 SVC_PORT="$(kubectl -n "$NS" get svc "$DEPLOY" -o 'jsonpath={.spec.ports[0].port}' 2>/dev/null || true)"
 TRAFFIC_PROFILE=steady \
@@ -202,5 +217,8 @@ waited=0
 while [ "$waited" -lt "$WAIT_SECONDS" ] && [ -z "$(probe_failed_on_new_pod)" ]; do
   sleep 5
   waited=$((waited + 5))
+  if [ $((waited % 15)) -eq 0 ]; then
+    cut_app_sessions
+  fi
 done
 echo "Done."
