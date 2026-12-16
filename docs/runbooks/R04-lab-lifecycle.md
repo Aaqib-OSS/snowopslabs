@@ -53,6 +53,20 @@ $ make init
 `upgrade --install`, so nothing is recreated or errors. This is the property a
 reviewer relies on after a Ctrl-C or a flaky step.
 
+Then set a domain suffix the network resolves and re-run it:
+
+```bash
+$ echo "DOMAIN_SUFFIX=snowops.<lab machine address>.sslip.io" >> .env
+$ labctl init
+```
+
+**Expect:** `=== Moving lab URLs from *.snowops.localhost to *.snowops.<address>.sslip.io ===`,
+then `curl http://grafana.snowops.<address>.sslip.io/api/health` answers from
+another machine on the network, and
+`kubectl -n monitoring get prometheus -o jsonpath='{.items[0].spec.externalUrl}'`
+names the new host. A third `labctl init` moves nothing. Removing the line
+from `.env` leaves the lab on the sslip.io names: the record keeps them.
+
 ---
 
 ## 3. Teardown completes and never hangs

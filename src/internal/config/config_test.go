@@ -802,11 +802,34 @@ func TestConfig_ResolvesLocally(t *testing.T) {
 		{name: "bare localhost", suffix: "localhost", expected: true},
 		{name: "a .local suffix", suffix: "k3d.local", expected: false},
 		{name: "a name that only contains localhost", suffix: "mylocalhost", expected: false},
+		{name: "a wildcard DNS name resolves to the lab machine, not this one", suffix: "lab.192.0.2.10.sslip.io", expected: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := (&Config{DomainSuffix: tt.suffix}).ResolvesLocally(); got != tt.expected {
 				t.Errorf("ResolvesLocally(%q) = %v, want %v", tt.suffix, got, tt.expected)
+			}
+		})
+	}
+}
+
+func TestConfig_NeedsHostsEntries(t *testing.T) {
+	tests := []struct {
+		suffix string
+		want   bool
+	}{
+		{suffix: "snowops.localhost"},
+		{suffix: "lab.192.0.2.10.sslip.io"},
+		{suffix: "192.0.2.10.nip.io"},
+		{suffix: "sslip.io"},
+		{suffix: "k3d.local", want: true},
+		{suffix: "lab.internal", want: true},
+		{suffix: "notsslip.io", want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.suffix, func(t *testing.T) {
+			if got := (&Config{DomainSuffix: tt.suffix}).NeedsHostsEntries(); got != tt.want {
+				t.Errorf("NeedsHostsEntries(%q) = %v, want %v", tt.suffix, got, tt.want)
 			}
 		})
 	}
@@ -1018,20 +1041,24 @@ func TestMigrateState(t *testing.T) {
 
 // Only a suffix the user set, in the environment or .env, pins the lab to it;
 // one from runtime.env or the cluster record is a default labctl may move.
+// The record's own suffix is kept apart, so labctl knows what to move from.
 func TestLoad_DomainSuffixPinned(t *testing.T) {
 	tests := []struct {
-		name       string
-		env        string
-		dotEnv     string
-		runtimeEnv string
-		record     string
-		want       bool
+		name         string
+		env          string
+		dotEnv       string
+		runtimeEnv   string
+		record       string
+		want         string
+		wantRecorded string
 	}{
 		{name: "nothing set"},
-		{name: "set in .env", dotEnv: "DOMAIN_SUFFIX=k3d.local\n", want: true},
-		{name: "set in the environment", env: "k3d.local", want: true},
+		{name: "set in .env", dotEnv: "DOMAIN_SUFFIX=k3d.local\n", want: "k3d.local"},
+		{name: "set in the environment", env: "k3d.local", want: "k3d.local"},
 		{name: "only in runtime.env", runtimeEnv: "DOMAIN_SUFFIX=k3d.local\n"},
-		{name: "only in the cluster record", record: "DOMAIN_SUFFIX=k3d.local\n"},
+		{name: "only in the cluster record", record: "DOMAIN_SUFFIX=k3d.local\n", wantRecorded: "k3d.local"},
+		{name: ".env and the record differ", dotEnv: "DOMAIN_SUFFIX=lab.192.0.2.10.sslip.io\n",
+			record: "DOMAIN_SUFFIX=snowops.localhost\n", want: "lab.192.0.2.10.sslip.io", wantRecorded: "snowops.localhost"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1062,8 +1089,11 @@ func TestLoad_DomainSuffixPinned(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Load: %v", err)
 			}
-			if cfg.DomainSuffixPinned != tt.want {
-				t.Errorf("DomainSuffixPinned = %v, want %v", cfg.DomainSuffixPinned, tt.want)
+			if cfg.PinnedDomainSuffix != tt.want {
+				t.Errorf("PinnedDomainSuffix = %q, want %q", cfg.PinnedDomainSuffix, tt.want)
+			}
+			if cfg.RecordedDomainSuffix != tt.wantRecorded {
+				t.Errorf("RecordedDomainSuffix = %q, want %q", cfg.RecordedDomainSuffix, tt.wantRecorded)
 			}
 		})
 	}

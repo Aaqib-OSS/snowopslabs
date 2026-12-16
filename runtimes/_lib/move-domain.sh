@@ -2,8 +2,9 @@
 set -euo pipefail
 
 # Move a local lab's hostnames from one domain suffix to another, in place.
-# Every Ingress, Traefik IngressRoute and cert-manager Certificate naming a host
-# under <old> is rewritten to <new>, then the cluster record points every URL
+# Every Ingress, Traefik IngressRoute, cert-manager Certificate, Prometheus and
+# Alertmanager naming a host under <old> is rewritten to <new>, then the cluster
+# record points every URL
 # and check at <new>. Helm installs read the record, so upgrades keep <new>.
 # Usage: move-domain.sh <cluster> <old-suffix> <new-suffix>
 
@@ -59,6 +60,9 @@ echo "Moving the hostnames of '$CLUSTER_NAME' from *.${OLD} to *.${NEW}..."
 move_kind ingresses
 move_kind ingressroutes.traefik.io
 move_kind certificates.cert-manager.io
+# Prometheus and Alertmanager put their externalUrl in every alert's links.
+move_kind prometheuses.monitoring.coreos.com
+move_kind alertmanagers.monitoring.coreos.com
 
 http="$(record_value "$CLUSTER_NAME" HTTP_PORT)"
 https="$(record_value "$CLUSTER_NAME" HTTPS_PORT)"

@@ -42,6 +42,15 @@ spec:
     - match: Host(`traefik.k3d.local`)
 EOF
 
+  cat >"$STATE/monitoring-prometheus-kube-prometheus-prometheus.yaml" <<'EOF'
+spec:
+  externalUrl: http://prometheus.k3d.local:8080
+EOF
+  cat >"$STATE/monitoring-prometheus-kube-prometheus-alertmanager.yaml" <<'EOF'
+spec:
+  externalUrl: http://alertmanager.k3d.local:8080
+EOF
+
   # kubectl lists and prints the fixtures above; the Certificate CRD is absent;
   # replace records what it was given.
   cat >"$STUB_BIN/kubectl" <<'EOF'
@@ -50,6 +59,8 @@ case "$1 $2 $3" in
   "get ingresses -A") printf 'monitoring grafana\napps go-api\n' ;;
   "get ingressroutes.traefik.io -A") printf 'kube-system traefik-dashboard\n' ;;
   "get certificates.cert-manager.io -A") echo "error: the server doesn't have a resource type" >&2; exit 1 ;;
+  "get prometheuses.monitoring.coreos.com -A") printf 'monitoring prometheus-kube-prometheus-prometheus\n' ;;
+  "get alertmanagers.monitoring.coreos.com -A") printf 'monitoring prometheus-kube-prometheus-alertmanager\n' ;;
   "get "*" -n") cat "$STATE/$4-$5.yaml" ;;
   "replace -f -") { cat; echo ---; } >>"$STATE/replaced" ;;
 esac
@@ -69,6 +80,16 @@ teardown() {
   grep -q 'Host(`traefik.lab.localhost`)' "$STATE/replaced"
   grep -qx "HTTP_PORT=8080" "$SNOWOPS_HOME/clusters/lab.env"
   grep -qx "DOMAIN_SUFFIX=lab.localhost" "$SNOWOPS_HOME/clusters/lab.env"
+}
+
+# Alert links come from the externalUrl of Prometheus and Alertmanager, so a
+# moved lab's alerts must name the new hostnames too.
+@test "move-domain moves the alert links of Prometheus and Alertmanager" {
+  run bash "$ROOT/runtimes/_lib/move-domain.sh" lab k3d.local lab.192.0.2.10.sslip.io
+  [ "$status" -eq 0 ]
+  grep -q "externalUrl: http://prometheus.lab.192.0.2.10.sslip.io:8080$" "$STATE/replaced"
+  grep -q "externalUrl: http://alertmanager.lab.192.0.2.10.sslip.io:8080$" "$STATE/replaced"
+  [[ "$output" == *"prometheuses monitoring/prometheus-kube-prometheus-prometheus"* ]] || false
 }
 
 @test "move-domain leaves other names and other resources alone" {

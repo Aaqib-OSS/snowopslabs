@@ -209,6 +209,17 @@ func TestWriteManagedHostsFile_Atomic(t *testing.T) {
 	}
 }
 
+// Names under a wildcard DNS service resolve to the address written in them,
+// so hosts add must not ask for sudo or read the cluster.
+func TestHostsAdd_NotNeededForWildcardDNS(t *testing.T) {
+	oldCfg := cfg
+	t.Cleanup(func() { cfg = oldCfg })
+	cfg = &config.Config{DomainSuffix: "snowops.192.0.2.10.sslip.io"}
+	if err := hostsAddCmd.RunE(hostsAddCmd, nil); err != nil {
+		t.Fatalf("hosts add on an sslip.io lab should do nothing and succeed: %v", err)
+	}
+}
+
 func TestHostsAdd_NotNeededForLocalhost(t *testing.T) {
 	oldCfg := cfg
 	t.Cleanup(func() { cfg = oldCfg })

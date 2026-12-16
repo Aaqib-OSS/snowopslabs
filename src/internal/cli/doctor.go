@@ -95,7 +95,7 @@ func runDoctor(ctx context.Context, out io.Writer, runner toolchain.Runner) erro
 		}
 	}
 	suffix, local := labDomain(lab, labErr)
-	if !local && !hostsBlockPresent() {
+	if (&config.Config{DomainSuffix: suffix}).NeedsHostsEntries() && !hostsBlockPresent() {
 		notes = append(notes, "Ingress hostnames (e.g. http://grafana."+suffix+") won't resolve until you\n"+
 			"    run 'labctl hosts add' (one-time, needs sudo). Not needed for the UI at :3939.")
 	}

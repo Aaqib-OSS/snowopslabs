@@ -104,6 +104,34 @@ teardown() {
   assert_called helm "key=node-role.kubernetes.io/control-plane"
 }
 
+# Alert links and Grafana's own links must name the lab's hostnames, not a
+# Service address or a fixed default, so they open from another machine.
+@test "prometheus, alertmanager and grafana links use the lab's domain suffix" {
+  DOMAIN_SUFFIX=lab.192.0.2.10.sslip.io INGRESS_URL_SUFFIX= \
+    run bash "$ROOT/platform/monitoring/metrics/prometheus/install.sh"
+  assert_success
+  assert_called helm 'prometheus.prometheusSpec.externalUrl=http://prometheus\.lab\.192\.0\.2\.10\.sslip\.io'
+  assert_called helm 'alertmanager.alertmanagerSpec.externalUrl=http://alertmanager\.lab\.192\.0\.2\.10\.sslip\.io'
+  reset_calls
+  DOMAIN_SUFFIX=lab.192.0.2.10.sslip.io INGRESS_URL_SUFFIX= \
+    run bash "$ROOT/platform/monitoring/grafana/install.sh"
+  assert_success
+  assert_called helm 'server.root_url=http://grafana\.lab\.192\.0\.2\.10\.sslip\.io/'
+}
+
+@test "prometheus, alertmanager and grafana links keep a non-default ingress port" {
+  DOMAIN_SUFFIX=lab.localhost INGRESS_URL_SUFFIX=lab.localhost:8080 \
+    run bash "$ROOT/platform/monitoring/metrics/prometheus/install.sh"
+  assert_success
+  assert_called helm 'externalUrl=http://prometheus\.lab\.localhost:8080'
+  assert_called helm 'externalUrl=http://alertmanager\.lab\.localhost:8080'
+  reset_calls
+  DOMAIN_SUFFIX=lab.localhost INGRESS_URL_SUFFIX=lab.localhost:8080 \
+    run bash "$ROOT/platform/monitoring/grafana/install.sh"
+  assert_success
+  assert_called helm 'server.root_url=http://grafana\.lab\.localhost:8080/'
+}
+
 @test "traefik on k3d keeps the LoadBalancer from its values file" {
   PROFILE=k3d run bash "$ROOT/platform/ingress/traefik/install.sh"
   assert_success

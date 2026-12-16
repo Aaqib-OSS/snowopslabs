@@ -64,6 +64,10 @@ such as env-promotion's <app>-dev, -staging and -prod.`,
 			fmt.Printf("Not needed: every browser resolves *.%s to this machine, so the lab's URLs work without /etc/hosts entries.\n", cfg.DomainSuffix)
 			return nil
 		}
+		if !cfg.NeedsHostsEntries() {
+			fmt.Printf("Not needed: public DNS resolves *.%s to the address in the name, so the lab's URLs work without /etc/hosts entries.\n", cfg.DomainSuffix)
+			return nil
+		}
 		hosts := hostsAddResolved
 		if len(hosts) == 0 {
 			hosts = collectHosts(cmd.Context(), cfg.ProjectRoot, cfg.DomainSuffix, os.Stderr)
@@ -184,7 +188,7 @@ func printHostsSummary(w io.Writer, hosts []string, before map[string]bool) {
 // It prints nothing when the cluster cannot be read or /etc/hosts has no
 // managed block.
 func warnMissingHosts(ctx context.Context, w io.Writer, domainSuffix string) {
-	if (&config.Config{DomainSuffix: domainSuffix}).ResolvesLocally() {
+	if !(&config.Config{DomainSuffix: domainSuffix}).NeedsHostsEntries() {
 		return
 	}
 	content := readHostsFile()
