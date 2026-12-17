@@ -284,6 +284,7 @@ var incidentStatusCmd = &cobra.Command{
 			fmt.Printf("\nRESOLVED - detection check %q passes. Nice work.\n", res.Check.Name)
 			fmt.Printf("It was: %s - %s\n", res.Fault.Name, res.Fault.DisplayName)
 			printSignupNudge(os.Stdout)
+			printFeedbackNudge(os.Stdout, stdoutIsTerminal())
 			tidyAfterFix(cmd, res.Fault.Name, incsvc.Target(incEng.ResolvedTarget(res.Fault)), res.Active.Silent)
 			return nil
 		}

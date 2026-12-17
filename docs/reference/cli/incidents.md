@@ -100,6 +100,9 @@ labctl incident inject --random --from oom-kill,cpu-throttling     # pick only f
   history for a silent incident). That removes the armed alert rule and the
   fault record a fix leaves behind; the incident still counts as solved, not as
   the escape hatch.
+- The first time a fault is fixed by hand on a machine, `incident status` also
+  prints a link to the feedback discussion. It shows once and never when output
+  is piped.
 - Each run is appended to `~/.snowops/state/<cluster>/history/results.jsonl` with MTTR, hints
   used, and whether it was resolved manually or via `resolve`
   ([recorded results](#recorded-results)). The escape hatch
