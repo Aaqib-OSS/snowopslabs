@@ -633,20 +633,23 @@ func (c *Config) ResolvesLocally() bool {
 // address written in it, e.g. grafana.lab.192.0.2.10.sslip.io -> 192.0.2.10.
 var wildcardDNSSuffixes = []string{"sslip.io", "nip.io"}
 
+// UsesWildcardDNS reports whether the lab's hostnames are under a wildcard DNS
+// service, which answers them with the address written in the name.
+func (c *Config) UsesWildcardDNS() bool {
+	for _, s := range wildcardDNSSuffixes {
+		if c.DomainSuffix == s || strings.HasSuffix(c.DomainSuffix, "."+s) {
+			return true
+		}
+	}
+	return false
+}
+
 // NeedsHostsEntries reports whether a browser needs /etc/hosts entries to
 // reach the lab's hostnames: false for *.localhost, and false for names under
 // a wildcard DNS service, which resolve to the lab machine's address anywhere
-// on the network.
+// on the network whose DNS passes such answers on.
 func (c *Config) NeedsHostsEntries() bool {
-	if c.ResolvesLocally() {
-		return false
-	}
-	for _, s := range wildcardDNSSuffixes {
-		if c.DomainSuffix == s || strings.HasSuffix(c.DomainSuffix, "."+s) {
-			return false
-		}
-	}
-	return true
+	return !c.ResolvesLocally() && !c.UsesWildcardDNS()
 }
 
 // LocalIngress reports whether lab hostnames are served on this machine's

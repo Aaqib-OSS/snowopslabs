@@ -815,21 +815,26 @@ func TestConfig_ResolvesLocally(t *testing.T) {
 
 func TestConfig_NeedsHostsEntries(t *testing.T) {
 	tests := []struct {
-		suffix string
-		want   bool
+		suffix   string
+		want     bool
+		wildcard bool
 	}{
 		{suffix: "snowops.localhost"},
-		{suffix: "lab.192.0.2.10.sslip.io"},
-		{suffix: "192.0.2.10.nip.io"},
-		{suffix: "sslip.io"},
+		{suffix: "lab.192.0.2.10.sslip.io", wildcard: true},
+		{suffix: "192.0.2.10.nip.io", wildcard: true},
+		{suffix: "sslip.io", wildcard: true},
 		{suffix: "k3d.local", want: true},
 		{suffix: "lab.internal", want: true},
 		{suffix: "notsslip.io", want: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.suffix, func(t *testing.T) {
-			if got := (&Config{DomainSuffix: tt.suffix}).NeedsHostsEntries(); got != tt.want {
+			c := &Config{DomainSuffix: tt.suffix}
+			if got := c.NeedsHostsEntries(); got != tt.want {
 				t.Errorf("NeedsHostsEntries(%q) = %v, want %v", tt.suffix, got, tt.want)
+			}
+			if got := c.UsesWildcardDNS(); got != tt.wildcard {
+				t.Errorf("UsesWildcardDNS(%q) = %v, want %v", tt.suffix, got, tt.wildcard)
 			}
 		})
 	}

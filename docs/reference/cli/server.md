@@ -248,9 +248,18 @@ the links in Prometheus and Alertmanager alerts use them. Grafana's own links
 on a lab that existed before. The dashboards' Ingresses name the `traefik`
 class, so this needs the default `INGRESS_PROVIDER=traefik`.
 
-Anyone who can reach the lab machine can then open the dashboards, and Grafana
-still has its default `admin` / `admin` login unless you set
-`GRAFANA_ADMIN_PASSWORD` before installing it. Use it on a network you trust.
+Some routers and company DNS servers refuse public answers that point at
+private addresses, so `sslip.io` names do not resolve there. On such a network,
+run `labctl hosts add` on the lab machine: it maps the names to the address
+they carry and prints the same line for participants to add to their own hosts
+file.
+
+Anyone who can reach the lab machine can then open every lab hostname, not
+only the dashboards. Grafana keeps its default `admin` / `admin` login unless
+you set `GRAFANA_ADMIN_PASSWORD` before installing it, Vault's dev server takes
+the root token `root` unless you set `VAULT_DEV_ROOT_TOKEN` before installing
+it, and the Chaos Mesh dashboard asks for no login and can start experiments.
+Use it on a network you trust.
 
 Without that, participants reach Grafana and Prometheus with `kubectl
 port-forward`:

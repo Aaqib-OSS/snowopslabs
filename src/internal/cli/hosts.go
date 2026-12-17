@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -57,15 +58,13 @@ var hostsAddCmd = &cobra.Command{
 	Long: `Writes one /etc/hosts line naming every hostname the lab serves: the platform
 components, each app under apps/, and every Ingress host in the cluster under
 the domain suffix. A lab whose hostnames end in .localhost (the default) needs
-none: every browser resolves them to this machine. Re-run it after activating a scenario that adds hostnames,
+none: every browser resolves them to this machine. A lab under sslip.io or nip.io
+needs none on most networks; on one whose DNS refuses answers that point at
+private addresses, the block maps the names to the address they carry. Re-run it after activating a scenario that adds hostnames,
 such as env-promotion's <app>-dev, -staging and -prod.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if cfg.ResolvesLocally() {
 			fmt.Printf("Not needed: every browser resolves *.%s to this machine, so the lab's URLs work without /etc/hosts entries.\n", cfg.DomainSuffix)
-			return nil
-		}
-		if !cfg.NeedsHostsEntries() {
-			fmt.Printf("Not needed: public DNS resolves *.%s to the address in the name, so the lab's URLs work without /etc/hosts entries.\n", cfg.DomainSuffix)
 			return nil
 		}
 		hosts := hostsAddResolved
@@ -76,10 +75,14 @@ such as env-promotion's <app>-dev, -staging and -prod.`,
 			return reexecWithSudo("--resolved-hosts=" + strings.Join(hosts, ","))
 		}
 		before := managedHosts(readHostsFile())
-		if err := writeHostsBlock(buildBlock(hosts)); err != nil {
+		addr := hostsAddress(cfg)
+		if err := writeHostsBlock(buildBlock(addr, hosts)); err != nil {
 			return err
 		}
 		printHostsSummary(os.Stdout, hosts, before)
+		if cfg.UsesWildcardDNS() {
+			printWildcardNote(os.Stdout, addr, hosts)
+		}
 		return nil
 	},
 }
@@ -188,7 +191,7 @@ func printHostsSummary(w io.Writer, hosts []string, before map[string]bool) {
 // It prints nothing when the cluster cannot be read or /etc/hosts has no
 // managed block.
 func warnMissingHosts(ctx context.Context, w io.Writer, domainSuffix string) {
-	if !(&config.Config{DomainSuffix: domainSuffix}).NeedsHostsEntries() {
+	if (&config.Config{DomainSuffix: domainSuffix}).ResolvesLocally() {
 		return
 	}
 	content := readHostsFile()
@@ -236,10 +239,58 @@ func hostsBlockPresent() bool {
 	return strings.Contains(readHostsFile(), hostsBegin)
 }
 
-func buildBlock(hosts []string) string {
+func buildBlock(addr string, hosts []string) string {
 	return hostsBegin + "\n" +
-		"127.0.0.1 " + strings.Join(hosts, " ") + "\n" +
+		addr + " " + strings.Join(hosts, " ") + "\n" +
 		hostsEnd + "\n"
+}
+
+// hostsAddress is the address the managed block maps the lab's hostnames to:
+// this machine, or for names under a wildcard DNS service the address they
+// carry, which is what public DNS would answer, so the same line works on
+// other machines too.
+func hostsAddress(c *config.Config) string {
+	if c.UsesWildcardDNS() {
+		if addr := addressInName(c.DomainSuffix); addr != "" {
+			return addr
+		}
+	}
+	return "127.0.0.1"
+}
+
+// addressInName returns the IPv4 address a wildcard DNS name carries, written
+// with dots (lab.192.0.2.10.sslip.io) or dashes (lab-192-0-2-10.nip.io), or ""
+// when it carries none. The service's own two labels are dropped first.
+func addressInName(name string) string {
+	labels := strings.Split(name, ".")
+	if len(labels) < 3 {
+		return ""
+	}
+	labels = labels[:len(labels)-2]
+	if n := len(labels); n >= 4 {
+		if addr, err := netip.ParseAddr(strings.Join(labels[n-4:], ".")); err == nil && addr.Is4() {
+			return addr.String()
+		}
+	}
+	parts := strings.Split(labels[len(labels)-1], "-")
+	if n := len(parts); n >= 4 {
+		if addr, err := netip.ParseAddr(strings.Join(parts[n-4:], ".")); err == nil && addr.Is4() {
+			return addr.String()
+		}
+	}
+	return ""
+}
+
+// printWildcardNote says why a lab under a wildcard DNS service has a hosts
+// block at all, and gives the line other machines on the same network need.
+func printWildcardNote(w io.Writer, addr string, hosts []string) {
+	fmt.Fprintln(w, "Public DNS answers these names on most networks; the block is for a network whose")
+	fmt.Fprintln(w, "DNS refuses answers that point at private addresses.")
+	if addr == "127.0.0.1" {
+		return
+	}
+	fmt.Fprintln(w, "Other machines on such a network need the same line in their hosts file:")
+	fmt.Fprintf(w, "  %s %s\n", addr, strings.Join(hosts, " "))
 }
 
 // reexecWithSudo re-runs the current invocation under sudo, preserving all flags

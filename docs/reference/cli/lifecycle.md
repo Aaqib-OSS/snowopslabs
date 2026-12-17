@@ -180,7 +180,11 @@ Lab URLs use `<service>.<cluster>.localhost` (for example
 `grafana.snowops.localhost`) by default, and every browser resolves
 `*.localhost` to this machine, so a default lab needs no hosts entries and
 `hosts add` says so and does nothing. It is for a lab with a `DOMAIN_SUFFIX`
-you set. A lab built before the `.localhost` default (`*.k3d.local` or
+you set. Names under `sslip.io` or `nip.io` need none on most networks, since
+public DNS answers them with the address they carry; on a network whose DNS
+refuses answers that point at private addresses, `hosts add` maps them to that
+address (`192.0.2.10` for `*.lab.192.0.2.10.sslip.io`) and prints the line for
+other machines. A lab built before the `.localhost` default (`*.k3d.local` or
 `*.kind.local`) needs none either: `labctl init` moves it to
 `<cluster>.localhost` in place, unless `DOMAIN_SUFFIX` is set in the
 environment or `.env`. It manages a labctl-owned block in `/etc/hosts` so those hostnames
