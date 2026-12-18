@@ -74,6 +74,11 @@ release:
 	@[ -n "$(VERSION)" ] || { echo "usage: make release VERSION=X.Y.Z [NEXT=X.Y.Z-dev]"; exit 2; }
 	@sh scripts/release.sh "$(VERSION)" $(NEXT)
 
+## release-next: open the release pull request for the version main is developing (RELEASING.md)
+.PHONY: release-next
+release-next:
+	@sh scripts/release.sh --next-minor
+
 # ── Lifecycle ────────────────────────────────────────────────────────────────
 
 init:

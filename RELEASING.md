@@ -51,6 +51,7 @@ builds a **draft** GitHub Release; you review the draft and publish it.
 
 ```bash
 make release VERSION=1.6.0        # opens the release pull request
+make release-next                 # or: release the version main is developing (1.14.0-dev gives 1.14.0)
 # CI green → merge it with "Create a merge commit" or "Rebase and merge", never squash
 gh release view v1.6.0 --web      # inspect the draft: notes, archives, checksums
 gh release edit v1.6.0 --draft=false   # publish; stable moves to v1.6.0
@@ -61,6 +62,29 @@ After publishing, the archives appear on the
 moves to the tag, and the [README install steps](README.md#install) give
 learners the new release.
 The step-by-step version follows.
+
+## The weekly release train
+
+Users get changes sooner when releases come on a known day. A minor release is
+cut every Friday, from `main`, when `main` has user-visible changes since the
+last tag.
+
+- It is cut only after the [release acceptance](docs/release-acceptance.md)
+  journey and the nightly suites pass on the commit being released.
+- A week with only docs, CI or test changes has no release.
+- A release that would carry a breaking change is not cut by the train. That
+  means a migration, a change to a public `labctl` command or flag, or a new
+  required schema field. It waits for the lead maintainer.
+- The command is `scripts/release.sh --next-minor` (or `make release-next`). It
+  reads `LAB_VERSION` on `main` and releases that version: `1.14.0-dev` gives
+  `1.14.0`. It fails if `main` is not on `X.Y.Z-dev`. It never prompts.
+- On the train, the lead maintainer's release job merges the release pull
+  request and publishes the draft once every check is green and the archives
+  are attached. Every other step is as described below.
+
+A bad release is fixed by a patch release cut from its tag, as in
+[Hotfixes](#hotfixes), so the fix reaches `stable` without waiting for the next
+Friday. The release schedule stays the lead maintainer's call.
 
 ## How `LAB_VERSION` moves
 

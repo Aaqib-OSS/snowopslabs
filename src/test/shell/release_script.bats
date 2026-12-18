@@ -92,3 +92,35 @@ version_at() {
   [[ "$output" == *"not a -dev version"* ]] || false
   refute_called gh
 }
+
+@test "--next-minor releases the version main is developing" {
+  run sh "$CLONE/scripts/release.sh" --next-minor
+  [ "$status" -eq 0 ]
+  [ "$(version_at release/v1.6.0~1)" = "1.6.0" ]
+  [ "$(version_at release/v1.6.0)" = "1.7.0-dev" ]
+  assert_called gh "pr create --base main --head release/v1.6.0 --title release: v1.6.0"
+}
+
+@test "prints the pull request address as the last line" {
+  stub_stdout gh https://example.com/pull/7
+  run sh "$CLONE/scripts/release.sh" 1.6.0
+  [ "$status" -eq 0 ]
+  [ "${lines[${#lines[@]} - 1]}" = "https://example.com/pull/7" ]
+}
+
+@test "--next-minor refuses when main is not on X.Y.Z-dev" {
+  echo "1.6.0" >"$CLONE/LAB_VERSION"
+  git -C "$CLONE" commit --quiet -am "release: v1.6.0"
+  git -C "$CLONE" push --quiet origin main
+  run sh "$CLONE/scripts/release.sh" --next-minor
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"not a -dev version"* ]] || false
+  refute_called gh
+}
+
+@test "--next-minor takes no other argument" {
+  run sh "$CLONE/scripts/release.sh" --next-minor 1.6.0
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"usage"* ]] || false
+  refute_called gh
+}
