@@ -34,6 +34,10 @@ labctl start
 If `~/.local/bin` is not on your `PATH`, the installer prints one command that
 adds it to `~/.zshrc` (or `~/.bash_profile` on bash), creating that file for
 you if it is missing - paste it as it is, then open a new terminal.
+It also builds `~/Applications/SnowOps Lab Link.app`, so a
+`snowops://start/<fault>` link on a web page opens that fault in your lab, in a
+new Terminal window, after you press Enter. See
+[`open-link`](../reference/cli/lifecycle.md#open-link) to skip or remove it.
 
 `labctl start` is the one command to run first. It builds a lean lab with
 `labctl init --lean` (the cluster and ingress, no metrics or Grafana), deploys the

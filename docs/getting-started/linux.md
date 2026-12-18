@@ -32,7 +32,10 @@ app, breaks it and tells you where to begin. It is safe to re-run. For the full
 lab with Grafana, run `labctl init` instead.
 
 `install.sh` puts `labctl` in `~/.local/bin` and records your clone, so
-`labctl` works from any directory.
+`labctl` works from any directory. On a desktop it also registers `labctl` for
+`snowops://start/<fault>` links, so a link on a web page opens that fault in
+your lab, in your terminal, after you press Enter. See
+[`open-link`](../reference/cli/lifecycle.md#open-link) to skip or remove it.
 
 `init` downloads `kubectl`, `helm` and `k3d` into `~/.local/bin` (no sudo; a
 tool you already have at a new enough version is left alone) and prints the
