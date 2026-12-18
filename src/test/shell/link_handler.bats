@@ -20,6 +20,7 @@ setup() {
   stub_command plutil codesign lsregister xdg-mime update-desktop-database
   # osacompile -o <app> <source>: keeps the source and makes the bundle.
   stub_script osacompile <<EOF
+echo ".: replacing existing signature" >&2
 cp "\$3" "$STUB_DIR/applet.applescript"
 mkdir -p "\$2/Contents"
 : >"\$2/Contents/Info.plist"
@@ -53,6 +54,7 @@ only_stubs() {
   assert_called codesign "--force --sign - $APP"
   assert_called lsregister "-f $APP"
   [[ "$output" == *"Registered snowops:// links with $APP."* ]] || false
+  [[ "$output" != *"replacing existing signature"* ]] || false
 }
 
 @test "macOS: a quote or backslash in labctl's path stays inside the AppleScript string" {
@@ -78,6 +80,7 @@ exit 1
 EOF
   run sh "$ROOT/bootstrap/link-handler.sh" darwin "$LABCTL"
   [ "$status" -ne 0 ]
+  [[ "$output" == *"syntax error"* ]] || false
   refute_called lsregister
 }
 

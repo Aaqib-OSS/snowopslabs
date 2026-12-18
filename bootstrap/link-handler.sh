@@ -50,7 +50,11 @@ EOF
 
   mkdir -p "$HOME/Applications"
   rm -rf "$app"
-  osacompile -o "$app" "$tmp/link.applescript"
+  # osacompile prints its own signing notes; show its output only on failure.
+  if ! osacompile -o "$app" "$tmp/link.applescript" >"$tmp/osacompile.log" 2>&1; then
+    cat "$tmp/osacompile.log" >&2
+    exit 1
+  fi
   plist="$app/Contents/Info.plist"
   plutil -replace CFBundleIdentifier -string io.github.snowops-oss.lab-link "$plist"
   plutil -replace CFBundleURLTypes -json '[{"CFBundleURLName":"SnowOps Lab Link","CFBundleURLSchemes":["snowops"]}]' "$plist"
