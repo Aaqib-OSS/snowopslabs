@@ -27,5 +27,6 @@ otherwise have to reverse-engineer from the code.
 | [0016](0016-hosted-labs-long-term.md) | Hosted labs are a long-term goal, built on the open-source lab | Accepted |
 | [0017](0017-tracks-and-targets.md) | Labs grow beyond Kubernetes by track; targets are an engine concept; tool licence rule | Accepted |
 | [0018](0018-gateway-api-beside-ingress.md) | Gateway API as its own category beside ingress; Envoy Gateway first | Accepted |
+| [0019](0019-snowops-links.md) | `snowops://start/<fault>` links start a fault in the local lab after the learner confirms | Accepted |
 
 Template: `0000-template.md`.

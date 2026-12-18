@@ -198,7 +198,10 @@ cd snowopslabs
 `~/.local/bin`, verifies its checksum and needs no sudo. It also records where
 your clone is, so `labctl` works from any directory. If `~/.local/bin` is not
 on your `PATH` yet, it prints one command that adds it to the right startup
-file for your shell. To enable shell tab-completion, see
+file for your shell. On macOS and a Linux desktop it registers `labctl` for
+`snowops://start/<fault>` links, which start that fault in your lab after you
+press Enter ([`open-link`](docs/reference/cli/lifecycle.md#open-link); skip
+with `SNOWOPS_NO_LINK=1`). To enable shell tab-completion, see
 [Shell completion](docs/reference/cli/index.md#shell-completion).
 
 On Windows, clone inside WSL2, in your Linux home (`cd ~`), not under `/mnt/c`.

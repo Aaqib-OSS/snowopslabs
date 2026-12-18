@@ -23,6 +23,12 @@ setup() {
   cp "$ROOT/install.sh" "$CLONE/install.sh"
   echo "9.9.9" >"$CLONE/LAB_VERSION"
   echo "PROFILE=k3d" >"$CLONE/config/.env.example"
+
+  # The link registration records its arguments instead of touching the OS;
+  # link_handler.bats tests the real script.
+  mkdir -p "$CLONE/bootstrap"
+  printf '#!/bin/sh\necho "$*" >"%s/link-args"\nexit "${LINK_EXIT:-0}"\n' "$WORK" >"$CLONE/bootstrap/link-handler.sh"
+  unset SNOWOPS_NO_LINK
 }
 
 teardown() {
@@ -46,6 +52,29 @@ release() {
   [ "$("$HOME/.local/bin/labctl")" = "labctl v1" ]
   [ "$(cat "$HOME/.snowops/lab-dir")" = "$CLONE" ]
   [ -f "$CLONE/.env" ]
+  [[ "$output" == *"labctl init"* ]] || false
+}
+
+@test "registers labctl for snowops:// links by its absolute path" {
+  release v1
+  run sh -c 'cd "$1" && SNOWOPS_BIN_DIR=rel sh "$2"' _ "$WORK" "$CLONE/install.sh"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$WORK/link-args")" = "$OS $(cd "$WORK" && pwd)/rel/labctl" ]
+}
+
+@test "SNOWOPS_NO_LINK=1 leaves snowops:// links alone" {
+  release v1
+  run env SNOWOPS_NO_LINK=1 sh "$CLONE/install.sh"
+  [ "$status" -eq 0 ]
+  [ ! -e "$WORK/link-args" ]
+}
+
+@test "a failed link registration leaves the install working" {
+  release v1
+  run env LINK_EXIT=1 sh "$CLONE/install.sh"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Could not register snowops:// links; the lab works without them."* ]] || false
+  [ "$("$HOME/.local/bin/labctl")" = "labctl v1" ]
   [[ "$output" == *"labctl init"* ]] || false
 }
 

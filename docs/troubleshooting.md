@@ -10,6 +10,8 @@ page collects them by symptom. `labctl doctor` checks your machine, and
 |---|---|
 | `labctl: command not found` after installing | `~/.local/bin` is not on your `PATH`. The installer prints one command that adds it to the right startup file (`~/.zshrc`, `~/.bash_profile` or `~/.bashrc`); paste it as it is, or add `export PATH="$HOME/.local/bin:$PATH"` to that file yourself and open a new terminal. |
 | `could not find your lab` | labctl does not know where your clone is. Run `./install.sh` in your clone once (it records it; `make cli-install` does the same for a source build), `cd` into the clone, or set `SNOWOPS_LAB_DIR`. |
+| A `snowops://` link does nothing, or the browser says no app opens it | The handler is not registered. Run `./install.sh` in your clone again and read its last lines: it says when it skipped the link (WSL, or Linux with no desktop) and why. On WSL, run the command the page shows instead. |
+| `… is not a lab link` | The link is not `snowops://start/<fault>`. labctl runs nothing from it. Start the fault with `labctl start <fault>` instead. |
 | `the lab recorded in ~/.snowops/lab-dir … is gone` | You moved or deleted your clone. Run `./install.sh` in its new place. |
 | `labctl is X but the lab in … is Y` | Your clone moved to another release (for example after `git merge origin/stable`). Run `./install.sh` in the clone to get the matching labctl. |
 | `this labctl is a development build of commit X, but the lab in … is at commit Y` | You built `labctl` from source and the clone has moved on. Run `make cli-install` in the clone. |

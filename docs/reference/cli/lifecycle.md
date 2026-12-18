@@ -7,6 +7,7 @@ Building the lab, checking the machine, and reading back what labctl did.
 | Command | What it does |
 |---|---|
 | `labctl start [fault]` | Start here. From nothing to a first broken app to fix, with no choices: builds a lean lab if the cluster does not answer, deploys the app the fault needs, injects the fault and prints the brief. See [`start`](#start). |
+| `labctl open-link <url>` | Runs a `snowops://start/<fault>` link from a web page: shows the command, waits for Enter, then runs `labctl start <fault>`. `install.sh` registers it as the link handler. See [`open-link`](#open-link). |
 | `labctl init` | Install tools, start Docker at the lab's size, check Docker's resources, create the cluster, install the platform, then check the cluster is healthy. A lab still on the old `*.k3d.local` or `*.kind.local` hostnames moves to `*.localhost` in place. Safe to re-run: it is also how the lab comes back after a reboot. `labctl init --lean` builds a lighter lab: the cluster and ingress only, with no metrics stack and no Grafana (see [Lean lab](#lean-lab)). |
 | `labctl teardown` | Deactivate scenarios and incidents, destroy apps, remove the platform, delete the cluster. |
 | `labctl reset` | `teardown` followed by `init`. |
@@ -32,6 +33,42 @@ It prints four numbered steps, and every step is safe to re-run:
 
 The longer route, with the same result, is `labctl init --lean`,
 `labctl app deploy <app>` and `labctl incident inject <fault>`.
+
+### `open-link`
+
+`labctl open-link <url>` is what runs when you open a `snowops://` link, such
+as `snowops://start/oom-kill` on a page that describes that fault. Your
+browser asks first whether to open it. Then labctl:
+
+1. Checks the link. It accepts only `snowops://start/<fault>`, where the fault
+   is in your lab's catalog (`labctl incident list`). Anything else in the
+   link (a query, a fragment, another path) is refused.
+2. Prints the incident's name and the command it runs, `labctl start <fault>`,
+   and waits for Enter. Close the window, or press Ctrl-C, to cancel.
+3. Runs [`start`](#start) for that fault, in the clone `install.sh` recorded,
+   then waits for Enter again so the window stays open to read.
+
+`install.sh` registers the handler for your user:
+
+- **macOS:** it builds `~/Applications/SnowOps Lab Link.app`. The app runs
+  `labctl open-link --new-window <url>`, which checks the link and opens it in
+  a new Terminal window. `--new-window` only works on macOS.
+- **Linux:** it writes `~/.local/share/applications/snowops-lab-link.desktop`
+  (under `$XDG_DATA_HOME` if set), which opens your default terminal, and
+  makes it the handler with `xdg-mime`. A machine with no desktop (no
+  `xdg-mime`) is skipped.
+- **WSL:** nothing is registered, since the browser runs in Windows. Run the
+  command the page shows instead.
+
+Set `SNOWOPS_NO_LINK=1` when you run `install.sh` to skip the handler. To
+remove it:
+
+```bash
+rm -rf ~/Applications/"SnowOps Lab Link.app"                # macOS
+rm ~/.local/share/applications/snowops-lab-link.desktop     # Linux
+```
+
+Why it works this way: [ADR 0019](../../adr/0019-snowops-links.md).
 
 ### What `init` checks
 

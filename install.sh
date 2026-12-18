@@ -1,8 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 #
-# Install the labctl binary that matches this clone of SnowOps Labs, and record
-# the clone so labctl finds it from any directory.
+# Install the labctl binary that matches this clone of SnowOps Labs, record
+# the clone so labctl finds it from any directory, and register labctl for
+# snowops:// links (bootstrap/link-handler.sh).
 #
 #   git clone --branch stable https://github.com/snowops-oss/snowopslabs.git
 #   cd snowopslabs && ./install.sh
@@ -16,6 +17,7 @@
 #   SNOWOPS_BIN_DIR      where labctl goes (default ~/.local/bin)
 #   SNOWOPS_HOME         labctl's state directory (default ~/.snowops)
 #   SNOWOPS_RELEASE_URL  releases base URL (default: the GitHub releases page)
+#   SNOWOPS_NO_LINK=1    do not register labctl for snowops:// links
 
 set -eu
 
@@ -108,6 +110,17 @@ path_hint() {
   say "  echo 'export PATH=\"$path_literal:\$PATH\"' >> \"$rc_file\" && source \"$rc_file\""
 }
 
+# register_link makes a snowops:// link on a web page open labctl. A failure
+# leaves the lab working without links.
+register_link() {
+  if [ "${SNOWOPS_NO_LINK:-}" = 1 ]; then
+    return 0
+  fi
+  say ""
+  sh "$LAB_DIR/bootstrap/link-handler.sh" "$1" "$(cd "$BIN_DIR" && pwd)/labctl" ||
+    say "Could not register snowops:// links; the lab works without them. Run ./install.sh again to retry."
+}
+
 main() {
   command -v curl >/dev/null 2>&1 || fail "curl is required"
   command -v tar >/dev/null 2>&1 || fail "tar is required"
@@ -158,6 +171,7 @@ main() {
       path_hint
       ;;
   esac
+  register_link "$os"
   say ""
   say "Next:"
   say "  labctl init    # build the lab: tools, Docker, cluster, platform (about 5-10 minutes)"

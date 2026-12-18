@@ -27,7 +27,7 @@ labctl reset                                  # start again from a clean cluster
 
 | Group | Commands |
 |---|---|
-| Learn | `start` `learn` `challenge` `incident` `scenario` `results` |
+| Learn | `start` `open-link` `learn` `challenge` `incident` `scenario` `results` |
 | Lab | `init` `reset` `teardown` `setup-tools` `status` `ui` `doctor` `check` `lab` `runtime` `platform` `service` `app` `hosts` `traffic` `compare` `runs` |
 | Author | `validate` |
 | Team | `users` |
@@ -36,7 +36,7 @@ labctl reset                                  # start again from a clean cluster
 
 | Page | Commands |
 |---|---|
-| [Lifecycle](lifecycle.md) | `start` `init` `teardown` `reset` `status` `doctor` `setup-tools` `check` `hosts` `runtime` `lab` `runs` |
+| [Lifecycle](lifecycle.md) | `start` `open-link` `init` `teardown` `reset` `status` `doctor` `setup-tools` `check` `hosts` `runtime` `lab` `runs` |
 | [Applications & services](apps.md) | `app` `service` |
 | [Platform](platform.md) | `platform` |
 | [Scenarios](scenarios.md) | `scenario` `validate` |
