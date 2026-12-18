@@ -15,7 +15,7 @@ kubectl create namespace $NAMESPACE --dry-run=client -o yaml | kubectl apply -f 
 # Add Helm repo and update
 echo "Adding ArgoCD Helm repository..."
 helm repo add argo https://argoproj.github.io/argo-helm >/dev/null 2>&1 || true
-helm repo update
+helm repo update argo
 
 # Install or upgrade ArgoCD
 echo "Installing ArgoCD chart..."

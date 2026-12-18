@@ -12,7 +12,7 @@ kubectl create namespace $NAMESPACE --dry-run=client -o yaml | kubectl apply -f 
 # Add Helm repo and update
 echo "Adding Bitnami Helm repository..."
 helm repo add bitnami https://charts.bitnami.com/bitnami >/dev/null 2>&1 || true
-helm repo update
+helm repo update bitnami
 
 # Install or upgrade Redis
 echo "Installing Redis chart..."

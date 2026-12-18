@@ -14,7 +14,7 @@ kubectl create namespace $NAMESPACE --dry-run=client -o yaml | kubectl apply -f 
 # Add Helm repo and update
 echo "Adding cert-manager Helm repository..."
 helm repo add jetstack https://charts.jetstack.io >/dev/null 2>&1 || true
-helm repo update
+helm repo update jetstack
 
 # Install or upgrade cert-manager (CRDs included via Helm)
 echo "Installing cert-manager chart..."

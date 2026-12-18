@@ -12,7 +12,7 @@ echo "Installing Prometheus Stack (prometheus-operator, kube-prometheus-stack, n
 # Add Helm repo and update
 echo "Adding Prometheus Helm repository..."
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update
-helm repo update
+helm repo update prometheus-community
 
 # Install Prometheus Stack
 echo "Installing kube-prometheus-stack chart..."

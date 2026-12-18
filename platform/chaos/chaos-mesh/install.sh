@@ -20,7 +20,7 @@ kubectl create namespace $NAMESPACE --dry-run=client -o yaml | kubectl apply -f 
 # Add Helm repo and update
 echo "Adding Chaos Mesh Helm repository..."
 helm repo add chaos-mesh https://charts.chaos-mesh.org >/dev/null 2>&1 || true
-helm repo update
+helm repo update chaos-mesh
 
 # Install or upgrade Chaos Mesh with the runtime-appropriate socket path.
 echo "Installing Chaos Mesh chart..."

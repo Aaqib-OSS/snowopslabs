@@ -46,7 +46,7 @@ if [ "${PROFILE:-k3d}" = "kind" ]; then
 fi
 
 helm repo add traefik https://traefik.github.io/charts --force-update
-helm repo update
+helm repo update traefik
 
 # use a values file for configurability; default values live in this repo
 helm_upgrade_install traefik "$NAMESPACE" traefik/traefik \
