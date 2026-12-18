@@ -558,8 +558,7 @@ const maxReasonRunes = 200
 // its generic prefix.
 func unreachableReason(err error) string {
 	msg := err.Error()
-	var ke *kubectlError
-	if errors.As(err, &ke) {
+	if ke, ok := errors.AsType[*kubectlError](err); ok {
 		msg = ke.stderr
 	}
 	if i := strings.LastIndex(msg, "\n"); i >= 0 {

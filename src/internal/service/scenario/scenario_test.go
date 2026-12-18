@@ -215,8 +215,7 @@ func TestActivate_ConflictsPerScenario(t *testing.T) {
 	h.waitFor(first, store.StatusRunning)
 
 	_, err = h.svc.Deactivate(context.Background(), "demo")
-	var conflict *run.LockConflictError
-	if !errors.As(err, &conflict) {
+	if _, ok := errors.AsType[*run.LockConflictError](err); !ok {
 		t.Fatalf("second op err = %v, want *run.LockConflictError", err)
 	}
 }

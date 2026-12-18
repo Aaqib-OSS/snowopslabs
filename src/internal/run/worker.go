@@ -227,8 +227,7 @@ func classify(runCtx, timeoutCtx context.Context, timeout time.Duration, res too
 
 	// The whole error, not only the exit it wraps: an operation that runs
 	// several commands explains what failed and what to do around it.
-	var exitErr *toolchain.ExitError
-	if errors.As(runErr, &exitErr) {
+	if exitErr, ok := errors.AsType[*toolchain.ExitError](runErr); ok {
 		return store.StatusFailed, new(exitErr.ExitCode), runErr.Error()
 	}
 	// Failed to start at all: missing binary, permission denied.

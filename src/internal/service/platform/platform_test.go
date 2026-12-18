@@ -194,8 +194,7 @@ func TestInstall_ConflictsPerComponentButNotAcrossComponents(t *testing.T) {
 
 	// Same component, opposite op → refused.
 	_, err = h.svc.Uninstall(context.Background(), "ingress", "traefik")
-	var conflict *run.LockConflictError
-	if !errors.As(err, &conflict) {
+	if _, ok := errors.AsType[*run.LockConflictError](err); !ok {
 		t.Fatalf("same-component op err = %v, want *run.LockConflictError", err)
 	}
 

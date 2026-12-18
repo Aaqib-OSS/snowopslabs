@@ -98,8 +98,7 @@ func TestFakeRun(t *testing.T) {
 		if !errors.Is(err, want) {
 			t.Fatalf("error = %v, want %v", err, want)
 		}
-		var exitErr *ExitError
-		if errors.As(err, &exitErr) {
+		if _, ok := errors.AsType[*ExitError](err); ok {
 			t.Error("a transport error must not be reported as an exit code")
 		}
 	})

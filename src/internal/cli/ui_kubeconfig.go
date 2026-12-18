@@ -163,8 +163,7 @@ func checkTeamAPI(ctx context.Context, server, tlsServerName string, ca []byte) 
 	if err == nil {
 		return nil
 	}
-	var bad *tls.CertificateVerificationError
-	if errors.As(err, &bad) {
+	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
 		return fmt.Errorf("the cluster's API at %s answered with a certificate that does not match %q: %w", u.Host, tlsServerName, err)
 	}
 	// Without the API on this machine's own loopback, the cluster is down.

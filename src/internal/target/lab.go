@@ -104,8 +104,7 @@ func (l Lab) Status(ctx context.Context, targetName, provider string) (Status, e
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if _, err := l.Runner.Run(ctx, cmd); err != nil {
-		var exit *toolchain.ExitError
-		if errors.As(err, &exit) {
+		if exit, ok := errors.AsType[*toolchain.ExitError](err); ok {
 			return Status{Reason: reason(stderr.String(), exit.ExitCode)}, nil
 		}
 		// The check's own deadline, not the caller's, is a target that did not

@@ -189,8 +189,7 @@ func (e *Executor) runStreamedWith(actionID, actionLabel, cmdStr, name string, a
 	exitCode := 0
 	errStr := ""
 	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 			exitCode = exitErr.ExitCode()
 		} else {
 			exitCode = 1
@@ -333,8 +332,7 @@ func (e *Executor) CaptureOutput(name string, args ...string) (string, error) {
 
 	out, err := cmd.Output()
 	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 			return "", fmt.Errorf("%w: %s", err, e.Redactor.Redact(string(exitErr.Stderr)))
 		}
 		return "", err

@@ -194,8 +194,7 @@ func TestExecRun(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected an error for a missing binary")
 		}
-		var exitErr *ExitError
-		if errors.As(err, &exitErr) {
+		if _, ok := errors.AsType[*ExitError](err); ok {
 			t.Error("a missing binary is a start failure, not an exit code")
 		}
 	})
@@ -271,8 +270,7 @@ func TestExecCancellation(t *testing.T) {
 			if !got.res.Signalled {
 				t.Error("Signalled = false; a cancelled run must be marked as signalled")
 			}
-			var exitErr *ExitError
-			if errors.As(got.err, &exitErr) {
+			if _, ok := errors.AsType[*ExitError](got.err); ok {
 				t.Error("a cancellation must not be reported as an ordinary ExitError")
 			}
 		case <-time.After(10 * time.Second):

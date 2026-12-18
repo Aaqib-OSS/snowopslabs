@@ -174,8 +174,7 @@ func UserContext(ctx context.Context, runner toolchain.Runner, userKubeconfig st
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	if _, err := runner.Run(ctx, cmd); err != nil {
-		var exit *toolchain.ExitError
-		if errors.As(err, &exit) {
+		if _, ok := errors.AsType[*toolchain.ExitError](err); ok {
 			return "", nil
 		}
 		return "", err
@@ -203,8 +202,7 @@ func ContextExists(ctx context.Context, runner toolchain.Runner, userKubeconfig,
 		Env:  map[string]string{"KUBECONFIG": userKubeconfig},
 	}
 	if _, err := runner.Run(ctx, cmd); err != nil {
-		var exit *toolchain.ExitError
-		if errors.As(err, &exit) {
+		if _, ok := errors.AsType[*toolchain.ExitError](err); ok {
 			return false, nil
 		}
 		return false, err
