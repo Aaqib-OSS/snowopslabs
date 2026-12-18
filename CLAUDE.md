@@ -2,7 +2,7 @@
 
 **SnowOps Labs**: a Kubernetes platform-engineering simulator. `labctl` (Go
 CLI) stands up a local production-shaped cluster, runs declarative scenarios,
-injects reversible faults, and grades the fix. Go 1.25, built on the toolchain
+injects reversible faults, and grades the fix. Go 1.26, built on the toolchain
 pinned in `src/go.mod` + React 18/Vite/TS UI (embedded in the binary) + POSIX
 shell/helm/kubectl for all cluster work.
 

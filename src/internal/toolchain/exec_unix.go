@@ -151,8 +151,7 @@ func (e *Exec) Run(ctx context.Context, cmd Command) (Result, error) {
 	}
 
 	if waitErr != nil {
-		var exitErr *exec.ExitError
-		if errors.As(waitErr, &exitErr) {
+		if exitErr, ok := errors.AsType[*exec.ExitError](waitErr); ok {
 			res.ExitCode = exitErr.ExitCode()
 			return res, &ExitError{Command: cmd.String(), ExitCode: res.ExitCode}
 		}

@@ -7,13 +7,11 @@ import (
 	"testing"
 )
 
-func intp(n int) *int { return &n }
-
 func TestValidateParameters_AcceptsWellFormed(t *testing.T) {
 	params := []Parameter{
-		{Name: "MinReplicas", Default: "1", Type: "int", Min: intp(1), Max: intp(10), NotGreaterThan: "MaxReplicas"},
-		{Name: "MaxReplicas", Default: "6", Type: "int", Min: intp(1), Max: intp(10)},
-		{Name: "Threshold", Default: "25", Type: "int", Min: intp(1)},
+		{Name: "MinReplicas", Default: "1", Type: "int", Min: new(1), Max: new(10), NotGreaterThan: "MaxReplicas"},
+		{Name: "MaxReplicas", Default: "6", Type: "int", Min: new(1), Max: new(10)},
+		{Name: "Threshold", Default: "25", Type: "int", Min: new(1)},
 		{Name: "Note", Default: "hello"}, // string param, no bounds
 	}
 	if errs := ValidateParameters(params); len(errs) != 0 {
@@ -32,7 +30,7 @@ func TestValidateParameters_RejectsBadDeclarations(t *testing.T) {
 		{"duplicate name", []Parameter{{Name: "X", Default: "1"}, {Name: "X", Default: "2"}}, "duplicate"},
 		{"unknown type", []Parameter{{Name: "X", Default: "1", Type: "float"}}, "unknown type"},
 		{"missing default", []Parameter{{Name: "X", Type: "int"}}, "default is required"},
-		{"default out of bounds", []Parameter{{Name: "X", Default: "99", Type: "int", Max: intp(10)}}, "above the maximum"},
+		{"default out of bounds", []Parameter{{Name: "X", Default: "99", Type: "int", Max: new(10)}}, "above the maximum"},
 		{"default not int", []Parameter{{Name: "X", Default: "abc", Type: "int"}}, "not an integer"},
 		{"notGreaterThan unknown", []Parameter{{Name: "X", Default: "1", Type: "int", NotGreaterThan: "Ghost"}}, "references unknown parameter"},
 	}
@@ -47,7 +45,7 @@ func TestValidateParameters_RejectsBadDeclarations(t *testing.T) {
 }
 
 func TestParameter_ValidateValue(t *testing.T) {
-	p := Parameter{Name: "Threshold", Type: "int", Min: intp(1), Max: intp(500)}
+	p := Parameter{Name: "Threshold", Type: "int", Min: new(1), Max: new(500)}
 	if err := p.ValidateValue("25", "override"); err != nil {
 		t.Errorf("25 should be valid: %v", err)
 	}

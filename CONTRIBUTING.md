@@ -47,7 +47,7 @@ before implementation. This keeps architectural direction coherent.
 End users clone the latest release (`--branch stable`) and download a matching
 `labctl` with `./install.sh` - see the [README](README.md#install).
 Contributors clone `main` and **build `labctl` from source** so they can test
-their changes. You need **Go 1.25+** and **Node 22+**. The steps are identical
+their changes. You need **Go 1.26+** and **Node 22+**. The steps are identical
 on macOS, Linux, and Windows/WSL2: on Windows run them inside your WSL2
 distro, in your Linux home, never native PowerShell.
 

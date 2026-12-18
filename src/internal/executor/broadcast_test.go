@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-func intPtr(i int) *int { return &i }
-
 func TestBroadcaster_JobLifecycle(t *testing.T) {
 	b := NewBroadcaster()
 
@@ -23,7 +21,7 @@ func TestBroadcaster_JobLifecycle(t *testing.T) {
 		t.Errorf("status: got %q, want running", jobs[0].Status)
 	}
 
-	b.Send(ActionEvent{ID: "action-1", Type: "action_end", Action: "Deploy go-api", ExitCode: intPtr(0), Timestamp: time.Now()})
+	b.Send(ActionEvent{ID: "action-1", Type: "action_end", Action: "Deploy go-api", ExitCode: new(0), Timestamp: time.Now()})
 	jobs = b.Jobs()
 	if jobs[0].Status != "succeeded" {
 		t.Errorf("status after end: got %q, want succeeded", jobs[0].Status)
@@ -36,7 +34,7 @@ func TestBroadcaster_JobLifecycle(t *testing.T) {
 func TestBroadcaster_JobFailure(t *testing.T) {
 	b := NewBroadcaster()
 	b.Send(ActionEvent{ID: "action-1", Type: "action_start", Action: "Build x", Timestamp: time.Now()})
-	b.Send(ActionEvent{ID: "action-1", Type: "action_end", ExitCode: intPtr(2), Error: "exit status 2", Timestamp: time.Now()})
+	b.Send(ActionEvent{ID: "action-1", Type: "action_end", ExitCode: new(2), Error: "exit status 2", Timestamp: time.Now()})
 
 	jobs := b.Jobs()
 	if jobs[0].Status != "failed" {

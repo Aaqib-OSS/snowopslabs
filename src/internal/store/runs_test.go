@@ -14,8 +14,6 @@ import (
 	"time"
 )
 
-func intPtr(i int) *int { return &i }
-
 func TestCreateRun(t *testing.T) {
 	ctx := context.Background()
 
@@ -174,7 +172,7 @@ func TestRunLifecycle(t *testing.T) {
 			t.Errorf("startedAt = %v, want %v", running.StartedAt, start)
 		}
 
-		if err := s.FinishRun(ctx, "r", StatusSucceeded, intPtr(0), "", end, 90*time.Second); err != nil {
+		if err := s.FinishRun(ctx, "r", StatusSucceeded, new(0), "", end, 90*time.Second); err != nil {
 			t.Fatalf("FinishRun: %v", err)
 		}
 
@@ -197,10 +195,10 @@ func TestRunLifecycle(t *testing.T) {
 			exitCode *int
 			errText  string
 		}{
-			{"failed with an exit code", StatusFailed, intPtr(1), "exit status 1"},
+			{"failed with an exit code", StatusFailed, new(1), "exit status 1"},
 			{"cancelled before exec, no exit code", StatusCancelled, nil, "cancelled by user"},
 			{"timed out", StatusTimedOut, nil, "timed out after 20m0s"},
-			{"failed with a signal exit code", StatusFailed, intPtr(143), "terminated"},
+			{"failed with a signal exit code", StatusFailed, new(143), "terminated"},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -294,7 +292,7 @@ func TestRunLifecycle(t *testing.T) {
 		if err := s.StartRun(ctx, "r", time.Now()); err != nil {
 			t.Fatalf("StartRun: %v", err)
 		}
-		if err := s.FinishRun(ctx, "r", StatusSucceeded, intPtr(0), "", time.Now(), time.Second); err != nil {
+		if err := s.FinishRun(ctx, "r", StatusSucceeded, new(0), "", time.Now(), time.Second); err != nil {
 			t.Fatalf("FinishRun: %v", err)
 		}
 
@@ -344,7 +342,7 @@ func TestActiveRunForLock(t *testing.T) {
 		if err := s.CreateRun(ctx, Run{ID: "old", Kind: "test", LockKey: "lab:default"}); err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := s.FinishRun(ctx, "old", StatusSucceeded, intPtr(0), "", time.Now(), time.Second); err != nil {
+		if err := s.FinishRun(ctx, "old", StatusSucceeded, new(0), "", time.Now(), time.Second); err != nil {
 			t.Fatalf("FinishRun: %v", err)
 		}
 		_, found, err := s.ActiveRunForLock(ctx, "lab:default")
@@ -395,13 +393,13 @@ func TestLastRunForLock(t *testing.T) {
 		if err := s.CreateRun(ctx, Run{ID: "old", Kind: "platform.install", LockKey: "k", QueuedAt: base}); err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := s.FinishRun(ctx, "old", StatusSucceeded, intPtr(0), "", base, time.Second); err != nil {
+		if err := s.FinishRun(ctx, "old", StatusSucceeded, new(0), "", base, time.Second); err != nil {
 			t.Fatalf("FinishRun: %v", err)
 		}
 		if err := s.CreateRun(ctx, Run{ID: "new", Kind: "platform.uninstall", LockKey: "k", QueuedAt: base.Add(time.Minute)}); err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := s.FinishRun(ctx, "new", StatusSucceeded, intPtr(0), "", base.Add(time.Minute), time.Second); err != nil {
+		if err := s.FinishRun(ctx, "new", StatusSucceeded, new(0), "", base.Add(time.Minute), time.Second); err != nil {
 			t.Fatalf("FinishRun: %v", err)
 		}
 		if err := s.CreateRun(ctx, Run{ID: "other", Kind: "platform.install", LockKey: "other", QueuedAt: base.Add(2 * time.Minute)}); err != nil {
@@ -460,10 +458,10 @@ func TestListRuns(t *testing.T) {
 			}
 		}
 		// run-0 succeeded, run-1 failed, the rest stay queued.
-		if err := s.FinishRun(ctx, "run-0", StatusSucceeded, intPtr(0), "", base, time.Second); err != nil {
+		if err := s.FinishRun(ctx, "run-0", StatusSucceeded, new(0), "", base, time.Second); err != nil {
 			t.Fatalf("FinishRun: %v", err)
 		}
-		if err := s.FinishRun(ctx, "run-1", StatusFailed, intPtr(1), "boom", base, time.Second); err != nil {
+		if err := s.FinishRun(ctx, "run-1", StatusFailed, new(1), "boom", base, time.Second); err != nil {
 			t.Fatalf("FinishRun: %v", err)
 		}
 		return s
@@ -544,7 +542,7 @@ func TestRecoverOrphanedRuns(t *testing.T) {
 		if err := s.CreateRun(ctx, Run{ID: "done", Kind: "test"}); err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := s.FinishRun(ctx, "done", StatusSucceeded, intPtr(0), "", time.Now(), time.Second); err != nil {
+		if err := s.FinishRun(ctx, "done", StatusSucceeded, new(0), "", time.Now(), time.Second); err != nil {
 			t.Fatalf("FinishRun: %v", err)
 		}
 
@@ -617,7 +615,7 @@ func TestPruneRuns(t *testing.T) {
 		if err := s.CreateRun(ctx, Run{ID: "old", Kind: "test", QueuedAt: base}); err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := s.FinishRun(ctx, "old", StatusSucceeded, intPtr(0), "", base, time.Second); err != nil {
+		if err := s.FinishRun(ctx, "old", StatusSucceeded, new(0), "", base, time.Second); err != nil {
 			t.Fatalf("FinishRun: %v", err)
 		}
 		if _, err := s.AppendLogs(ctx, "old", []LogLine{{Text: "hello"}}); err != nil {
@@ -662,7 +660,7 @@ func TestPruneRuns(t *testing.T) {
 		if err := s.CreateRun(ctx, Run{ID: "recent", Kind: "test", QueuedAt: base}); err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := s.FinishRun(ctx, "recent", StatusSucceeded, intPtr(0), "", base.Add(time.Hour), time.Second); err != nil {
+		if err := s.FinishRun(ctx, "recent", StatusSucceeded, new(0), "", base.Add(time.Hour), time.Second); err != nil {
 			t.Fatalf("FinishRun: %v", err)
 		}
 		n, err := s.PruneRuns(ctx, base)
@@ -700,7 +698,7 @@ func TestConcurrentWrites(t *testing.T) {
 				errCh <- err
 				return
 			}
-			if err := s.FinishRun(ctx, id, StatusSucceeded, intPtr(0), "", time.Now(), time.Second); err != nil {
+			if err := s.FinishRun(ctx, id, StatusSucceeded, new(0), "", time.Now(), time.Second); err != nil {
 				errCh <- err
 			}
 		})

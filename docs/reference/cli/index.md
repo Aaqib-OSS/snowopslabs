@@ -65,7 +65,7 @@ scenarios and faults, history, progress, snapshots, users) is kept per cluster
 in `~/.snowops/state/<cluster>/` (`SNOWOPS_HOME` moves `~/.snowops`). State an
 older labctl kept in the clone's `.labctl/` is moved there on first use.
 
-**Build from source** (contributors) - needs Go 1.25+ and Node 22+; see
+**Build from source** (contributors) - needs Go 1.26+ and Node 22+; see
 [CONTRIBUTING](../../../CONTRIBUTING.md#development-setup):
 
 ```bash

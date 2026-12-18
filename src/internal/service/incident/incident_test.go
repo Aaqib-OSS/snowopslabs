@@ -255,8 +255,7 @@ func TestInject_OnlyOneIncidentAtATime(t *testing.T) {
 
 	// A different fault, or a resolve, is refused while one is in flight.
 	_, err = h.svc.Inject(context.Background(), "crashloop-bad-config", Target{Namespace: "go-api", Workload: "go-api"})
-	var conflict *run.LockConflictError
-	if !errors.As(err, &conflict) {
+	if _, ok := errors.AsType[*run.LockConflictError](err); !ok {
 		t.Fatalf("second inject err = %v, want *run.LockConflictError", err)
 	}
 }

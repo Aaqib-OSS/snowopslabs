@@ -6,7 +6,7 @@ How Go code is written in `src/`. Read this before changing anything under
 [TESTING](TESTING.md). This page covers the everyday choices those two leave
 open, with an example from the codebase for each.
 
-The language floor is the `go` directive in `src/go.mod` (1.25). Use anything
+The language floor is the `go` directive in `src/go.mod` (1.26). Use anything
 that version allows. The linter flags the older forms.
 
 ---

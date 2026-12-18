@@ -32,10 +32,10 @@ func TestClassify(t *testing.T) {
 		wantExit    *int
 		wantMessage string
 	}{
-		{"success", live, live, toolchain.Result{ExitCode: 0}, nil, store.StatusSucceeded, intPtr(0), ""},
-		{"a script that exits non-zero", live, live, toolchain.Result{}, exit, store.StatusFailed, intPtr(3), exit.Error()},
+		{"success", live, live, toolchain.Result{ExitCode: 0}, nil, store.StatusSucceeded, new(0), ""},
+		{"a script that exits non-zero", live, live, toolchain.Result{}, exit, store.StatusFailed, new(3), exit.Error()},
 		{"an operation that explains its failed command keeps the explanation", live, live, toolchain.Result{},
-			fmt.Errorf("could not uninstall web, so demo is still active: %w", exit), store.StatusFailed, intPtr(3), "could not uninstall web, so demo is still active"},
+			fmt.Errorf("could not uninstall web, so demo is still active: %w", exit), store.StatusFailed, new(3), "could not uninstall web, so demo is still active"},
 		{"a command that could not start", live, live, toolchain.Result{}, errors.New("bash: not found"), store.StatusFailed, nil, "bash: not found"},
 		{"cancelled by the user", cancelled, cancelled, toolchain.Result{}, exit, store.StatusCancelled, nil, "cancelled by user"},
 		{"out of time", live, expired, toolchain.Result{}, exit, store.StatusTimedOut, nil, "timed out after 1m0s"},

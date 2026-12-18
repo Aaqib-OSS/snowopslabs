@@ -222,14 +222,13 @@ func classify(runCtx, timeoutCtx context.Context, timeout time.Duration, res too
 		return store.StatusCancelled, nil, "cancelled by user"
 
 	case runErr == nil:
-		return store.StatusSucceeded, intPtr(res.ExitCode), ""
+		return store.StatusSucceeded, new(res.ExitCode), ""
 	}
 
 	// The whole error, not only the exit it wraps: an operation that runs
 	// several commands explains what failed and what to do around it.
-	var exitErr *toolchain.ExitError
-	if errors.As(runErr, &exitErr) {
-		return store.StatusFailed, intPtr(exitErr.ExitCode), runErr.Error()
+	if exitErr, ok := errors.AsType[*toolchain.ExitError](runErr); ok {
+		return store.StatusFailed, new(exitErr.ExitCode), runErr.Error()
 	}
 	// Failed to start at all: missing binary, permission denied.
 	return store.StatusFailed, nil, runErr.Error()
@@ -259,5 +258,3 @@ func (e *Engine) finish(ctx context.Context, id, kind string, status store.Statu
 		}
 	}
 }
-
-func intPtr(i int) *int { return &i }
