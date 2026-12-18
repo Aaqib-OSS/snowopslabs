@@ -38,8 +38,21 @@ setup() {
 }
 
 teardown() {
-  # Removing the marker ends any load a test started from this machine.
+  # Removing the marker ends any load a test started from this machine. A loop
+  # in the middle of a request still writes to the stub log, so wait for it to
+  # exit before the stub dir goes, or rm races it and fails.
+  local pids="" pid f i
+  for f in "$LAB_STATE_DIR"/incident-load/*.pid; do
+    [ -f "$f" ] && pids="$pids $(cat "$f")"
+  done
   rm -rf "$LAB_STATE_DIR"
+  for pid in $pids; do
+    i=0
+    while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 50 ]; do
+      /bin/sleep 0.1
+      i=$((i + 1))
+    done
+  done
   stub_teardown
 }
 
