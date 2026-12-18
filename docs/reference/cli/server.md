@@ -227,10 +227,42 @@ Share `team.kubeconfig` with participants. It holds the cluster's admin
 credentials, so treat it like a password and delete it after the session.
 Each participant runs `export KUBECONFIG=$PWD/team.kubeconfig`.
 
-**4. Dashboards.** Lab hostnames end in `.localhost`, which every browser
-resolves to its own machine, so `grafana.<cluster>.localhost` works only on the
-lab machine. Participants reach Grafana and Prometheus with `kubectl
-port-forward` instead:
+**4. Dashboards.** Lab hostnames end in `.localhost` by default, which every
+browser resolves to its own machine, so `grafana.<cluster>.localhost` works
+only on the lab machine. To serve them on names that resolve on the network,
+set `DOMAIN_SUFFIX` in the lab's `.env` to a name under `sslip.io` that carries
+the lab machine's address, then run `labctl init`:
+
+```bash
+echo 'DOMAIN_SUFFIX=snowops.192.0.2.10.sslip.io' >> .env
+labctl init
+```
+
+`sslip.io` is a public DNS service that answers `grafana.snowops.192.0.2.10.sslip.io`
+with `192.0.2.10`, so participants need no hosts-file entries; `nip.io` works
+the same way. Both k3d and kind publish the ingress on every interface of the
+lab machine. `labctl init` moves a lab that already runs to the new names in
+place, and from then on the UI's dashboard links, scenario Explore pages and
+the links in Prometheus and Alertmanager alerts use them. Grafana's own links
+(share links, for example) follow after `labctl platform up monitoring/grafana`
+on a lab that existed before. The dashboards' Ingresses name the `traefik`
+class, so this needs the default `INGRESS_PROVIDER=traefik`.
+
+Some routers and company DNS servers refuse public answers that point at
+private addresses, so `sslip.io` names do not resolve there. On such a network,
+run `labctl hosts add` on the lab machine: it maps the names to the address
+they carry and prints the same line for participants to add to their own hosts
+file.
+
+Anyone who can reach the lab machine can then open every lab hostname, not
+only the dashboards. Grafana keeps its default `admin` / `admin` login unless
+you set `GRAFANA_ADMIN_PASSWORD` before installing it, Vault's dev server takes
+the root token `root` unless you set `VAULT_DEV_ROOT_TOKEN` before installing
+it, and the Chaos Mesh dashboard asks for no login and can start experiments.
+Use it on a network you trust.
+
+Without that, participants reach Grafana and Prometheus with `kubectl
+port-forward`:
 
 ```bash
 kubectl -n monitoring port-forward svc/grafana 3000:80

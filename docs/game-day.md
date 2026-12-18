@@ -245,6 +245,9 @@ These do not exist today. Plan around them:
 - The UI hides **Inject** and **Resolve** from participants, but the server is
   the check: a request from a participant still answers
   `403 this action requires the operator role`.
-- Grafana and the other lab dashboards are reached through `kubectl
-  port-forward`, because lab hostnames end in `.localhost` and resolve on the
-  lab machine only.
+- Lab hostnames end in `.localhost` and resolve on the lab machine only, so by
+  default Grafana and the other dashboards are reached through `kubectl
+  port-forward`. A `DOMAIN_SUFFIX` under `sslip.io` serves them on the network
+  instead ([step 4](reference/cli/server.md#running-a-shared-team-server)),
+  open to anyone who reaches the lab machine: nothing puts them behind the
+  team server's login.

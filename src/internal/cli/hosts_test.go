@@ -49,7 +49,7 @@ func TestMergeHosts(t *testing.T) {
 }
 
 func TestManagedHosts(t *testing.T) {
-	content := "127.0.0.1 localhost other.k3d.local\n" + buildBlock([]string{"a.k3d.local", "b.k3d.local"}) + "::1 localhost\n"
+	content := "127.0.0.1 localhost other.k3d.local\n" + buildBlock("127.0.0.1", []string{"a.k3d.local", "b.k3d.local"}) + "::1 localhost\n"
 	got := managedHosts(content)
 	if len(got) != 2 || !got["a.k3d.local"] || !got["b.k3d.local"] {
 		t.Errorf("managedHosts() = %v, want only the two managed hosts", got)
@@ -88,7 +88,7 @@ func TestPrintHostsSummary(t *testing.T) {
 }
 
 func TestComputeHostsContent(t *testing.T) {
-	block := buildBlock([]string{"grafana.k3d.local", "argocd.k3d.local"})
+	block := buildBlock("127.0.0.1", []string{"grafana.k3d.local", "argocd.k3d.local"})
 
 	tests := []struct {
 		name     string
@@ -110,7 +110,7 @@ func TestComputeHostsContent(t *testing.T) {
 		},
 		{
 			name:     "replace existing managed block",
-			existing: "127.0.0.1 localhost\n" + buildBlock([]string{"old.host"}),
+			existing: "127.0.0.1 localhost\n" + buildBlock("127.0.0.1", []string{"old.host"}),
 			block:    block,
 			want:     "127.0.0.1 localhost\n" + block,
 		},
@@ -141,7 +141,7 @@ func TestComputeHostsContent(t *testing.T) {
 // managed block returns the file to its original single-trailing-newline form,
 // and that a second add does not duplicate the block.
 func TestComputeHostsContent_AddRemoveRoundTrip(t *testing.T) {
-	block := buildBlock(mergeHosts("k3d.local", platformSubdomains, nil))
+	block := buildBlock("127.0.0.1", mergeHosts("k3d.local", platformSubdomains, nil))
 	base := "127.0.0.1 localhost\n255.255.255.255 broadcasthost\n"
 
 	added := computeHostsContent(base, block)
@@ -173,7 +173,7 @@ func TestWriteManagedHostsFile_Atomic(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	block := buildBlock(mergeHosts("k3d.local", platformSubdomains, nil))
+	block := buildBlock("127.0.0.1", mergeHosts("k3d.local", platformSubdomains, nil))
 	if err := writeManagedHostsFile(path, block); err != nil {
 		t.Fatalf("writeManagedHostsFile: %v", err)
 	}
@@ -206,6 +206,49 @@ func TestWriteManagedHostsFile_Atomic(t *testing.T) {
 		if strings.HasPrefix(e.Name(), ".snowops-hosts-") {
 			t.Errorf("leftover temp file: %s", e.Name())
 		}
+	}
+}
+
+// Some networks' DNS refuses public answers that point at private addresses,
+// so a lab under a wildcard DNS service still gets a block, mapping its names
+// to the address they carry: the line then works on other machines too.
+func TestHostsAddress(t *testing.T) {
+	tests := []struct {
+		suffix string
+		want   string
+	}{
+		{suffix: "snowops.192.0.2.10.sslip.io", want: "192.0.2.10"},
+		{suffix: "192.0.2.10.nip.io", want: "192.0.2.10"},
+		{suffix: "lab-192-0-2-10.sslip.io", want: "192.0.2.10"},
+		{suffix: "192-0-2-10.nip.io", want: "192.0.2.10"},
+		{suffix: "lab.sslip.io", want: "127.0.0.1"},
+		{suffix: "999.0.2.10.sslip.io", want: "127.0.0.1"},
+		{suffix: "sslip.io", want: "127.0.0.1"},
+		{suffix: "lab.192.0.2.10.example.com", want: "127.0.0.1"},
+		{suffix: "k3d.local", want: "127.0.0.1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.suffix, func(t *testing.T) {
+			if got := hostsAddress(&config.Config{DomainSuffix: tt.suffix}); got != tt.want {
+				t.Errorf("hostsAddress(%q) = %q, want %q", tt.suffix, got, tt.want)
+			}
+		})
+	}
+	if got := buildBlock("192.0.2.10", []string{"grafana.lab.192.0.2.10.sslip.io"}); !strings.Contains(got, "\n192.0.2.10 grafana.lab.192.0.2.10.sslip.io\n") {
+		t.Errorf("block does not map the host to the address it carries:\n%s", got)
+	}
+}
+
+func TestPrintWildcardNote(t *testing.T) {
+	var b bytes.Buffer
+	printWildcardNote(&b, "192.0.2.10", []string{"a.lab.192.0.2.10.sslip.io", "b.lab.192.0.2.10.sslip.io"})
+	if !strings.Contains(b.String(), "  192.0.2.10 a.lab.192.0.2.10.sslip.io b.lab.192.0.2.10.sslip.io\n") {
+		t.Errorf("note does not give the line for other machines:\n%s", b.String())
+	}
+	b.Reset()
+	printWildcardNote(&b, "127.0.0.1", []string{"a.lab.sslip.io"})
+	if strings.Contains(b.String(), "127.0.0.1") {
+		t.Errorf("a loopback line is no use on other machines:\n%s", b.String())
 	}
 }
 

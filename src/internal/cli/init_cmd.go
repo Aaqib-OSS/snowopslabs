@@ -94,7 +94,7 @@ func runInit(cmd *cobra.Command, args []string, lean bool) error {
 	if err := checkClusterHealthy(ctx, out); err != nil {
 		return err
 	}
-	if err := moveLegacyDomain(out); err != nil {
+	if err := moveDomain(out); err != nil {
 		return err
 	}
 	// Both checks go through Grafana, which a lean lab does not install.
@@ -255,7 +255,7 @@ func printPostInitHints(out io.Writer, lean bool) {
 	if cfg.HTTPPort != "" && cfg.HTTPPort != "80" {
 		fmt.Fprintf(out, "\nPort 80 was taken, so the lab's ingress listens on %s; every URL and check uses it.\n", cfg.HTTPPort)
 	}
-	if !cfg.ResolvesLocally() && !hostsBlockPresent() {
+	if cfg.NeedsHostsEntries() && !hostsBlockPresent() {
 		fmt.Fprintln(out, "\nTo open those URLs in your browser, add the lab hostnames to /etc/hosts")
 		fmt.Fprintln(out, "(one-time, needs sudo):  labctl hosts add")
 	}

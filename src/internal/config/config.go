@@ -52,9 +52,13 @@ type Config struct {
 	RegistryType        string
 	MonitoringNamespace string
 
-	// DomainSuffixPinned reports that the user set DOMAIN_SUFFIX in the
-	// environment or .env, so labctl never moves the lab to another suffix.
-	DomainSuffixPinned bool
+	// PinnedDomainSuffix is the DOMAIN_SUFFIX the user set in the environment
+	// or .env, empty when they set none. labctl init moves an existing lab to
+	// it and never to any other suffix.
+	PinnedDomainSuffix string
+	// RecordedDomainSuffix is the suffix the cluster record holds: the one the
+	// running lab's hostnames use. Empty before the runtime recorded one.
+	RecordedDomainSuffix string
 
 	// Provider selections
 	IngressProvider     string
@@ -126,7 +130,7 @@ func Load(projectRoot string) (*Config, error) {
 	// value, so .env wins over runtime.env.
 	fileVals := map[string]string{}
 	mergeEnvFile(fileVals, filepath.Join(projectRoot, ".env"))
-	cfg.DomainSuffixPinned = resolveEnv(fileVals, "DOMAIN_SUFFIX", "") != ""
+	cfg.PinnedDomainSuffix = resolveEnv(fileVals, "DOMAIN_SUFFIX", "")
 
 	// The profile selects which runtime.env to load and may itself be set in
 	// .env or the real environment.
@@ -156,7 +160,8 @@ func Load(projectRoot string) (*Config, error) {
 	// ports it bound, which differ from the configured ones when those are
 	// busy, and the domain suffix its hostnames use, which a lab keeps for its
 	// lifetime. The record overrides .env; only a real environment variable
-	// overrides the record.
+	// overrides the record. labctl init moves a lab whose record differs from
+	// a suffix set in .env or the environment, then the record holds it.
 	clusterVals := map[string]string{}
 	if path, err := ClusterStateFile(cfg.ClusterName); err == nil {
 		mergeEnvFile(clusterVals, path)
@@ -166,6 +171,7 @@ func Load(projectRoot string) (*Config, error) {
 			fileVals[k] = v
 		}
 	}
+	cfg.RecordedDomainSuffix = clusterVals["DOMAIN_SUFFIX"]
 	cfg.HTTPPort = resolveEnv(fileVals, "HTTP_PORT", "80")
 	cfg.HTTPSPort = resolveEnv(fileVals, "HTTPS_PORT", "443")
 	cfg.LabCPUs = resolveEnv(fileVals, "LAB_CPUS", "2")
@@ -621,6 +627,29 @@ func ClusterStateFile(clusterName string) (string, error) {
 // hosts-file entries: every browser and resolver maps *.localhost to loopback.
 func (c *Config) ResolvesLocally() bool {
 	return c.DomainSuffix == "localhost" || strings.HasSuffix(c.DomainSuffix, ".localhost")
+}
+
+// wildcardDNSSuffixes are public DNS services that answer a name with the
+// address written in it, e.g. grafana.lab.192.0.2.10.sslip.io -> 192.0.2.10.
+var wildcardDNSSuffixes = []string{"sslip.io", "nip.io"}
+
+// UsesWildcardDNS reports whether the lab's hostnames are under a wildcard DNS
+// service, which answers them with the address written in the name.
+func (c *Config) UsesWildcardDNS() bool {
+	for _, s := range wildcardDNSSuffixes {
+		if c.DomainSuffix == s || strings.HasSuffix(c.DomainSuffix, "."+s) {
+			return true
+		}
+	}
+	return false
+}
+
+// NeedsHostsEntries reports whether a browser needs /etc/hosts entries to
+// reach the lab's hostnames: false for *.localhost, and false for names under
+// a wildcard DNS service, which resolve to the lab machine's address anywhere
+// on the network whose DNS passes such answers on.
+func (c *Config) NeedsHostsEntries() bool {
+	return !c.ResolvesLocally() && !c.UsesWildcardDNS()
 }
 
 // LocalIngress reports whether lab hostnames are served on this machine's

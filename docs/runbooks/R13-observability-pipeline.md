@@ -18,7 +18,7 @@ read.
 - A cluster with the monitoring stack: `make init` then
   `labctl platform up monitoring/metrics monitoring/grafana`.
 - `go-api` deployed: `labctl app deploy go-api`.
-- Hostnames resolvable: the default `*.localhost` names need nothing; a lab on another suffix needs `labctl hosts add`.
+- Hostnames resolvable: the default `*.localhost` names and names under `sslip.io` or `nip.io` need nothing; a lab on another suffix needs `labctl hosts add`.
 
 ---
 

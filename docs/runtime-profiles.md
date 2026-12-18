@@ -73,11 +73,13 @@ the project root and receive configuration through the environment (golden rule
   binds `hostPort` 80/443 on that node
   ([R05](runbooks/R05-platform-components.md#helm-truths-this-repo-has-been-bitten-by)).
 - The record also holds the lab's **domain suffix**, which it keeps across
-  restarts. A lab still on a legacy default (`k3d.local`, `kind.local`) is moved
-  to `<cluster>.localhost` by `labctl init`: `runtimes/_lib/move-domain.sh`
-  rewrites the hosts of every Ingress, Traefik IngressRoute and cert-manager
-  Certificate, then the record. A `DOMAIN_SUFFIX` set in the environment or
-  `.env` is never moved.
+  restarts. `labctl init` moves a lab whose record differs from a
+  `DOMAIN_SUFFIX` set in the environment or `.env` to that suffix, and a lab
+  still on a legacy default (`k3d.local`, `kind.local`) with none set to
+  `<cluster>.localhost`: `runtimes/_lib/move-domain.sh` rewrites the hosts of
+  every Ingress, Traefik IngressRoute and cert-manager Certificate and the
+  `externalUrl` of Prometheus and Alertmanager, then the record. A suffix
+  under `sslip.io` or `nip.io` needs no hosts-file entries.
 
 ### The lab's own kubeconfig
 

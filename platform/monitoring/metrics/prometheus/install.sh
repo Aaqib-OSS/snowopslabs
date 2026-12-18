@@ -5,6 +5,8 @@ set -euo pipefail
 
 NAMESPACE="${MONITORING_NAMESPACE:-monitoring}"
 DOMAIN_SUFFIX="${DOMAIN_SUFFIX:-${CLUSTER_NAME:-snowops}.localhost}"
+# The suffix plus a non-default ingress port, which browser links need.
+URL_SUFFIX="${INGRESS_URL_SUFFIX:-$DOMAIN_SUFFIX}"
 KUBE_PROMETHEUS_STACK_VERSION="${KUBE_PROMETHEUS_STACK_VERSION:-89.2.0}"
 
 echo "Installing Prometheus Stack (prometheus-operator, kube-prometheus-stack, node-exporter, kube-state-metrics)..."
@@ -22,6 +24,10 @@ HELM_ARGS=(
   --namespace "$NAMESPACE"
   --create-namespace
   -f "$(dirname "$0")/values.yaml"
+  # Alert source links and Alertmanager's own links name the lab's hostnames,
+  # so they open from any machine that reaches the lab's ingress.
+  --set-string "prometheus.prometheusSpec.externalUrl=http://prometheus.${URL_SUFFIX}"
+  --set-string "alertmanager.alertmanagerSpec.externalUrl=http://alertmanager.${URL_SUFFIX}"
   --wait --timeout 5m
 )
 # Route lab-fault pages to an external webhook (Slack bridge, Teams, etc.)
