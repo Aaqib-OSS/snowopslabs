@@ -423,7 +423,7 @@ func TestAudit(t *testing.T) {
 		s := newStore(t)
 		base := time.Date(2026, 7, 26, 10, 0, 0, 0, time.UTC)
 		seedRun(t, s, "r")
-		if err := s.FinishRun(ctx, "r", StatusSucceeded, intPtr(0), "", base, time.Second); err != nil {
+		if err := s.FinishRun(ctx, "r", StatusSucceeded, new(0), "", base, time.Second); err != nil {
 			t.Fatalf("FinishRun: %v", err)
 		}
 		if err := s.Audit(ctx, AuditEntry{Action: "lab.up", RunID: "r"}); err != nil {

@@ -23,8 +23,6 @@ func newTestStore(t *testing.T) *store.Store {
 	return st
 }
 
-func intPtr(i int) *int { return &i }
-
 func TestWriteRunTable(t *testing.T) {
 	t.Run("an empty history says so rather than printing a bare header", func(t *testing.T) {
 		var out bytes.Buffer
@@ -116,8 +114,8 @@ func TestStreamRunLogs(t *testing.T) {
 			errText  string
 			want     string
 		}{
-			{"succeeded", store.StatusSucceeded, intPtr(0), "", "Succeeded in"},
-			{"failed", store.StatusFailed, intPtr(2), "boom", "exit 2"},
+			{"succeeded", store.StatusSucceeded, new(0), "", "Succeeded in"},
+			{"failed", store.StatusFailed, new(2), "boom", "exit 2"},
 			{"cancelled", store.StatusCancelled, nil, "cancelled by user", "Cancelled."},
 			{"timed out", store.StatusTimedOut, nil, "timed out after 5m0s", "Timed out"},
 		}
@@ -155,7 +153,7 @@ func TestStreamRunLogs(t *testing.T) {
 		if err := st.CreateRun(ctx, store.Run{ID: "r", Kind: "test"}); err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := st.FinishRun(ctx, "r", store.StatusSucceeded, intPtr(0), "", time.Now(), time.Second); err != nil {
+		if err := st.FinishRun(ctx, "r", store.StatusSucceeded, new(0), "", time.Now(), time.Second); err != nil {
 			t.Fatalf("FinishRun: %v", err)
 		}
 
@@ -176,7 +174,7 @@ func TestStreamRunLogs(t *testing.T) {
 		if _, err := st.AppendLogs(ctx, "r", []store.LogLine{{Text: "line"}}); err != nil {
 			t.Fatalf("AppendLogs: %v", err)
 		}
-		if err := st.FinishRun(ctx, "r", store.StatusSucceeded, intPtr(0), "", time.Now(), time.Second); err != nil {
+		if err := st.FinishRun(ctx, "r", store.StatusSucceeded, new(0), "", time.Now(), time.Second); err != nil {
 			t.Fatalf("FinishRun: %v", err)
 		}
 

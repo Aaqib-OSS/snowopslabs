@@ -101,8 +101,8 @@ func (c Context) Vars() map[string]string {
 func FieldNames() []string {
 	t := reflect.TypeFor[Context]()
 	out := make([]string, 0, t.NumField())
-	for i := range t.NumField() {
-		out = append(out, t.Field(i).Name)
+	for field := range t.Fields() {
+		out = append(out, field.Name)
 	}
 	return out
 }

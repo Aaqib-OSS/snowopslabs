@@ -37,8 +37,8 @@ func schemaTypes() []reflect.Type {
 			}
 			seen[t] = true
 			order = append(order, t)
-			for i := range t.NumField() {
-				walk(t.Field(i).Type)
+			for field := range t.Fields() {
+				walk(field.Type)
 			}
 		case reflect.Slice, reflect.Array:
 			walk(t.Elem())
@@ -57,8 +57,7 @@ func schemaFields() (fields, freeMaps map[string]bool) {
 	fields = map[string]bool{}
 	freeMaps = map[string]bool{}
 	for _, t := range schemaTypes() {
-		for i := range t.NumField() {
-			f := t.Field(i)
+		for f := range t.Fields() {
 			name, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
 			if name == "" || name == "-" {
 				continue

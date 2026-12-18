@@ -7,16 +7,14 @@ import (
 	"testing"
 )
 
-func ip(n int) *int { return &n }
-
 // paramScenario returns a scenario with the autoscaling knobs (min/max/threshold).
 func paramScenario() *Scenario {
 	return &Scenario{
 		Name: "autoscaling-under-load",
 		Parameters: []Parameter{
-			{Name: "MinReplicas", Default: "1", Type: "int", Min: ip(1), Max: ip(10), NotGreaterThan: "MaxReplicas"},
-			{Name: "MaxReplicas", Default: "6", Type: "int", Min: ip(1), Max: ip(10)},
-			{Name: "Threshold", Default: "25", Type: "int", Min: ip(1), Max: ip(500)},
+			{Name: "MinReplicas", Default: "1", Type: "int", Min: new(1), Max: new(10), NotGreaterThan: "MaxReplicas"},
+			{Name: "MaxReplicas", Default: "6", Type: "int", Min: new(1), Max: new(10)},
+			{Name: "Threshold", Default: "25", Type: "int", Min: new(1), Max: new(500)},
 		},
 	}
 }
