@@ -1,10 +1,12 @@
 #!/usr/bin/env bats
 # SPDX-License-Identifier: Apache-2.0
 #
-# install.sh runs from a clone: it installs the labctl release named by the
+# install.sh run from a clone installs the labctl release named by the
 # clone's LAB_VERSION, with no sudo, and records the clone so labctl finds it
-# from any directory. Releases are served from a local directory through
-# file:// URLs.
+# from any directory. Piped into sh outside a clone, it installs the latest
+# release and downloads the lab with `labctl get`. Releases are served from a
+# local directory through file:// URLs; curl's lookup of the latest release,
+# git and uname are stubbed.
 
 setup() {
   ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/../../.." && pwd)"
@@ -35,11 +37,24 @@ teardown() {
   rm -rf "$WORK"
 }
 
-# release <marker> publishes labctl 9.9.9, a script that prints marker.
+# release <marker> publishes labctl 9.9.9, a script that prints marker. Its
+# `get` downloads a lab to ~/snowopslabs and records it, unless
+# LABCTL_NO_GET=1 makes it a labctl from before `get` existed.
 release() {
   local stage="$WORK/stage" dir="$WORK/releases/download/v9.9.9"
   rm -rf "$stage" && mkdir -p "$stage" "$dir"
-  printf '#!/bin/sh\necho labctl %s\n' "$1" >"$stage/labctl"
+  cat >"$stage/labctl" <<STUB
+#!/bin/sh
+if [ "\${1:-}" = get ]; then
+  [ -z "\${LABCTL_NO_GET:-}" ] || { echo 'Error: unknown command "get" for "labctl"' >&2; exit 1; }
+  [ "\${2:-}" != --help ] || exit 0
+  mkdir -p "\$HOME/snowopslabs/scenarios" "\$HOME/snowopslabs/runtimes" "\$HOME/.snowops"
+  echo "\$HOME/snowopslabs" >"\$HOME/.snowops/lab-dir"
+  echo "Your lab is \$HOME/snowopslabs; labctl uses it from any directory."
+  exit 0
+fi
+echo labctl $1
+STUB
   chmod +x "$stage/labctl"
   tar -czf "$dir/$ARCHIVE" -C "$stage" .
   (cd "$dir" && { command -v sha256sum >/dev/null && sha256sum "$ARCHIVE" || shasum -a 256 "$ARCHIVE"; } >checksums.txt)
@@ -112,11 +127,147 @@ release() {
   [ "$("$HOME/.local/bin/labctl")" = "labctl v1" ]
 }
 
-@test "outside a clone it says where to run it" {
-  mkdir -p "$WORK/elsewhere" && cp "$ROOT/install.sh" "$WORK/elsewhere/"
-  run sh "$WORK/elsewhere/install.sh"
+# stubs puts curl (answering the latest-release lookup with $LATEST_URL), git
+# (recording its arguments, failing for a tag when GIT_NO_TAG=1) and uname
+# (reporting $UNAME_S) first on PATH.
+stubs() {
+  local real_curl real_s real_m
+  real_curl="$(command -v curl)"
+  real_s="$(uname -s)"
+  real_m="$(uname -m)"
+  mkdir -p "$WORK/stubs"
+  cat >"$WORK/stubs/curl" <<STUB
+#!/bin/sh
+case "\$*" in
+  *url_effective*)
+    echo "\$*" >"$WORK/latest-args"
+    echo "\${LATEST_URL:-https://github.com/snowops-oss/snowopslabs/releases/tag/v9.9.9}"
+    exit 0
+    ;;
+esac
+exec "$real_curl" "\$@"
+STUB
+  cat >"$WORK/stubs/git" <<STUB
+#!/bin/sh
+echo "\$*" >>"$WORK/git-args"
+case "\$*" in *"--branch v"*) [ -z "\${GIT_NO_TAG:-}" ] || exit 128 ;; esac
+for last; do :; done
+mkdir -p "\$last/scenarios" "\$last/runtimes" "\$last/config"
+echo "PROFILE=k3d" >"\$last/config/.env.example"
+STUB
+  cat >"$WORK/stubs/uname" <<STUB
+#!/bin/sh
+case "\$1" in
+  -s) echo "\${UNAME_S:-$real_s}" ;;
+  *) echo "$real_m" ;;
+esac
+STUB
+  chmod +x "$WORK/stubs/curl" "$WORK/stubs/git" "$WORK/stubs/uname"
+  export PATH="$WORK/stubs:$PATH"
+  export SNOWOPS_NO_LINK=1
+  mkdir -p "$WORK/elsewhere"
+}
+
+# piped runs install.sh the way `curl ... | sh` does, from a directory that is
+# not a clone.
+piped() {
+  run sh -c 'cd "$1" && sh <"$2"' _ "$WORK/elsewhere" "$ROOT/install.sh"
+}
+
+@test "piped outside a clone installs the latest release and downloads the lab with labctl get" {
+  stubs
+  release v1
+  piped
+  [ "$status" -eq 0 ]
+  [ "$(cat "$WORK/latest-args")" = "-fsSLI -o /dev/null -w %{url_effective} $SNOWOPS_RELEASE_URL/latest" ]
+  [[ "$output" == *"Downloading labctl 9.9.9"* ]] || false
+  [ "$("$HOME/.local/bin/labctl")" = "labctl v1" ]
+  [ "$(cat "$HOME/.snowops/lab-dir")" = "$HOME/snowopslabs" ]
+  [[ "$output" == *"Your lab is $HOME/snowopslabs; labctl uses it from any directory."* ]] || false
+  [ ! -e "$WORK/git-args" ]
+}
+
+@test "piped outside a clone ends with labctl start as the one next step" {
+  stubs
+  release v1
+  piped
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s\n' "$output" | grep -c '^Next:')" -eq 1 ]
+  [[ "$(printf '%s\n' "$output" | tail -1)" == "  labctl start "* ]] || false
+  [[ "$output" != *"labctl init"* ]] || false
+}
+
+@test "piped outside a clone puts the PATH hint before the next step" {
+  stubs
+  release v1
+  PATH="$WORK/stubs:/usr/bin:/bin:/usr/sbin:/sbin" piped
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"is not on your PATH"*"Next:"*"labctl start"* ]] || false
+}
+
+@test "SNOWOPS_VERSION picks the release outside a clone" {
+  stubs
+  release v1
+  SNOWOPS_VERSION=v9.9.9 LATEST_URL=https://example.invalid/releases/tag/v0.0.1 piped
+  [ "$status" -eq 0 ]
+  [ ! -e "$WORK/latest-args" ]
+  [ "$("$HOME/.local/bin/labctl")" = "labctl v1" ]
+}
+
+@test "a latest release it cannot read says to set SNOWOPS_VERSION" {
+  stubs
+  LATEST_URL=https://github.com/snowops-oss/snowopslabs/releases piped
   [ "$status" -ne 0 ]
-  [[ "$output" == *"run install.sh from your snowopslabs clone"* ]] || false
+  [[ "$output" == *"could not read the latest release"*"SNOWOPS_VERSION=X.Y.Z"* ]] || false
+  [ ! -e "$HOME/.local/bin/labctl" ]
+}
+
+@test "a labctl without get still gets the lab: install.sh clones the release itself" {
+  stubs
+  release v1
+  LABCTL_NO_GET=1 piped
+  [ "$status" -eq 0 ]
+  [ "$(cat "$WORK/git-args")" = "-c advice.detachedHead=false clone --branch v9.9.9 https://github.com/snowops-oss/snowopslabs.git $HOME/snowopslabs" ]
+  [ "$(cat "$HOME/.snowops/lab-dir")" = "$HOME/snowopslabs" ]
+  [ -f "$HOME/snowopslabs/.env" ]
+  [[ "$(printf '%s\n' "$output" | tail -1)" == "  labctl start "* ]] || false
+}
+
+@test "the clone falls back to stable when the release has no tag" {
+  stubs
+  release v1
+  LABCTL_NO_GET=1 GIT_NO_TAG=1 piped
+  [ "$status" -eq 0 ]
+  [ "$(tail -1 "$WORK/git-args")" = "-c advice.detachedHead=false clone --branch stable https://github.com/snowops-oss/snowopslabs.git $HOME/snowopslabs" ]
+  [ "$(cat "$HOME/.snowops/lab-dir")" = "$HOME/snowopslabs" ]
+}
+
+@test "the clone keeps a lab already in ~/snowopslabs" {
+  stubs
+  release v1
+  mkdir -p "$HOME/snowopslabs/scenarios" "$HOME/snowopslabs/runtimes"
+  LABCTL_NO_GET=1 piped
+  [ "$status" -eq 0 ]
+  [ ! -e "$WORK/git-args" ]
+  [[ "$output" == *"already holds a lab"* ]] || false
+  [ "$(cat "$HOME/.snowops/lab-dir")" = "$HOME/snowopslabs" ]
+}
+
+@test "piped on Windows outside WSL it says to use WSL2" {
+  stubs
+  UNAME_S=MINGW64_NT-10.0-19045 piped
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"run this inside WSL2 (Ubuntu), not in Windows directly"* ]] || false
+  [ ! -e "$HOME/.local/bin/labctl" ]
+}
+
+@test "a script copy outside a clone works the same as a pipe" {
+  stubs
+  release v1
+  cp "$ROOT/install.sh" "$WORK/elsewhere/"
+  run sh "$WORK/elsewhere/install.sh"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$HOME/.snowops/lab-dir")" = "$HOME/snowopslabs" ]
 }
 
 @test "a corrupt download is refused and the current labctl is untouched" {
