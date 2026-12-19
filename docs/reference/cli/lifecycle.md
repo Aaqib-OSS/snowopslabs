@@ -8,6 +8,7 @@ Building the lab, checking the machine, and reading back what labctl did.
 |---|---|
 | `labctl start [fault]` | Start here. From nothing to a first broken app to fix, with no choices: builds a lean lab if the cluster does not answer, deploys the app the fault needs, injects the fault and prints the brief. See [`start`](#start). |
 | `labctl open-link <url>` | Runs a `snowops://start/<fault>` link from a web page: shows the command, waits for Enter, then runs `labctl start <fault>`. `install.sh` registers it as the link handler. See [`open-link`](#open-link). |
+| `labctl get` | Download the lab to `~/snowopslabs` (or `--dir`) and record it, so labctl finds it from any directory. See [`get`](#get). |
 | `labctl init` | Install tools, start Docker at the lab's size, check Docker's resources, create the cluster, install the platform, then check the cluster is healthy. A lab still on the old `*.k3d.local` or `*.kind.local` hostnames moves to `*.localhost` in place. Safe to re-run: it is also how the lab comes back after a reboot. `labctl init --lean` builds a lighter lab: the cluster and ingress only, with no metrics stack and no Grafana (see [Lean lab](#lean-lab)). |
 | `labctl teardown` | Deactivate scenarios and incidents, destroy apps, remove the platform, delete the cluster. |
 | `labctl reset` | `teardown` followed by `init`. |
@@ -33,6 +34,31 @@ It prints four numbered steps, and every step is safe to re-run:
 
 The longer route, with the same result, is `labctl init --lean`,
 `labctl app deploy <app>` and `labctl incident inject <fault>`.
+
+With no lab on the machine, `start` asks first:
+`No lab found on this machine. Download it to ~/snowopslabs now? [Y/n]`.
+Enter or `y` runs [`get`](#get) and carries on with step 1. `--yes` (`-y`)
+downloads without asking. Without a terminal and without `--yes`, `start`
+stops with the `could not find your lab` message. Every other command keeps
+that message and never downloads anything.
+
+### `get`
+
+`labctl get [--dir <folder>]` downloads the lab and records it in
+`~/.snowops/lab-dir`, the file `install.sh` writes, so labctl finds it from
+any directory. `install.sh` runs it when piped into `sh` outside a clone.
+
+- It runs `git clone --branch v<labctl version>` of
+  `https://github.com/snowops-oss/snowopslabs.git` into `~/snowopslabs`, or
+  the folder `--dir` names. A development build of labctl, or a version with
+  no tag, clones the `stable` branch instead.
+- The folder is a normal clone: upgrade it with `git merge origin/stable`,
+  then `./install.sh` in it for the matching labctl.
+- A folder that already holds a lab is recorded as it is, and nothing is
+  downloaded. A folder that holds anything else is refused.
+- A new lab gets its `.env` from `config/.env.example`, as `install.sh` does.
+- Without `git`, it stops and prints the command that installs it:
+  `xcode-select --install` on macOS, `sudo apt install git` on Ubuntu and WSL.
 
 ### `open-link`
 

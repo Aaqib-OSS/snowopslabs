@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package labget downloads the lab: a git clone of the release that matches
+// labctl, recorded so labctl finds it from any directory.
+package labget
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/snowops-oss/snowopslabs/internal/config"
+	"github.com/snowops-oss/snowopslabs/internal/toolchain"
+)
+
+// RepoURL is the repository the lab is cloned from.
+const RepoURL = "https://github.com/snowops-oss/snowopslabs.git"
+
+// StableBranch always points at the latest published release.
+const StableBranch = "stable"
+
+// cloneTimeout bounds one clone, which downloads the whole repository.
+const cloneTimeout = 15 * time.Minute
+
+// Options says where the lab goes and which release it is.
+type Options struct {
+	// Dir is the folder the lab is cloned into.
+	Dir string
+	// Version is the release of this labctl ("1.14.0"), or "" for a
+	// development build, which gets the stable branch.
+	Version string
+	// RepoURL overrides RepoURL.
+	RepoURL string
+	// GOOS picks the git install command printed when git is missing.
+	GOOS string
+	// Out gets labctl's own messages and Err gets git's progress. Nil
+	// discards them.
+	Out, Err io.Writer
+}
+
+// Result is the lab Get left recorded.
+type Result struct {
+	Dir string
+	// Ref is the tag or branch cloned, "" when Dir already held a lab.
+	Ref string
+	// Existed is true when Dir already held a lab and nothing was cloned.
+	Existed bool
+}
+
+// Refs is what Get tries to clone, in order: the release's tag, then stable.
+func Refs(version string) []string {
+	version = strings.TrimPrefix(version, "v")
+	if version == "" {
+		return []string{StableBranch}
+	}
+	return []string{"v" + version, StableBranch}
+}
+
+// Get clones the lab into o.Dir unless it already holds one, then records it.
+func Get(ctx context.Context, r toolchain.Runner, o Options) (Result, error) {
+	out, errOut := orDiscard(o.Out), orDiscard(o.Err)
+	dir, err := filepath.Abs(o.Dir)
+	if err != nil {
+		return Result{}, fmt.Errorf("resolving %s: %w", o.Dir, err)
+	}
+	res := Result{Dir: dir}
+
+	switch {
+	case config.IsLab(dir):
+		res.Existed = true
+		fmt.Fprintf(out, "%s already holds a lab, so nothing is downloaded.\n", dir)
+	case !isEmptyOrMissing(dir):
+		return Result{}, fmt.Errorf("%s already exists and is not a lab (it has no scenarios/ and runtimes/).\n"+
+			"Move it away, or put the lab in another folder: labctl get --dir <folder>", dir)
+	default:
+		if res.Ref, err = clone(ctx, r, o, dir, out, errOut); err != nil {
+			return Result{}, err
+		}
+	}
+
+	if err := config.RecordLab(dir); err != nil {
+		return Result{}, err
+	}
+	copyEnvExample(dir)
+	fmt.Fprintf(out, "Your lab is %s; labctl uses it from any directory.\n", dir)
+	return res, nil
+}
+
+// clone runs git clone for each of Refs in turn, moving on only when the
+// remote has no such ref, and returns the ref it cloned.
+func clone(ctx context.Context, r toolchain.Runner, o Options, dir string, out, errOut io.Writer) (string, error) {
+	git, err := r.LookPath("git")
+	if err != nil {
+		return "", GitMissing(o.GOOS)
+	}
+	url := o.RepoURL
+	if url == "" {
+		url = RepoURL
+	}
+	ctx, cancel := context.WithTimeout(ctx, cloneTimeout)
+	defer cancel()
+
+	refs := Refs(o.Version)
+	for i, ref := range refs {
+		fmt.Fprintf(out, "Downloading the lab (%s) to %s...\n", ref, dir)
+		// One writer for both streams, so the process writes it from one
+		// goroutine.
+		var stderr bytes.Buffer
+		w := io.MultiWriter(errOut, &stderr)
+		_, err := r.Run(ctx, toolchain.Command{
+			Path: git,
+			// The tag is checked out detached; git's advice about that is
+			// noise for someone who only wants the lab.
+			Args:   []string{"-c", "advice.detachedHead=false", "clone", "--branch", ref, url, dir},
+			Stdout: w,
+			Stderr: w,
+		})
+		switch {
+		case err == nil:
+			return ref, nil
+		case ctx.Err() != nil:
+			return "", fmt.Errorf("downloading the lab: %w; run labctl get again to retry", ctx.Err())
+		case i+1 < len(refs) && strings.Contains(stderr.String(), "not found in upstream"):
+			fmt.Fprintf(out, "%s is not published, so the latest release (%s) is downloaded instead.\n", ref, refs[i+1])
+		default:
+			return "", fmt.Errorf("downloading the lab from %s failed: %w.\n"+
+				"Check your connection, then run labctl get again", url, err)
+		}
+	}
+	return "", errors.New("no ref to clone")
+}
+
+// GitMissing is the error for a machine without git, with the command that
+// installs it there.
+func GitMissing(goos string) error {
+	fix := "sudo apt install git (Ubuntu, Debian and WSL; other distros: their package manager, such as sudo dnf install git)"
+	if goos == "darwin" {
+		fix = "xcode-select --install (or, with Homebrew: brew install git)"
+	}
+	return fmt.Errorf("git is not installed, and labctl needs it to download the lab.\n"+
+		"Install it with: %s\nthen run the same labctl command again", fix)
+}
+
+// isEmptyOrMissing reports whether git can clone into dir.
+func isEmptyOrMissing(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	return err == nil && len(entries) == 0
+}
+
+// copyEnvExample gives a new lab its .env from config/.env.example, as
+// install.sh does, and keeps one the user already has.
+func copyEnvExample(dir string) {
+	env := filepath.Join(dir, ".env")
+	if _, err := os.Stat(env); err == nil {
+		return
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "config", ".env.example")) //nolint:gosec // dir is the lab the user chose
+	if err != nil {
+		return
+	}
+	_ = os.WriteFile(env, data, 0o644) //nolint:gosec // .env is the user's own config, read like any project file
+}
+
+func orDiscard(w io.Writer) io.Writer {
+	if w == nil {
+		return io.Discard
+	}
+	return w
+}

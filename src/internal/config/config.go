@@ -330,7 +330,10 @@ func ListApps(projectRoot string) ([]string, error) {
 // ErrNoLab means no lab was found: the working directory is not inside a
 // clone, SNOWOPS_LAB_DIR is unset and install.sh has recorded none.
 var ErrNoLab = errors.New("could not find your lab (a snowopslabs clone, with scenarios/ and runtimes/).\n" +
-	"Clone it and run its installer, which also lets labctl find it from any directory:\n" +
+	"Download it to ~/snowopslabs, which also lets labctl find it from any directory:\n" +
+	"  labctl get\n" +
+	"  labctl start\n" +
+	"Or clone it yourself and run its installer:\n" +
 	"  git clone --branch stable https://github.com/snowops-oss/snowopslabs.git\n" +
 	"  cd snowopslabs && ./install.sh\n" +
 	"Or run labctl inside a clone, set SNOWOPS_LAB_DIR=<clone>, or pass --project-dir <clone>")
@@ -409,6 +412,25 @@ func LabDirFile() (string, error) {
 	}
 	return filepath.Join(home, "lab-dir"), nil
 }
+
+// RecordLab records dir in LabDirFile as the lab labctl uses outside a clone.
+// install.sh writes the same file, as a single line holding the path.
+func RecordLab(dir string) error {
+	file, err := LabDirFile()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
+		return fmt.Errorf("creating %s: %w", filepath.Dir(file), err)
+	}
+	if err := os.WriteFile(file, []byte(dir+"\n"), 0o600); err != nil {
+		return fmt.Errorf("recording the lab in %s: %w", file, err)
+	}
+	return nil
+}
+
+// IsLab reports whether dir holds the lab content (scenarios/ and runtimes/).
+func IsLab(dir string) bool { return isContentRoot(dir) }
 
 // LabVersion is the release the lab at root belongs to, from its committed
 // LAB_VERSION file, or "" when the file is missing.
