@@ -48,12 +48,12 @@ that message and never downloads anything.
 `~/.snowops/lab-dir`, the file `install.sh` writes, so labctl finds it from
 any directory. `install.sh` runs it when piped into `sh` outside a clone.
 
-- It runs `git clone --branch v<labctl version>` of
+- It runs `git clone --branch stable` of
   `https://github.com/snowops-oss/snowopslabs.git` into `~/snowopslabs`, or
-  the folder `--dir` names. A development build of labctl, or a version with
-  no tag, clones the `stable` branch instead.
-- The folder is a normal clone: upgrade it with `git merge origin/stable`,
-  then `./install.sh` in it for the matching labctl.
+  the folder `--dir` names. `stable` is the latest release.
+- The folder is a normal clone on the `stable` branch: upgrade it with
+  `git pull` (or `git merge origin/stable`), then `./install.sh` in it for
+  the matching labctl. A labctl older than the lab says so on every command.
 - A folder that already holds a lab is recorded as it is, and nothing is
   downloaded. A folder that holds anything else is refused.
 - A new lab gets its `.env` from `config/.env.example`, as `install.sh` does.

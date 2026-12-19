@@ -37,7 +37,7 @@ var (
 var getCmd = &cobra.Command{
 	Use:   "get",
 	Short: "Download the lab to ~/snowopslabs",
-	Long: `Downloads the lab (a git clone of the release that matches this labctl) to
+	Long: `Downloads the lab (a git clone of the stable branch, the latest release) to
 ~/snowopslabs, or the folder --dir names, and records it so labctl finds it
 from any directory. A folder that already holds a lab is recorded as it is.
 
@@ -67,15 +67,10 @@ func defaultLabDir() (string, error) {
 	return filepath.Join(home, labDirName), nil
 }
 
-// getLab downloads the lab release this labctl belongs to into dir, or the
-// stable branch for a development build, and records it.
+// getLab downloads the lab into dir and records it.
 func getLab(cmd *cobra.Command, dir string) error {
-	version := strings.TrimPrefix(cmd.Root().Version, "v")
-	if isDevBuild(version) {
-		version = ""
-	}
 	_, err := labget.Get(cmd.Context(), toolchain.NewExec(), labget.Options{
-		Dir: dir, Version: version, RepoURL: labRepoURL, GOOS: runtime.GOOS,
+		Dir: dir, RepoURL: labRepoURL, GOOS: runtime.GOOS,
 		Out: cmd.OutOrStdout(), Err: cmd.ErrOrStderr(),
 	})
 	return err

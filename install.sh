@@ -6,7 +6,8 @@
 #   curl -fsSL https://labs.snowops.net/install.sh | sh
 #
 # Outside a clone it installs the latest labctl release, then downloads the
-# lab to ~/snowopslabs with `labctl get`, which records it.
+# lab (the stable branch, the latest release) to ~/snowopslabs with
+# `labctl get`, which records it.
 #
 #   git clone --branch stable https://github.com/snowops-oss/snowopslabs.git
 #   cd snowopslabs && ./install.sh
@@ -192,10 +193,14 @@ from_clone() {
   say "Your lab is $LAB_DIR; labctl uses it from any directory."
   show_path_hint
   register_link "$os"
+  next_step
+}
+
+# next_step prints the one command to run next.
+next_step() {
   say ""
   say "Next:"
-  say "  labctl init    # build the lab: tools, Docker, cluster, platform (about 5-10 minutes)"
-  say "  labctl ui      # open the dashboard at http://localhost:3939"
+  say "  labctl start    # builds the lab and gives you a broken app to fix (about 5-10 minutes)"
 }
 
 # git_fix is the command that installs git on this machine.
@@ -238,16 +243,15 @@ latest_version() {
   esac
 }
 
-# clone_lab clones release <version> (or stable) to ~/snowopslabs and
-# records it, for a labctl too old to have `labctl get`.
+# clone_lab clones the stable branch to ~/snowopslabs and records it, for a
+# labctl too old to have `labctl get`.
 clone_lab() {
   dir="$HOME/snowopslabs"
   if [ -d "$dir/scenarios" ] && [ -d "$dir/runtimes" ]; then
     say "$dir already holds a lab, so nothing is downloaded."
   else
-    say "Downloading the lab (v$1) to $dir..."
-    git -c advice.detachedHead=false clone --branch "v$1" "$REPO_URL" "$dir" </dev/null ||
-      git -c advice.detachedHead=false clone --branch stable "$REPO_URL" "$dir" </dev/null ||
+    say "Downloading the lab (the latest release) to $dir..."
+    git clone --branch stable "$REPO_URL" "$dir" </dev/null ||
       fail "could not download the lab from $REPO_URL to $dir. Check your connection, then run this again"
   fi
   mkdir -p "$STATE_HOME"
@@ -271,15 +275,13 @@ standalone() {
   if "$BIN_DIR/labctl" get --help >/dev/null 2>&1 </dev/null; then
     "$BIN_DIR/labctl" get </dev/null || fail "could not download the lab. Run labctl get to try again"
   else
-    clone_lab "$version"
+    clone_lab
   fi
   LAB_DIR="$(cat "$STATE_HOME/lab-dir")"
 
   show_path_hint
   register_link "$os"
-  say ""
-  say "Next:"
-  say "  labctl start    # builds the lab and gives you a broken app to fix (about 5-10 minutes)"
+  next_step
 }
 
 main() {

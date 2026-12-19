@@ -67,7 +67,10 @@ STUB
   [ "$("$HOME/.local/bin/labctl")" = "labctl v1" ]
   [ "$(cat "$HOME/.snowops/lab-dir")" = "$CLONE" ]
   [ -f "$CLONE/.env" ]
-  [[ "$output" == *"labctl init"* ]] || false
+  [ "$(printf '%s\n' "$output" | tail -1)" = "  labctl start    # builds the lab and gives you a broken app to fix (about 5-10 minutes)" ]
+  [ "$(printf '%s\n' "$output" | grep -c '^Next:')" -eq 1 ]
+  [[ "$output" != *"labctl init"* ]] || false
+  [[ "$output" != *"labctl ui"* ]] || false
 }
 
 @test "registers labctl for snowops:// links by its absolute path" {
@@ -90,7 +93,7 @@ STUB
   [ "$status" -eq 0 ]
   [[ "$output" == *"Could not register snowops:// links; the lab works without them."* ]] || false
   [ "$("$HOME/.local/bin/labctl")" = "labctl v1" ]
-  [[ "$output" == *"labctl init"* ]] || false
+  [[ "$(printf '%s\n' "$output" | tail -1)" == "  labctl start "* ]] || false
 }
 
 @test "works when run from another directory" {
@@ -128,7 +131,7 @@ STUB
 }
 
 # stubs puts curl (answering the latest-release lookup with $LATEST_URL), git
-# (recording its arguments, failing for a tag when GIT_NO_TAG=1) and uname
+# (recording its arguments) and uname
 # (reporting $UNAME_S) first on PATH.
 stubs() {
   local real_curl real_s real_m
@@ -150,7 +153,6 @@ STUB
   cat >"$WORK/stubs/git" <<STUB
 #!/bin/sh
 echo "\$*" >>"$WORK/git-args"
-case "\$*" in *"--branch v"*) [ -z "\${GIT_NO_TAG:-}" ] || exit 128 ;; esac
 for last; do :; done
 mkdir -p "\$last/scenarios" "\$last/runtimes" "\$last/config"
 echo "PROFILE=k3d" >"\$last/config/.env.example"
@@ -222,24 +224,15 @@ piped() {
   [ ! -e "$HOME/.local/bin/labctl" ]
 }
 
-@test "a labctl without get still gets the lab: install.sh clones the release itself" {
+@test "a labctl without get still gets the lab: install.sh clones stable itself" {
   stubs
   release v1
   LABCTL_NO_GET=1 piped
   [ "$status" -eq 0 ]
-  [ "$(cat "$WORK/git-args")" = "-c advice.detachedHead=false clone --branch v9.9.9 https://github.com/snowops-oss/snowopslabs.git $HOME/snowopslabs" ]
+  [ "$(cat "$WORK/git-args")" = "clone --branch stable https://github.com/snowops-oss/snowopslabs.git $HOME/snowopslabs" ]
   [ "$(cat "$HOME/.snowops/lab-dir")" = "$HOME/snowopslabs" ]
   [ -f "$HOME/snowopslabs/.env" ]
   [[ "$(printf '%s\n' "$output" | tail -1)" == "  labctl start "* ]] || false
-}
-
-@test "the clone falls back to stable when the release has no tag" {
-  stubs
-  release v1
-  LABCTL_NO_GET=1 GIT_NO_TAG=1 piped
-  [ "$status" -eq 0 ]
-  [ "$(tail -1 "$WORK/git-args")" = "-c advice.detachedHead=false clone --branch stable https://github.com/snowops-oss/snowopslabs.git $HOME/snowopslabs" ]
-  [ "$(cat "$HOME/.snowops/lab-dir")" = "$HOME/snowopslabs" ]
 }
 
 @test "the clone keeps a lab already in ~/snowopslabs" {

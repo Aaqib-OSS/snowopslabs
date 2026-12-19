@@ -53,9 +53,10 @@ func git(t *testing.T, dir string, args ...string) {
 	}
 }
 
-// bareLab is a local repository shaped like the lab, with a stable branch
-// and the tags given, as the published repository has.
-func bareLab(t *testing.T, tags ...string) string {
+// bareLab is a local repository shaped like the lab, as the published one
+// is: a stable branch with a release tag, and a main branch, the default,
+// one commit ahead.
+func bareLab(t *testing.T) string {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
@@ -73,9 +74,13 @@ func bareLab(t *testing.T, tags ...string) string {
 	git(t, src, "init", "-q", "-b", StableBranch)
 	git(t, src, "add", ".")
 	git(t, src, "commit", "-qm", "lab")
-	for _, tag := range tags {
-		git(t, src, "tag", tag)
+	git(t, src, "tag", "-a", "-m", "release", "v1.14.0")
+	git(t, src, "checkout", "-q", "-b", "main")
+	if err := os.WriteFile(filepath.Join(src, "ON_MAIN"), nil, 0o600); err != nil {
+		t.Fatal(err)
 	}
+	git(t, src, "add", ".")
+	git(t, src, "commit", "-qm", "development")
 	bare := filepath.Join(t.TempDir(), "lab.git")
 	cmd := exec.Command("git", "clone", "-q", "--bare", src, bare) //nolint:gosec // test fixture
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -84,50 +89,40 @@ func bareLab(t *testing.T, tags ...string) string {
 	return bare
 }
 
-// A real clone: the release tag when it is published, else stable, and the
-// lab is recorded and has its .env.
-func TestGet_ClonesTheRelease(t *testing.T) {
-	tests := []struct {
-		name, version string
-		tags          []string
-		wantRef       string
-		wantSaid      string
-	}{
-		{name: "the release tag", version: "1.14.0", tags: []string{"v1.14.0"}, wantRef: "v1.14.0"},
-		{name: "a tag that is not published", version: "1.15.0", tags: []string{"v1.14.0"}, wantRef: StableBranch,
-			wantSaid: "v1.15.0 is not published, so the latest release (stable) is downloaded instead."},
-		{name: "a development build", version: "", tags: []string{"v1.14.0"}, wantRef: StableBranch},
+// A real clone: the stable branch, checked out as a branch (not a detached
+// tag), recorded, with its .env.
+func TestGet_ClonesStable(t *testing.T) {
+	file := isolate(t)
+	dir := filepath.Join(t.TempDir(), "snowopslabs")
+	var out, progress bytes.Buffer
+	res, err := Get(t.Context(), toolchain.NewExec(), Options{Dir: dir, RepoURL: bareLab(t), Out: &out, Err: &progress})
+	if err != nil {
+		t.Fatalf("Get: %v\n%s%s", err, out.String(), progress.String())
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			file := isolate(t)
-			dir := filepath.Join(t.TempDir(), "snowopslabs")
-			var out bytes.Buffer
-			res, err := Get(t.Context(), toolchain.NewExec(), Options{
-				Dir: dir, Version: tt.version, RepoURL: bareLab(t, tt.tags...), Out: &out,
-			})
-			if err != nil {
-				t.Fatalf("Get: %v\n%s", err, out.String())
-			}
-			if res.Ref != tt.wantRef || res.Existed || res.Dir != dir {
-				t.Errorf("Get = %+v, want ref %s in %s", res, tt.wantRef, dir)
-			}
-			if got := recorded(t, file); got != dir {
-				t.Errorf("recorded %q, want %q", got, dir)
-			}
-			if _, err := os.Stat(filepath.Join(dir, "scenarios", "a.yaml")); err != nil {
-				t.Errorf("the lab content is not there: %v", err)
-			}
-			if data, _ := os.ReadFile(filepath.Join(dir, ".env")); string(data) != "PROFILE=k3d\n" {
-				t.Errorf(".env = %q, want a copy of config/.env.example", data)
-			}
-			for _, want := range []string{"Downloading the lab (" + tt.wantRef + ") to " + dir, tt.wantSaid,
-				"Your lab is " + dir + "; labctl uses it from any directory."} {
-				if !strings.Contains(out.String(), want) {
-					t.Errorf("output lacks %q:\n%s", want, out.String())
-				}
-			}
-		})
+	if res.Existed || res.Dir != dir {
+		t.Errorf("Get = %+v, want a new lab in %s", res, dir)
+	}
+	head, err := exec.Command("git", "-C", dir, "symbolic-ref", "--short", "HEAD").Output() //nolint:gosec // test fixture
+	if err != nil || strings.TrimSpace(string(head)) != StableBranch {
+		t.Errorf("the lab is on %q (%v), want the stable branch", head, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ON_MAIN")); err == nil {
+		t.Error("the lab is main, not stable")
+	}
+	if got := recorded(t, file); got != dir {
+		t.Errorf("recorded %q, want %q", got, dir)
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, ".env")); string(data) != "PROFILE=k3d\n" {
+		t.Errorf(".env = %q, want a copy of config/.env.example", data)
+	}
+	for _, want := range []string{"Downloading the lab (the latest release) to " + dir,
+		"Your lab is " + dir + "; labctl uses it from any directory."} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out.String())
+		}
+	}
+	if strings.Contains(progress.String(), "not a commit") || strings.Contains(progress.String(), "detached") {
+		t.Errorf("git warned about the checkout:\n%s", progress.String())
 	}
 }
 
@@ -144,11 +139,11 @@ func TestGet_ExistingLab(t *testing.T) {
 	}
 	f := toolchain.NewFake()
 	var out bytes.Buffer
-	res, err := Get(t.Context(), f, Options{Dir: dir, Version: "1.14.0", Out: &out})
+	res, err := Get(t.Context(), f, Options{Dir: dir, Out: &out})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.Existed || res.Ref != "" {
+	if !res.Existed {
 		t.Errorf("Get = %+v, want the existing lab", res)
 	}
 	if len(f.Calls()) != 0 {
@@ -190,7 +185,7 @@ func TestGet_Refused(t *testing.T) {
 				return toolchain.NewFake().WhenArgsContainStderr("clone", "", "fatal: unable to access", 128)
 			},
 			wantErr: []string{"downloading the lab from " + RepoURL + " failed", "fatal: unable to access", "run labctl get again"}},
-		{name: "stable missing as well",
+		{name: "no stable branch",
 			fake: func() *toolchain.Fake {
 				return toolchain.NewFake().WhenArgsContainStderr("clone", "", "fatal: Remote branch x not found in upstream origin", 128)
 			},
@@ -203,7 +198,7 @@ func TestGet_Refused(t *testing.T) {
 			if dir == "" {
 				dir = filepath.Join(t.TempDir(), "snowopslabs")
 			}
-			_, err := Get(t.Context(), tt.fake(), Options{Dir: dir, Version: "1.14.0", GOOS: tt.goos})
+			_, err := Get(t.Context(), tt.fake(), Options{Dir: dir, GOOS: tt.goos})
 			if err == nil {
 				t.Fatal("Get succeeded")
 			}
@@ -219,26 +214,17 @@ func TestGet_Refused(t *testing.T) {
 	}
 }
 
-// The clone command: the release tag, then stable when the tag is not
-// published, from the repository given.
-func TestGet_FallsBackToStable(t *testing.T) {
+// The clone command is the stable branch of the repository, into the folder.
+func TestGet_CloneCommand(t *testing.T) {
 	isolate(t)
 	dir := filepath.Join(t.TempDir(), "lab")
-	f := toolchain.NewFake().
-		WhenArgsContainStderr("--branch v1.15.0", "", "fatal: Remote branch v1.15.0 not found in upstream origin", 128)
-	res, err := Get(t.Context(), f, Options{Dir: dir, Version: "v1.15.0"})
-	if err != nil {
+	f := toolchain.NewFake()
+	if _, err := Get(t.Context(), f, Options{Dir: dir}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{
-		"/usr/bin/git -c advice.detachedHead=false clone --branch v1.15.0 " + RepoURL + " " + dir,
-		"/usr/bin/git -c advice.detachedHead=false clone --branch stable " + RepoURL + " " + dir,
-	}
+	want := []string{"/usr/bin/git clone --branch stable " + RepoURL + " " + dir}
 	if got := f.CallStrings(); !slices.Equal(got, want) {
 		t.Errorf("calls = %q, want %q", got, want)
-	}
-	if res.Ref != StableBranch {
-		t.Errorf("ref = %q, want stable", res.Ref)
 	}
 }
 
@@ -263,28 +249,16 @@ func TestGet_Context(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			file := isolate(t)
 			f := toolchain.NewFake().WhenArgsContainBlock("clone", time.Minute)
-			_, err := Get(tt.ctx(t), f, Options{Dir: filepath.Join(t.TempDir(), "lab"), Version: "1.14.0"})
+			_, err := Get(tt.ctx(t), f, Options{Dir: filepath.Join(t.TempDir(), "lab")})
 			if !errors.Is(err, tt.want) || !strings.Contains(err.Error(), "run labctl get again") {
 				t.Fatalf("err = %v, want %v with the retry", err, tt.want)
 			}
 			if len(f.Calls()) > 1 {
-				t.Errorf("calls = %q, want no fallback after the download stopped", f.CallStrings())
+				t.Errorf("calls = %q, want at most the one clone", f.CallStrings())
 			}
 			if _, statErr := os.Stat(file); statErr == nil {
 				t.Error("a lab was recorded although the download stopped")
 			}
 		})
-	}
-}
-
-func TestRefs(t *testing.T) {
-	for version, want := range map[string][]string{
-		"1.14.0":  {"v1.14.0", "stable"},
-		"v1.14.0": {"v1.14.0", "stable"},
-		"":        {"stable"},
-	} {
-		if got := Refs(version); !slices.Equal(got, want) {
-			t.Errorf("Refs(%q) = %q, want %q", version, got, want)
-		}
 	}
 }
