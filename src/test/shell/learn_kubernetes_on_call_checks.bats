@@ -48,7 +48,7 @@ challenge() {
 @test "an incident step fails when the incident was never run" {
   run bash "$CHECKS/oom-kill.sh"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"labctl incident inject oom-kill"* ]]
+  [[ "$output" == *"labctl incident inject oom-kill"* ]] || false
 }
 
 @test "an incident step passes when its last run was fixed by hand" {
@@ -61,7 +61,7 @@ challenge() {
   incident oom-kill auto
   run bash "$CHECKS/oom-kill.sh"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"labctl incident resolve"* ]]
+  [[ "$output" == *"labctl incident resolve"* ]] || false
 }
 
 @test "an older fix does not pass an incident that was run again and undone" {
@@ -86,7 +86,7 @@ challenge() {
 @test "the challenge step fails when it was never run, or its last run did not pass" {
   run bash "$CHECKS/on-call-shift.sh"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"labctl challenge start on-call-shift"* ]]
+  [[ "$output" == *"labctl challenge start on-call-shift"* ]] || false
 
   challenge on-call-shift passed
   challenge on-call-shift failed
