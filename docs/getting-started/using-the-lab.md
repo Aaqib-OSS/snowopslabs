@@ -9,7 +9,8 @@ the guide for your OS.
 
 | You want to… | Run |
 |---|---|
-| Go from nothing to a first broken app to fix | `labctl start [fault]`: builds a lean lab if there is none, deploys the app, injects the fault (default `crashloop-bad-config`) and prints how to begin. Safe to re-run |
+| Go from nothing to a first broken app to fix | `labctl start [incident]`: builds a lean lab if there is none, deploys the app, starts the incident (default `crashloop-bad-config`) and prints how to begin. Safe to re-run |
+| Take the next incidents in order, after your first fix | `labctl learn start kubernetes-on-call`, then `labctl learn next kubernetes-on-call` after each step ([After your first fix](#after-your-first-fix)) |
 | Bring the lab back after a reboot | `labctl init`: it starts Docker, restarts the cluster and waits for it, keeping your apps and scenarios |
 | Build a lighter lab: the cluster and ingress, no metrics or Grafana | `labctl init --lean`; add monitoring later with `labctl platform up monitoring/metrics/prometheus` and `labctl platform up monitoring/grafana` |
 | See what is running and whether it is healthy | `labctl status` (or the dashboard) |
@@ -20,19 +21,69 @@ the guide for your OS.
 
 Every command and flag is in the [CLI reference](../reference/cli/index.md).
 
+## After your first fix
+
+The next step is the `kubernetes-on-call` path: nine incidents in the order an
+on-call engineer meets them, beginner first, then the timed `on-call-shift`
+challenge. A step passes when you fixed the incident yourself;
+`labctl incident resolve` undoes it for you, so it does not count.
+
+```bash
+labctl learn start kubernetes-on-call
+labctl learn next kubernetes-on-call --show-only   # what the current step asks
+labctl learn next kubernetes-on-call               # check it and move on
+labctl learn progress kubernetes-on-call
+```
+
+The [paths](../../learn/README.md) page lists every path.
+
+## Scenarios
+
+A scenario builds a setup on your lab (the tools, the app, the objectives)
+and grades your work against the live cluster with checks.
+`labctl scenario up <name>` first checks the scenario fits in Docker's memory
+and, if not, tells you which scenario to stop or how to give Docker more.
+Then it lists any platform component the scenario needs that your lab does not
+have, with the command that installs each; `--deploy-prereqs` installs them
+and deploys the app first. `labctl scenario info <name>` shows all of this
+before you start, and the dashboard's scenario cards show what each one needs.
+
+Three good first scenarios that run in 4 GB:
+
+- `env-promotion`: build versioned images and promote one from dev to staging to prod.
+- `cost-right-sizing`: read reserved against used in OpenCost and size requests to the measured peak.
+- `autoscaling-under-load`: watch KEDA scale an app on request rate through a spike and back.
+
+```bash
+labctl scenario up env-promotion --deploy-prereqs
+labctl scenario verify env-promotion       # how you're doing
+labctl scenario down env-promotion         # when you're done
+```
+
+Every scenario, what it teaches and what it needs: [Scenario catalog](../scenarios.md).
+
 ## Lab URLs
 
 Lab URLs look like `http://grafana.snowops.localhost`: the service, the lab's
 name, then `localhost`. Every browser resolves `*.localhost` to your own
-machine, so they work with no hosts-file edits, on macOS, Linux, and in a
-Windows browser for a lab running in WSL. If port 80 is taken, the lab uses a
-free port and every URL it prints includes it.
+machine, so they work with no hosts-file edits on macOS and Linux. If port 80
+is taken, the lab uses a free port and every URL it prints includes it.
+
+- **Rootless Docker** cannot bind port 80, so the ingress is on 8080 and URLs
+  look like `http://grafana.snowops.localhost:8080`
+  ([Linux](linux.md#rootless-docker)).
+- **WSL:** a Windows browser usually opens them as they are. If it does not
+  resolve them, set `DOMAIN_SUFFIX=127.0.0.1.nip.io`
+  ([WSL](wsl.md#ingress-hostnames-do-not-resolve-snowopslocalhost-or-custom-domains)).
+- **Codespaces:** the names resolve only inside the codespace, so forward a
+  port to open a web UI in your browser
+  ([Codespaces](codespaces.md#reach-grafana-and-other-web-uis)).
 
 ## Change what the lab installs
 
 Open your clone in your editor. What a scenario installs is in
 `scenarios/<name>/` (manifests, scripts, checks), each platform component's
-Helm values in `platform/<category>/<provider>/values.yaml`, and each fault in
+Helm values in `platform/<category>/<provider>/values.yaml`, and each incident in
 `incidents/<name>/`. `labctl scenario info <name>` lists what a scenario uses.
 
 Work on a branch of your own, so upgrades merge cleanly and you can always get
@@ -54,7 +105,7 @@ git switch -c my-experiments
 ## Bring your own app
 
 Add `apps/<name>/` with an `app.env`; it then shows up in `labctl app list`
-and can be bound to scenarios and faults with `--app <name>`. The contract an
+and can be bound to scenarios and incidents with `--app <name>`. The contract an
 app has to meet is in [apps](../reference/cli/apps.md).
 
 ## Configuration

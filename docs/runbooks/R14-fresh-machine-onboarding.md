@@ -118,8 +118,10 @@ $ labctl scenario verify observability-sre
 $ labctl status
 ```
 
-**Expect:** the dashboard shows **Cluster reachable** and the installed
-components; the scenario activates; verify shows PASS for the platform checks
+**Expect:** the dashboard opens on a next-step card (the active incident, the
+next path step, or the first incident, with one scenario that fits the lab),
+the cluster as **Connected**, and the installed components with a line saying
+whether the lab has ingress, metrics and Grafana; the scenario activates; verify shows PASS for the platform checks
 and PENDING for the learner's work; `grafana-reachable` passes.
 
 ## 5. Capacity
