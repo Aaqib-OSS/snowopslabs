@@ -6,13 +6,13 @@ Building the lab, checking the machine, and reading back what labctl did.
 
 | Command | What it does |
 |---|---|
-| `labctl start [fault]` | Start here. From nothing to a first broken app to fix, with no choices: builds a lean lab if the cluster does not answer, deploys the app the fault needs, injects the fault and prints the brief. See [`start`](#start). |
+| `labctl start [fault]` | Start here. From nothing to a first broken app to fix, with no choices: builds a small lab (the cluster and ingress) if the cluster does not answer, deploys the app the incident needs, injects it and prints the brief. Scenarios add what they need later. See [`start`](#start). |
 | `labctl open-link <url>` | Runs a `snowops://start/<fault>` link from a web page: shows the command, waits for Enter, then runs `labctl start <fault>`. `install.sh` registers it as the link handler. See [`open-link`](#open-link). |
 | `labctl get` | Download the lab to `~/snowopslabs` (or `--dir`) and record it, so labctl finds it from any directory. See [`get`](#get). |
-| `labctl init` | Install tools, start Docker at the lab's size, check Docker's resources, create the cluster, install the platform, then check the cluster is healthy. A lab still on the old `*.k3d.local` or `*.kind.local` hostnames moves to `*.localhost` in place. Safe to re-run: it is also how the lab comes back after a reboot. `labctl init --lean` builds a lighter lab: the cluster and ingress only, with no metrics stack and no Grafana (see [Lean lab](#lean-lab)). |
+| `labctl init` | New to SnowOps Labs? Run `labctl start` instead: it builds the lab and gives you a first incident. `init` builds the full platform (adds Prometheus and Grafana) with no incident. It installs tools, start Docker at the lab's size, check Docker's resources, create the cluster, install the platform, then check the cluster is healthy. A lab still on the old `*.k3d.local` or `*.kind.local` hostnames moves to `*.localhost` in place. Safe to re-run: it is also how the lab comes back after a reboot. `labctl init --lean` builds a lighter lab: the cluster and ingress only, with no metrics stack and no Grafana (see [Lean lab](#lean-lab)). |
 | `labctl teardown` | Deactivate scenarios and incidents, destroy apps, remove the platform, delete the cluster. |
 | `labctl reset` | `teardown` followed by `init`. |
-| `labctl status` | Cluster info, platform health and deployed apps in one view. It names the cluster context the lab targets and says when your current kubectl context is another one; labctl itself always uses the lab's own kubeconfig. When the cluster is configured but not answering it says so, with the reason, instead of listing everything as not installed. On a k3d lab it also reports an inotify limit a Docker VM restart reset and nodes `NotReady` while their container is up, with the commands that recover them; it changes nothing itself. |
+| `labctl status` | Cluster info, platform health and deployed apps in one view. It names the cluster context the lab targets and says when your current kubectl context is another one; labctl itself always uses the lab's own kubeconfig. When the cluster is configured but not answering it says so, with the reason and the command that starts Docker on this machine (the one `labctl doctor` gives), instead of listing everything as not installed. It also says which of the cluster, ingress, metrics and Grafana the lab has, and that a scenario needing the rest asks before adding it. On a k3d lab it also reports an inotify limit a Docker VM restart reset and nodes `NotReady` while their container is up, with the commands that recover them; it changes nothing itself. |
 
 ### `start`
 
@@ -30,7 +30,8 @@ It prints four numbered steps, and every step is safe to re-run:
    names it: run `labctl incident resolve` first.
 4. **The brief.** It names the incident and describes what the learner sees,
    then lists `labctl incident hint`, `labctl incident status`, `labctl ui` and
-   `labctl incident resolve`.
+   `labctl incident resolve`, and says that once `incident status` reports
+   the incident resolved, it shows what to try next.
 
 The longer route, with the same result, is `labctl init --lean`,
 `labctl app deploy <app>` and `labctl incident inject <fault>`.
@@ -147,17 +148,19 @@ check.
 
 Three checks depend on Grafana, so a lean `init` skips them: that the
 ingress port reaches this lab, that the dashboards have data, and the Grafana
-and Prometheus URLs in the closing summary. It prints how to add monitoring
-instead:
+and Prometheus URLs in the closing summary. It says instead that a scenario
+that needs them asks before it adds them.
 
-```bash
-labctl platform up monitoring/metrics/prometheus
-labctl platform up monitoring/grafana
-```
+The Next block at the end of `init` suggests `labctl start`, one scenario and
+`labctl ui`. The scenario is the one with the fewest pieces to add, counting
+each level above beginner as one more piece; after `init --lean` it is never
+one that needs Grafana.
 
-A scenario or incident that needs metrics lists them as a prerequisite, so
-`labctl scenario up` stops with the exact `labctl platform up` commands, or
-installs them for you with `--deploy-prereqs`. Faults that only need the ingress
+A scenario or incident that needs metrics lists them as a prerequisite.
+`labctl scenario up` lists what is missing and asks before installing it (see
+[Scenarios](scenarios.md#adding-what-a-scenario-needs)); `labctl platform up
+monitoring/metrics/prometheus` and `labctl platform up monitoring/grafana` add
+them by hand. Faults that only need the ingress
 work on a lean lab, but no alert fires without the metrics stack: see
 [Paging](../../../incidents/README.md#paging-expectalert-on-call-drills).
 Plain `labctl init` is unchanged. Running it on a lean lab, without `--lean`,

@@ -34,7 +34,12 @@ var initLean bool
 var initCmd = &cobra.Command{
 	Use:   "init",
 	Short: "Initialize the lab (setup tools + create cluster + install platform)",
-	Long: `Set up the lab: install the tools, create the cluster and install the platform.
+	Long: `New to SnowOps Labs? Run labctl start instead: it builds the lab and gives you
+a first incident. init builds the full platform (adds Prometheus and Grafana)
+with no incident.
+
+Set up the lab: install the tools, create the cluster and install the platform.
+After a reboot, init brings an existing lab back without losing it.
 
 With --lean the platform is the ingress only: no metrics stack and no Grafana.
 That starts faster and uses less memory. Add monitoring later with
@@ -244,8 +249,8 @@ func printPostInitHints(out io.Writer, lean bool) {
 	}
 	fmt.Fprintln(out, "\n=== Lab is up ===")
 	if lean {
-		fmt.Fprintln(out, "\n  Lean lab: the cluster and ingress only, no metrics and no Grafana.")
-		fmt.Fprintf(out, "  Add monitoring later:  labctl platform up monitoring/metrics/%s && labctl platform up monitoring/grafana\n", cfg.MetricsProvider)
+		fmt.Fprintln(out, "\n  A small lab: the cluster and ingress, no metrics and no Grafana yet.")
+		fmt.Fprintln(out, "  A scenario that needs them asks before it adds them.")
 		fmt.Fprintln(out, "")
 	} else {
 		fmt.Fprintf(out, "\n  Grafana:     %s   (admin / admin)\n", cfg.IngressURL("grafana"))
@@ -259,10 +264,19 @@ func printPostInitHints(out io.Writer, lean bool) {
 		fmt.Fprintln(out, "\nTo open those URLs in your browser, add the lab hostnames to /etc/hosts")
 		fmt.Fprintln(out, "(one-time, needs sudo):  labctl hosts add")
 	}
-	fmt.Fprintln(out, "\nNext: deploy an app, then run a scenario:")
-	fmt.Fprintln(out, "  labctl app build go-api && labctl app deploy go-api")
-	fmt.Fprintln(out, "  labctl scenario up observability-sre   (add --deploy-prereqs to auto-deploy its apps)")
+	printSteps(out, initNextSteps(scenarioChoices(context.Background()), lean))
 	fmt.Fprintln(out, "\nAfter a reboot, 'labctl init' brings the lab back.")
+}
+
+// initNextSteps is the Next block after init: a first incident, a scenario
+// and the web UI. A lean lab is never pointed at a scenario that needs
+// Grafana.
+func initNextSteps(scenarios []scenarioChoice, lean bool) []nextStep {
+	steps := []nextStep{{"labctl start", "your first incident: a broken app to fix"}}
+	if c, ok := chooseScenario(scenarios, lean); ok {
+		steps = append(steps, scenarioStep(c))
+	}
+	return append(steps, nextStep{"labctl ui", "the lab in your browser"})
 }
 
 var teardownCmd = &cobra.Command{

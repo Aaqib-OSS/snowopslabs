@@ -24,15 +24,15 @@ var startCmd = &cobra.Command{
 	Short: "Start here: build a lab and get your first incident",
 	Long: `One command, no choices: from nothing to a first broken app to fix.
 
-It builds a lean lab if there is none (the cluster and ingress, no metrics and
-no Grafana), deploys the app the fault needs, breaks it, and tells you where to
-begin. Every step is safe to re-run: a running lab is kept, and an incident that
+It builds a small lab if there is none (the cluster and ingress); scenarios add
+what they need. Then it deploys the app the incident needs, breaks it, and tells
+you where to begin. Every step is safe to re-run: a running lab is kept, and an incident that
 is already active is not injected twice.
 
 With no lab on this machine it first offers to download one to ~/snowopslabs
 (labctl get); --yes downloads it without asking.
 
-The fault defaults to crashloop-bad-config. See the others with
+The incident defaults to crashloop-bad-config. See the others with
 'labctl incident list'.`,
 	Example: `  labctl start
   labctl start oom-kill
@@ -115,6 +115,8 @@ Find out why and fix it, with kubectl, the way you would at work.
   labctl incident status    checks whether your fix worked
   labctl ui                 the same incident in your browser, with the guide
   labctl incident resolve   gives up and puts the app back
+
+When incident status says resolved, it shows what to try next.
 `)
 }
 

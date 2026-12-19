@@ -286,6 +286,7 @@ var incidentStatusCmd = &cobra.Command{
 			printSignupNudge(os.Stdout)
 			printFeedbackNudge(os.Stdout, stdoutIsTerminal())
 			tidyAfterFix(cmd, res.Fault.Name, incsvc.Target(incEng.ResolvedTarget(res.Fault)), res.Active.Silent)
+			printWhatNext(cmd.Context(), cmd.OutOrStdout(), res.Fault.Name)
 			return nil
 		}
 		if res.Active.Silent {

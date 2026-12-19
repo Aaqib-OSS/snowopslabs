@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -43,6 +44,7 @@ var statusCmd = &cobra.Command{
 			providerState(ctx, "ingress", cfg.IngressProvider))
 		fmt.Printf("  Metrics:  %s%s\n", cfg.MetricsProvider,
 			providerState(ctx, "monitoring/metrics", cfg.MetricsProvider))
+		printLabHas(ctx, cmd.OutOrStdout())
 
 		fmt.Println("\n=== Apps ===")
 		apps, _ := config.ListApps(cfg.ProjectRoot)
@@ -71,7 +73,7 @@ func printUnreachable(out io.Writer, info *k8s.ClusterInfo) {
 	if info == nil || info.Context == "" {
 		fmt.Fprintln(out, "  Status:   NO CLUSTER (no kubectl context is set)")
 		fmt.Fprintf(out, "  Profile:  %s\n", cfg.Profile)
-		fmt.Fprintln(out, "\nCreate the lab with: labctl init")
+		fmt.Fprintln(out, "\nCreate the lab and get a first incident with: labctl start")
 		return
 	}
 	fmt.Fprintf(out, "  Status:   UNREACHABLE (%s)\n", info.Error)
@@ -80,6 +82,37 @@ func printUnreachable(out io.Writer, info *k8s.ClusterInfo) {
 	fmt.Fprintln(out, "\nThe cluster is configured but not answering. Usually Docker is stopped (after a")
 	fmt.Fprintln(out, "reboot) or short of memory. 'labctl doctor' checks Docker; 'labctl init' brings")
 	fmt.Fprintln(out, "the lab back without losing it.")
+	fmt.Fprintf(out, "Start Docker with: %s\n", dockerStartHint())
+}
+
+// labPieces are the parts of the lab `labctl status` says it has or lacks,
+// with the platform prerequisite that stands for each.
+var labPieces = []struct{ title, prereq string }{
+	{"ingress", "ingress"},
+	{"metrics", "monitoring/metrics"},
+	{"Grafana", "monitoring/grafana"},
+}
+
+// printLabHas says which of the cluster, ingress, metrics and Grafana the lab
+// has, and how a scenario adds what it lacks.
+func printLabHas(ctx context.Context, out io.Writer) {
+	has, lacks := []string{"cluster"}, []string{}
+	for _, p := range labPieces {
+		switch installed, known := prereqInstalled(ctx, p.prereq); {
+		case !known:
+			// This lab offers no provider for it, so there is nothing to add.
+		case installed:
+			has = append(has, p.title)
+		default:
+			lacks = append(lacks, p.title)
+		}
+	}
+	fmt.Fprintf(out, "\nThis lab has: %s.\n", strings.Join(has, ", "))
+	if len(lacks) == 0 {
+		return
+	}
+	fmt.Fprintf(out, "Not installed: %s. A scenario that needs them asks before it adds them\n", strings.Join(lacks, ", "))
+	fmt.Fprintln(out, "(labctl scenario up <name>); 'labctl scenario list' shows what each one needs.")
 }
 
 // printNodeTrouble reports what a Docker VM restart leaves on a k3d lab: an

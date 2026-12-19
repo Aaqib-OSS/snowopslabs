@@ -64,6 +64,10 @@ func (r cliResult) exitCode() int {
 func newTerminal(t *testing.T) *terminal {
 	t.Helper()
 	logPollInterval = 5 * time.Millisecond
+	// The Docker start command depends on the machine; a transcript must not.
+	savedHint := dockerStartHint
+	dockerStartHint = func() string { return "colima start --cpu 4 --memory 8" }
+	t.Cleanup(func() { dockerStartHint = savedHint })
 	l := &terminal{Lab: labtest.New(t), t: t, ingress: http.NewServeMux()}
 	srv := httptest.NewServer(l.ingress)
 	t.Cleanup(srv.Close)
@@ -82,10 +86,25 @@ func (l *terminal) run(args ...string) cliResult {
 	return l.runCtx(l.t.Context(), args...)
 }
 
+// runNoProject is run without --project-dir, as a user types it outside any
+// lab.
+func (l *terminal) runNoProject(args ...string) cliResult {
+	l.t.Helper()
+	return l.exec(l.t.Context(), args, args)
+}
+
 // runCtx is run with the context labctl's signal handler would give the
 // command: cancelling it is the user pressing Ctrl-C.
 func (l *terminal) runCtx(ctx context.Context, args ...string) cliResult {
 	l.t.Helper()
+	return l.exec(ctx, append([]string{"--project-dir", l.Root}, args...), args)
+}
+
+// exec runs labctl with argv and records the result under shown, the
+// arguments as the user typed them.
+func (l *terminal) exec(ctx context.Context, argv, shown []string) cliResult {
+	l.t.Helper()
+	args := shown
 	dir := l.t.TempDir()
 	open := func(name string) *os.File {
 		f, err := os.Create(filepath.Join(dir, name))
@@ -112,7 +131,8 @@ func (l *terminal) runCtx(ctx context.Context, args ...string) cliResult {
 	rootCmd.SetOut(nil)
 	rootCmd.SetErr(nil)
 	rootCmd.SetIn(nil)
-	rootCmd.SetArgs(append([]string{"--project-dir", l.Root}, args...))
+	// cobra reads os.Args for nil arguments, which are the test binary's.
+	rootCmd.SetArgs(append([]string{}, argv...))
 
 	err := rootCmd.ExecuteContext(ctx)
 

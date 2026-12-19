@@ -151,6 +151,11 @@ Run <run> - incident.tidy demo-fault (<state>)
 
 Succeeded in <dur>.
 
+Next:
+  labctl incident inject --random    # another incident, picked at random
+  labctl scenario up demo-scenario   # a scenario: build and get graded
+  labctl ui                          # the same in your browser
+
 $ labctl incident status
 No incident is active. Inject one with: labctl incident inject --random
 
