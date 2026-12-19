@@ -169,7 +169,7 @@ export function Incidents({ notify, requestConfirm, canOperate = true }: Inciden
     if (busy) return
     setBusy(`inject:${name}`)
     const injected = (silent: boolean) =>
-      notify('success', `Injected ${label}${app ? ` into ${app}` : ''}`, silent ? 'Silent mode - the fault is hidden until you diagnose it.' : 'Diagnose it, then resolve.')
+      notify('success', `Injected ${label}${app ? ` into ${app}` : ''}`, silent ? 'Silent mode - the incident is hidden until you diagnose it.' : 'Diagnose it, then resolve.')
     try {
       const res = await api.injectIncident(name, app)
       injected(res.silent)
@@ -238,7 +238,7 @@ export function Incidents({ notify, requestConfirm, canOperate = true }: Inciden
       const st = await api.getIncidentStatus()
       setStatus(st)
       if (st.resolved) {
-        notify('success', 'Detection check passes', 'The fault is resolved - nice work.')
+        notify('success', 'Detection check passes', 'The incident is resolved - nice work.')
         load()
       } else if (st.active) {
         const silent = st.active.silent === true
@@ -312,7 +312,7 @@ export function Incidents({ notify, requestConfirm, canOperate = true }: Inciden
             )}
             {hideIdentity && (
               <div className="hint-inline">
-                A fault is running but its identity is hidden. Read the symptoms, form a hypothesis, then check whether you&rsquo;ve resolved it.
+                An incident is running but its name is hidden. Read the symptoms, form a hypothesis, then check whether you&rsquo;ve resolved it.
               </div>
             )}
 
@@ -355,7 +355,7 @@ export function Incidents({ notify, requestConfirm, canOperate = true }: Inciden
                   {busy === 'resolve' ? 'Resolving…' : 'Resolve'}
                 </button>
               )}
-              <span className="hint-text">Hints cost score when the fault is run as a challenge.</span>
+              <span className="hint-text">Hints cost score when the incident is run as a challenge.</span>
             </div>
           </div>
         </div>
@@ -404,7 +404,7 @@ export function Incidents({ notify, requestConfirm, canOperate = true }: Inciden
           <div className="empty-state">
             <span className="empty-icon"><Icon name="incidents" size={24} /></span>
             {faults.length === 0
-              ? <><div>No incidents found.</div><div className="empty-hint">Faults are discovered from <code>incidents/&lt;name&gt;/fault.yaml</code>.</div></>
+              ? <><div>No incidents found.</div><div className="empty-hint">Incidents are discovered from <code>incidents/&lt;name&gt;/fault.yaml</code>.</div></>
               : <NoMatches noun="incidents" search={filter.trim()} filter={meta} onClear={() => { setFilter(''); setMeta(NO_FILTER) }} />}
           </div>
         ) : (
