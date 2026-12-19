@@ -2,7 +2,14 @@
 
 Works on amd64 and arm64 with any distro that runs Docker Engine. On Ubuntu,
 Debian, Fedora, the RHEL family, Amazon Linux, Arch and Alpine, `labctl init`
-installs Docker for you.
+installs Docker for you. In a terminal, run:
+
+```bash
+curl -fsSL https://labs.snowops.net/install.sh | sh
+labctl start
+```
+
+The rest of this page says what you need and what these two commands do.
 
 ## What you need
 
@@ -16,23 +23,16 @@ installs Docker for you.
 
 ## Install and build the lab
 
-Clone the latest release wherever you keep projects, then install the matching
-`labctl` and build the lab:
-
-```bash
-git clone --branch stable https://github.com/snowops-oss/snowopslabs.git
-cd snowopslabs
-./install.sh
-labctl start
-```
+The installer (the first command) puts `labctl` in `~/.local/bin`, then
+downloads the lab to `~/snowopslabs` (a git clone of the latest release) and
+records it, so `labctl` works from any directory. It needs no sudo.
 
 `labctl start` is the one command to run first. It builds a lean lab with
 `labctl init --lean` (the cluster and ingress, no metrics or Grafana), deploys the
 app, breaks it and tells you where to begin. It is safe to re-run. For the full
 lab with Grafana, run `labctl init` instead.
 
-`install.sh` puts `labctl` in `~/.local/bin` and records your clone, so
-`labctl` works from any directory. On a desktop it also registers `labctl` for
+On a desktop the installer also registers `labctl` for
 `snowops://start/<fault>` links, so a link on a web page opens that fault in
 your lab, in your terminal, after you press Enter. See
 [`open-link`](../reference/cli/lifecycle.md#open-link) to skip or remove it.
@@ -40,6 +40,18 @@ your lab, in your terminal, after you press Enter. See
 `init` downloads `kubectl`, `helm` and `k3d` into `~/.local/bin` (no sudo; a
 tool you already have at a new enough version is left alone) and prints the
 line to add to your shell profile if that directory is not on your `PATH`.
+
+### Prefer to clone it yourself?
+
+Clone the latest release wherever you keep projects, then install the
+matching `labctl`:
+
+```bash
+git clone --branch stable https://github.com/snowops-oss/snowopslabs.git
+cd snowopslabs
+./install.sh
+labctl start
+```
 
 ### The docker group
 

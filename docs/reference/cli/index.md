@@ -28,7 +28,7 @@ labctl reset                                  # start again from a clean cluster
 | Group | Commands |
 |---|---|
 | Learn | `start` `open-link` `learn` `challenge` `incident` `scenario` `results` |
-| Lab | `init` `reset` `teardown` `setup-tools` `status` `ui` `doctor` `check` `lab` `runtime` `platform` `service` `app` `hosts` `traffic` `compare` `runs` |
+| Lab | `get` `init` `reset` `teardown` `setup-tools` `status` `ui` `doctor` `check` `lab` `runtime` `platform` `service` `app` `hosts` `traffic` `compare` `runs` |
 | Author | `validate` |
 | Team | `users` |
 
@@ -36,7 +36,7 @@ labctl reset                                  # start again from a clean cluster
 
 | Page | Commands |
 |---|---|
-| [Lifecycle](lifecycle.md) | `start` `open-link` `init` `teardown` `reset` `status` `doctor` `setup-tools` `check` `hosts` `runtime` `lab` `runs` |
+| [Lifecycle](lifecycle.md) | `start` `open-link` `get` `init` `teardown` `reset` `status` `doctor` `setup-tools` `check` `hosts` `runtime` `lab` `runs` |
 | [Applications & services](apps.md) | `app` `service` |
 | [Platform](platform.md) | `platform` |
 | [Scenarios](scenarios.md) | `scenario` `validate` |
@@ -49,14 +49,25 @@ labctl reset                                  # start again from a clean cluster
 ## Install
 
 ```bash
+curl -fsSL https://labs.snowops.net/install.sh | sh
+labctl start
+```
+
+Outside a clone, `install.sh` puts the latest `labctl` release in
+`~/.local/bin`, with no sudo, then runs [`labctl get`](lifecycle.md#get),
+which clones that release to `~/snowopslabs` and records it in
+`~/.snowops/lab-dir`. `SNOWOPS_VERSION=X.Y.Z` picks another release.
+
+Run from a clone instead, `install.sh` puts the `labctl` release named by the
+clone's `LAB_VERSION` in `~/.local/bin` and records the clone:
+
+```bash
 git clone --branch stable https://github.com/snowops-oss/snowopslabs.git
 cd snowopslabs && ./install.sh
 ```
 
-`install.sh` puts the `labctl` release named by the clone's `LAB_VERSION` in
-`~/.local/bin`, with no sudo, and records the clone in `~/.snowops/lab-dir`.
-Re-run it after upgrading the clone (`git merge origin/stable`). The per-OS
-guides are under [Getting started](../../getting-started/macos.md).
+Re-run it in the lab after upgrading it (`git merge origin/stable`). The
+per-OS guides are under [Getting started](../../getting-started/macos.md).
 
 `labctl` finds the lab in this order: `--project-dir`; the clone around the
 working directory; `SNOWOPS_LAB_DIR`; the recorded clone
