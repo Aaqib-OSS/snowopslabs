@@ -15,6 +15,9 @@ made and the project keeps a coherent architectural direction.
 - Licensing, trademark, and governance changes
 - Adding or removing maintainers
 
+Releases follow the weekly train in [RELEASING.md](RELEASING.md#the-weekly-release-train);
+the schedule stays the lead maintainer's call.
+
 This authority is intentional and is enforced mechanically via `CODEOWNERS` +
 branch protection (the lead maintainer is a required reviewer on engine, CLI,
 SDK, CI, and licensing paths).
