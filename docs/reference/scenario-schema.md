@@ -814,7 +814,7 @@ separator. Each root may hold any of `scenarios/`, `incidents/`, `learn/` and
 - External content works with every command, the web UI and the API exactly
   like in-repo content: `scenario up`, `incident inject`, `challenge start`,
   `learn start` and the rest. Their scripts run from their own root.
-- External scenarios show their root in the SOURCE column of `scenario list`,
+- External scenarios show their root under the table of `scenario list`,
   in the `source` field of `scenario list -o json` and `GET /api/v2/scenarios`,
   and as an External badge in the web UI.
 - **The repository wins name collisions, then earlier roots.** A colliding

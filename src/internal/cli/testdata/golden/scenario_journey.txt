@@ -1,10 +1,11 @@
 $ labctl scenario list
-NAME            DISPLAY NAME    TRACK        LEVEL          MIN   CATEGORY      SOURCE   STATUS
-demo-scenario   Demo scenario   kubernetes   intermediate   -     reliability   repo     inactive
-drill           Drill           kubernetes   intermediate   -     reliability   repo     inactive
+NAME            DISPLAY NAME    TRACK        LEVEL          MIN   CATEGORY      NEEDS   STATUS
+demo-scenario   Demo scenario   kubernetes   intermediate   -     reliability   ready   inactive
+drill           Drill           kubernetes   intermediate   -     reliability   ready   inactive
 
+NEEDS lists what this lab does not have yet; 'labctl scenario up <name>' asks before adding it.
 See what a scenario installs, its objectives and checks:
-  labctl scenario info <name>
+  labctl scenario show <name>
 
 $ labctl scenario list --output json
 [
@@ -38,6 +39,7 @@ Track:       Kubernetes
 Level:       Intermediate
 Description: Practise on demo-app
 Status:      inactive
+Needs:       nothing beyond the cluster
 
 Prerequisites (apps):
   - demo-app
@@ -86,12 +88,13 @@ recorded 1 component(s) in the inventory
 Succeeded in <dur>.
 
 $ labctl scenario list
-NAME            DISPLAY NAME    TRACK        LEVEL          MIN   CATEGORY      SOURCE   STATUS
-demo-scenario   Demo scenario   kubernetes   intermediate   -     reliability   repo     inactive
-drill           Drill           kubernetes   intermediate   -     reliability   repo     active
+NAME            DISPLAY NAME    TRACK        LEVEL          MIN   CATEGORY      NEEDS   STATUS
+demo-scenario   Demo scenario   kubernetes   intermediate   -     reliability   ready   inactive
+drill           Drill           kubernetes   intermediate   -     reliability   ready   active
 
+NEEDS lists what this lab does not have yet; 'labctl scenario up <name>' asks before adding it.
 See what a scenario installs, its objectives and checks:
-  labctl scenario info <name>
+  labctl scenario show <name>
 
 $ labctl scenario list -o json
 [

@@ -7,12 +7,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime"
 	"strings"
+	"time"
 
+	"github.com/snowops-oss/snowopslabs/internal/capacity"
 	"github.com/snowops-oss/snowopslabs/internal/config"
 	"github.com/snowops-oss/snowopslabs/internal/k8s"
 	"github.com/snowops-oss/snowopslabs/internal/platform"
 	platsvc "github.com/snowops-oss/snowopslabs/internal/service/platform"
+	"github.com/snowops-oss/snowopslabs/internal/toolchain"
 )
 
 // requireCluster fails with what to do next when the cluster's API server
@@ -30,7 +34,18 @@ func withClusterAdvice(err error) error {
 	if !errors.Is(err, k8s.ErrUnreachable) {
 		return err
 	}
-	return fmt.Errorf("%w\nCheck it with:          labctl status\nBring the lab back with: labctl init", err)
+	return fmt.Errorf("%w\nDocker stops after a reboot; start it with: %s\nCheck the lab with:      labctl status\nBring the lab back with: labctl init",
+		err, dockerStartHint())
+}
+
+// dockerStartHint is the command that starts this machine's Docker engine,
+// as `labctl doctor` gives it. Tests replace it so the advice does not
+// depend on the machine.
+var dockerStartHint = func() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	host := capacity.DetectHost(ctx, toolchain.NewExec(), capacity.Platform{GOOS: runtime.GOOS, WSL: isWSL()})
+	return host.StartHint(capacity.Floor)
 }
 
 // appNamespace returns the namespace an app deploys into: its app.env NAMESPACE,
@@ -105,7 +120,7 @@ func ensureAppsDeployed(ctx context.Context, apps []string, autoDeploy bool) err
 func ensurePlatformPrereqs(ctx context.Context, out io.Writer, prereqs []string, autoInstall bool) error {
 	missing := []string{}
 	for _, pre := range prereqs {
-		if installed, known := platformPrereqInstalled(ctx, pre); known && !installed {
+		if installed, known := prereqInstalled(ctx, pre); known && !installed {
 			missing = append(missing, pre)
 		}
 	}

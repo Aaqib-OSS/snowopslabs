@@ -8,14 +8,21 @@ what ships is [scenarios](../../scenarios.md).
 ## Browsing and running
 
 ```bash
-labctl scenario list                        # names, categories, active state
+labctl scenario list                        # names, categories, what each needs, active state
 labctl scenario list -o json                # the same as a JSON array, for scripts
 labctl scenario list --track cicd --level beginner   # only that track and level
-labctl scenario info observability-sre      # description, prerequisites, components, hints
+labctl scenario info observability-sre      # description, prerequisites, components, hints (also: show)
 labctl scenario up observability-sre        # activate: install every declared component
 labctl scenario down observability-sre      # deactivate: remove them
 labctl scenario status                      # which scenarios are active
 ```
+
+The table's NEEDS column lists the platform pieces a scenario needs that this
+lab does not have yet, by the last part of their name (`metrics, grafana,
+chaos-mesh`), or `ready` when it has them all. When the cluster does not answer
+it lists every piece the scenario needs, or `-` for none, and says so under the
+table. Scenarios from a `SNOWOPS_CONTENT_PATH` root are listed under the table
+with the root they came from.
 
 `scenario list -o json` (`--output json`) prints only a JSON array on stdout,
 one object per scenario with the fields `GET /api/v2/scenarios` returns:
@@ -34,8 +41,9 @@ accepted for `kubernetes`. `GET /api/v2/scenarios` takes the same values as `?tr
 `?level=`, applied before `limit` and `cursor`; an unknown value is a 400
 `invalid_request`. See [Track, level and minutes](../scenario-schema.md#track-level-and-minutes).
 
-`scenario info` shows `Track:`, `Level:` and `Time:` (for example `~20 min`,
-left out when the scenario states none) under `Category:`. `incident info` and
+`scenario info` (or `scenario show`) shows `Track:`, `Level:` and `Time:` (for
+example `~20 min`, left out when the scenario states none) under `Category:`,
+and a `Needs:` line under `Status:` with the pieces this lab still lacks for it. `incident info` and
 `challenge info` show the same lines.
 
 `scenario info` on an active scenario describes it for the app it was activated
@@ -64,11 +72,34 @@ It renders for `--app` when given, otherwise for the app the scenario was
 activated with, and uses the activation's parameters (their defaults when the
 scenario is not active). A path outside the scenario's directory is refused.
 
+### Adding what a scenario needs
+
+When a scenario needs platform components or apps this lab does not have,
+`scenario up` first runs the memory check: a scenario that will not fit stops
+with what to free or how much memory to give Docker. Then, on a terminal, it
+lists each missing piece in plain words with the memory
+`config/footprints.yaml` gives it, and the total:
+
+```
+chaos-engineering needs these, which this lab does not have yet:
+  Chaos Mesh (chaos/chaos-mesh), about 100 MB
+They add about 100 MB to the lab's memory.
+Add them now? [Y/n]
+```
+
+Enter or `y` installs them and starts the scenario; any other answer starts
+nothing and prints `labctl scenario up <name> --yes`. Pieces with no measured
+footprint, such as the metrics stack and Grafana, which the lab's baseline
+already counts, are listed without a figure. Without a terminal, `scenario up`
+stops with an error that starts with `labctl scenario up <name> --yes`, then
+lists the `labctl platform up` and `labctl app` commands for each piece.
+
 `scenario up` flags:
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--deploy-prereqs` | off | install prerequisite platform components and build and deploy prerequisite apps that are not running yet. Each component installs as a recorded run, as `platform up <target>` does, so `platform teardown` removes it. Without it, a missing prerequisite stops `scenario up` with the command that installs it. |
+| `--yes`, `-y` | off | add the missing platform components and apps without asking |
+| `--deploy-prereqs` | off | the same as `--yes`: install prerequisite platform components and build and deploy prerequisite apps that are not running yet. Each component installs as a recorded run, as `platform up <target>` does, so `platform teardown` removes it. |
 | `--force` | off | reinstall even when the scenario is already active |
 | `--set key=value` | - | override a scenario parameter; repeatable |
 
