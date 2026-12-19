@@ -1,0 +1,126 @@
+# macOS tests - the Go and shell suites on a macOS runner.
+#
+# Golden rule 1: macOS and Linux, always. A macOS-only portability regression
+# must fail here, not in a user's terminal. GitHub's macOS runners queue for a
+# long time at busy hours, so CI calls this workflow only when it matters (a
+# push to main, the nightly run, a manual run, or a pull request that touches
+# Go, shell or install files), and the Release workflow calls it before it
+# publishes anything.
+name: macOS tests
+
+on:
+  workflow_call:
+    inputs:
+      gates:
+        description: run the changed-lines gates against origin/main (off for a release)
+        required: false
+        type: boolean
+        default: true
+      ref:
+        description: the ref to test (empty means the ref that triggered the caller)
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: '1.26'
+  NODE_VERSION: '22'
+  BASE_REF: origin/main
+
+jobs:
+  go-test:
+    name: Go tests (macos-latest)
+    runs-on: macos-latest
+    # A slow runner queue must not cancel the job once it starts.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+          cache: true
+
+      - name: Build
+        working-directory: src
+        run: go build ./...
+
+      - name: Vet
+        working-directory: src
+        run: go vet ./...
+
+      - name: Test with race detector and coverage gates
+        if: inputs.gates
+        run: make test-go
+
+      # A release is cut from a tag, so there is no change to measure: run the
+      # tests with the race detector and skip the changed-lines gates.
+      - name: Test with race detector
+        if: ${{ !inputs.gates }}
+        working-directory: src
+        run: go test -race ./...
+
+  shell:
+    name: Shell (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install bats
+        run: npm install -g bats
+
+      - name: Read the pinned Helm version
+        id: pins
+        run: . config/versions.env && echo "helm=v${HELM_VERSION}" >>"$GITHUB_OUTPUT"
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ steps.pins.outputs.helm }}
+
+      - name: Shell tests
+        run: make test-shell
+
+      - name: Install shell linters
+        env:
+          SHELLCHECK_VERSION: '0.11.0'
+        run: |
+          case "$(uname -m)" in
+            arm64)
+              shellcheck_platform=darwin.aarch64
+              shellcheck_sha256=339b930feb1ea764467013cc1f72d09cd6b869ebf1013296ba9055ab2ffbd26f
+              ;;
+            x86_64)
+              shellcheck_platform=darwin.x86_64
+              shellcheck_sha256=c2c15e08df0e8fbc374c335b230a7ee958c313fa5714817a59aa59f1aa594f51
+              ;;
+            *)
+              echo "::error::Unsupported ShellCheck runner: $(uname -m)"
+              exit 1
+              ;;
+          esac
+
+          archive="shellcheck-v${SHELLCHECK_VERSION}.${shellcheck_platform}.tar.gz"
+          archive_path="$RUNNER_TEMP/$archive"
+          curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/${archive}" -o "$archive_path"
+          printf '%s  %s\n' "$shellcheck_sha256" "$archive_path" | shasum -a 256 -c -
+          tar -xzf "$archive_path" -C "$RUNNER_TEMP"
+          install_dir="$HOME/.local/bin"
+          mkdir -p "$install_dir"
+          install "$RUNNER_TEMP/shellcheck-v${SHELLCHECK_VERSION}/shellcheck" "$install_dir/shellcheck"
+          echo "$install_dir" >> "$GITHUB_PATH"
+          "$install_dir/shellcheck" --version
+          brew install shfmt
+
+      - name: shellcheck, shfmt and the portability gate
+        run: make lint-shell
