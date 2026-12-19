@@ -48,6 +48,7 @@ jobs:
     if: needs.tag.outputs.tag != ''
     permissions:
       contents: write # create the draft Release and upload artifacts
+      id-token: write # the Release workflow signs checksums.txt keylessly
     uses: ./.github/workflows/release.yaml
     with:
       tag: ${{ needs.tag.outputs.tag }}

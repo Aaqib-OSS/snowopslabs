@@ -3,8 +3,9 @@
 # labctl is a single self-contained binary with the web UI embedded, and is
 # cgo-free (ADR-0002), so cross-compilation is a plain GOOS/GOARCH matrix. A
 # tagged release (vX.Y.Z) builds the four supported targets, archives them with
-# a checksums file, and opens a GitHub Release as a DRAFT for the maintainer to
-# review and publish. See RELEASING.md.
+# a checksums file, an SBOM per archive and a cosign signature of the
+# checksums, and opens a GitHub Release as a DRAFT for the maintainer to review
+# and publish. See RELEASING.md.
 version: 2
 
 project_name: labctl
@@ -50,6 +51,29 @@ archives:
 checksum:
   name_template: "checksums.txt"
   algorithm: sha256
+
+# One SBOM (SPDX JSON) per archive, written by syft, which must be on PATH.
+sboms:
+  - id: archive
+    artifacts: archive
+    documents:
+      - "${artifact}.sbom.spdx.json"
+
+# checksums.txt is signed keylessly with cosign: the release workflow's OIDC
+# identity is the signer, so there is no key to keep. The bundle holds the
+# signature and the certificate. install.sh reads only checksums.txt. See
+# RELEASING.md, "Verify a release".
+signs:
+  - id: checksums
+    cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - --yes
+      - --bundle=${signature}
+      - ${artifact}
+    output: true
 
 snapshot:
   version_template: "{{ incpatch .Version }}-snapshot"
