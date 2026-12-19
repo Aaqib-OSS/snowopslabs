@@ -1,0 +1,132 @@
+name: kubernetes-on-call
+displayName: "Kubernetes on-call"
+description: >
+  The failures that page an on-call engineer most, from a pod that keeps
+  restarting to DNS that stopped answering. Each step is a real incident on a
+  real cluster, checked by the lab when you fix it. It starts with the
+  beginner incidents and ends with a timed challenge.
+tags: [kubernetes, incidents, on-call]
+track: kubernetes
+level: beginner
+# The incidents' and the challenge's own minutes, added up.
+minutes: 155
+modules:
+  - name: crashloop-bad-config
+    displayName: "CrashLoop: a bad config value takes the app down"
+    intro: intros/01-crashloop-bad-config.md
+    action:
+      type: incident
+      ref: crashloop-bad-config
+    check:
+      name: crashloop-bad-config-fixed
+      type: script
+      script: checks/crashloop-bad-config.sh
+      timeoutSeconds: 30
+
+  - name: bad-deploy-rollout
+    displayName: "Bad deploy: image that doesn't exist"
+    intro: intros/02-bad-deploy-rollout.md
+    action:
+      type: incident
+      ref: bad-deploy-rollout
+    check:
+      name: bad-deploy-rollout-fixed
+      type: script
+      script: checks/bad-deploy-rollout.sh
+      timeoutSeconds: 30
+
+  - name: oom-kill
+    displayName: "OOMKilled: memory limit too low"
+    intro: intros/03-oom-kill.md
+    action:
+      type: incident
+      ref: oom-kill
+    check:
+      name: oom-kill-fixed
+      type: script
+      script: checks/oom-kill.sh
+      timeoutSeconds: 30
+
+  - name: service-selector-broken
+    displayName: "Service selector mismatch: empty endpoints"
+    intro: intros/04-service-selector-broken.md
+    action:
+      type: incident
+      ref: service-selector-broken
+    check:
+      name: service-selector-broken-fixed
+      type: script
+      script: checks/service-selector-broken.sh
+      timeoutSeconds: 30
+
+  - name: missing-secret-key
+    displayName: "Missing Secret key: pods that never start"
+    intro: intros/05-missing-secret-key.md
+    action:
+      type: incident
+      ref: missing-secret-key
+    check:
+      name: missing-secret-key-fixed
+      type: script
+      script: checks/missing-secret-key.sh
+      timeoutSeconds: 30
+
+  - name: probe-misconfigured
+    displayName: "Readiness probe checks a path the app does not serve"
+    intro: intros/06-probe-misconfigured.md
+    action:
+      type: incident
+      ref: probe-misconfigured
+    check:
+      name: probe-misconfigured-fixed
+      type: script
+      script: checks/probe-misconfigured.sh
+      timeoutSeconds: 30
+
+  - name: liveness-probe-kill
+    displayName: "Liveness probe kills a healthy app"
+    intro: intros/07-liveness-probe-kill.md
+    action:
+      type: incident
+      ref: liveness-probe-kill
+    check:
+      name: liveness-probe-kill-fixed
+      type: script
+      script: checks/liveness-probe-kill.sh
+      timeoutSeconds: 30
+
+  - name: pending-unschedulable
+    displayName: "Pending: replicas no node can hold"
+    intro: intros/08-pending-unschedulable.md
+    action:
+      type: incident
+      ref: pending-unschedulable
+    check:
+      name: pending-unschedulable-fixed
+      type: script
+      script: checks/pending-unschedulable.sh
+      timeoutSeconds: 30
+
+  - name: dns-egress-blocked
+    displayName: "DNS egress blocked: a security policy that forgot port 53"
+    intro: intros/09-dns-egress-blocked.md
+    action:
+      type: incident
+      ref: dns-egress-blocked
+    check:
+      name: dns-egress-blocked-fixed
+      type: script
+      script: checks/dns-egress-blocked.sh
+      timeoutSeconds: 30
+
+  - name: on-call-shift
+    displayName: "On-call shift"
+    intro: intros/10-on-call-shift.md
+    action:
+      type: command
+      ref: "labctl challenge start on-call-shift"
+    check:
+      name: on-call-shift-passed
+      type: script
+      script: checks/on-call-shift.sh
+      timeoutSeconds: 30
