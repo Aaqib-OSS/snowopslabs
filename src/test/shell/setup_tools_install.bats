@@ -181,7 +181,7 @@ EOF
   WSL_DISTRO_NAME=Ubuntu run setup_tools Linux without_docker_cli install_docker_linux
   [ "$status" -eq 1 ]
   [[ "$output" == *"Docker Desktop is installed on Windows but not running"* ]] || false
-  [[ "$output" == *"SNOWOPS_NATIVE_DOCKER=1 labctl init"* ]] || false
+  [[ "$output" == *"SNOWOPS_NATIVE_DOCKER=1 labctl start"* ]] || false
   ! grep -q "sudo" "$CALLS" 2>/dev/null
 }
 

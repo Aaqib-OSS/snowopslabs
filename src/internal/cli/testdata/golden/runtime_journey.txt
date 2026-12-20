@@ -1,6 +1,8 @@
 $ labctl runtime up
 Creating k3d cluster 'clitest'...
 creating cluster clitest with 2 CPUs and 4G
+[stderr]
+labctl runtime up is now: labctl start
 
 $ labctl runtime status
 Kubernetes control plane is running at https://127.0.0.1:<port>
@@ -8,3 +10,5 @@ Kubernetes control plane is running at https://127.0.0.1:<port>
 $ labctl runtime down
 Destroying k3d cluster...
 cluster down
+[stderr]
+labctl runtime down is now: labctl teardown

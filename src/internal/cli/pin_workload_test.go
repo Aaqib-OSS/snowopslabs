@@ -25,7 +25,7 @@ func TestPinsWorkload(t *testing.T) {
 	}{
 		{name: "challenge start is pinned", cmd: newTree("challenge", "start"), want: true},
 		{name: "challenge submit is pinned", cmd: newTree("challenge", "submit"), want: true},
-		{name: "learn start is pinned", cmd: newTree("learn", "start"), want: true},
+		{name: "path start is pinned", cmd: newTree("path", "start"), want: true},
 		{name: "the challenge command itself is pinned", cmd: &cobra.Command{Use: "challenge"}, want: true},
 		{name: "scenario up is bindable", cmd: newTree("scenario", "up"), want: false},
 		{name: "incident inject is bindable", cmd: newTree("incident", "inject"), want: false},

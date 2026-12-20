@@ -9,9 +9,10 @@ Building the lab, checking the machine, and reading back what labctl did.
 | `labctl start [fault]` | Start here. From nothing to a first broken app to fix, with no choices: builds a small lab (the cluster and ingress) if the cluster does not answer, deploys the app the incident needs, injects it and prints the brief. Scenarios add what they need later. See [`start`](#start). |
 | `labctl open-link <url>` | Runs a `snowops://start/<fault>` link from a web page: shows the command, waits for Enter, then runs `labctl start <fault>`. `install.sh` registers it as the link handler. See [`open-link`](#open-link). |
 | `labctl get` | Download the lab to `~/snowopslabs` (or `--dir`) and record it, so labctl finds it from any directory. See [`get`](#get). |
-| `labctl init` | New to SnowOps Labs? Run `labctl start` instead: it builds the lab and gives you a first incident. `init` builds the full platform (adds Prometheus and Grafana) with no incident. It installs tools, start Docker at the lab's size, check Docker's resources, create the cluster, install the platform, then check the cluster is healthy. A lab still on the old `*.k3d.local` or `*.kind.local` hostnames moves to `*.localhost` in place. Safe to re-run: it is also how the lab comes back after a reboot. `labctl init --lean` builds a lighter lab: the cluster and ingress only, with no metrics stack and no Grafana (see [Lean lab](#lean-lab)). |
-| `labctl teardown` | Deactivate scenarios and incidents, destroy apps, remove the platform, delete the cluster. |
-| `labctl reset` | `teardown` followed by `init`. |
+| `labctl start --full` | The same as `start`, and the lab also gets metrics and Grafana. A bigger lab that takes longer to start. On a lean lab that is already running, it adds what is missing. See [Lean lab](#lean-lab). |
+| `labctl teardown` | Deactivate scenarios and incidents, destroy apps, remove the platform, delete the cluster. Asks first; `--yes` skips the question (a script needs it). |
+| `labctl reset` | Put the lab back to what `labctl start` builds and keep the cluster: undo the active incident, deactivate scenarios, stop traffic, and remove the apps and platform components start does not build. It lists what it keeps and removes, then asks you to confirm (`--yes` skips the question). See [`reset`](#reset). |
+| `labctl reset --rebuild` | Delete the cluster and build it again, with metrics and Grafana if the lab had them. |
 | `labctl status` | Cluster info, platform health and deployed apps in one view. It names the cluster context the lab targets and says when your current kubectl context is another one; labctl itself always uses the lab's own kubeconfig. When the cluster is configured but not answering it says so, with the reason and the command that starts Docker on this machine (the one `labctl doctor` gives), instead of listing everything as not installed. It also says which of the cluster, ingress, metrics and Grafana the lab has, and that a scenario needing the rest asks before adding it. On a k3d lab it also reports an inotify limit a Docker VM restart reset and nodes `NotReady` while their container is up, with the commands that recover them; it changes nothing itself. |
 
 ### `start`
@@ -21,8 +22,9 @@ Building the lab, checking the machine, and reading back what labctl did.
 It prints four numbered steps, and every step is safe to re-run:
 
 1. **The lab.** If the cluster answers it says so and moves on. Otherwise it
-   runs `labctl init --lean` (see [Lean lab](#lean-lab)), without init's
-   closing summary.
+   builds the cluster and ingress (see [Lean lab](#lean-lab)). With `--full` it
+   builds the full lab, and adds metrics and Grafana to a lean lab that is
+   already running.
 2. **The apps.** It deploys the apps and platform components the fault needs, as
    `labctl incident inject --deploy-prereqs` does.
 3. **The fault.** It injects the fault. If that fault is already active it is
@@ -33,7 +35,7 @@ It prints four numbered steps, and every step is safe to re-run:
    `labctl incident resolve`, and says that once `incident status` reports
    the incident resolved, it shows what to try next.
 
-The longer route, with the same result, is `labctl init --lean`,
+The longer route, with the same result, is `labctl start` for the lab, then
 `labctl app deploy <app>` and `labctl incident inject <fault>`.
 
 With no lab on the machine, `start` asks first:
@@ -42,6 +44,38 @@ Enter or `y` runs [`get`](#get) and carries on with step 1. `--yes` (`-y`)
 downloads without asking. Without a terminal and without `--yes`, `start`
 stops with the `could not find your lab` message. Every other command keeps
 that message and never downloads anything.
+
+### `reset`
+
+`labctl reset` returns the lab to what `labctl start` builds and keeps the
+cluster, so it takes seconds to a minute instead of the several minutes a
+rebuild takes. It prints what it keeps (the cluster, the ingress and the app
+start deploys) and what it removes, then asks you to type `yes`. `--yes` skips
+the question. Before it removes anything it aborts an active challenge and
+undoes an active incident, so the app it keeps is not left broken. It reads the
+cluster first: when the cluster does not answer it stops and changes nothing.
+
+`labctl reset --rebuild` deletes the cluster and builds it again, as `reset`
+did before this release: a lab that had metrics and Grafana gets them back, and
+a lean lab stays lean. Run `labctl start` afterwards for the app and a new
+incident.
+
+The first time `labctl reset` runs without `--rebuild`, it prints one line to
+say that it now keeps the cluster.
+
+### Commands replaced by `start`, `teardown`, `reset` and `doctor`
+
+These still work for one release, are left out of `labctl --help`, and print
+the command that replaces them. See [RFC 0004](../../rfcs/0004-one-lifecycle.md).
+
+| Old command | Use instead |
+|---|---|
+| `labctl init` | `labctl start --full` |
+| `labctl init --lean` | `labctl start` |
+| `labctl lab up`, `labctl runtime up` | `labctl start` |
+| `labctl lab down`, `labctl runtime down` | `labctl teardown` |
+| `labctl lab reset` | `labctl reset` |
+| `labctl check tools`, `check cluster`, `check ingress` | `labctl doctor` |
 
 ### `get`
 
@@ -97,9 +131,9 @@ rm ~/.local/share/applications/snowops-lab-link.desktop     # Linux
 
 Why it works this way: [ADR 0019](../../adr/0019-snowops-links.md).
 
-### What `init` checks
+### What `start` checks
 
-`init` fails loudly rather than reporting a lab that does not work:
+Building the lab fails loudly rather than reporting a lab that does not work:
 
 - **Docker size.** On macOS, a stopped colima is started at `LAB_CPUS` /
   `LAB_MEMORY` (default 2 CPU / 4 GB) and never shrunk below its current size.
@@ -109,51 +143,49 @@ Why it works this way: [ADR 0019](../../adr/0019-snowops-links.md).
   that would stop your other containers.
 - **Image downloads.** Cluster images are pulled up front with progress; a
   download that stalls is retried once and then reported, instead of hanging.
-- **Platform.** If the ingress, Prometheus or Grafana fails to install, `init`
+- **Platform.** If the ingress, Prometheus or Grafana fails to install, `start`
   exits non-zero and lists what failed. Installs are safe to repeat.
-- **Health.** `init` ends by checking the API server answers and every node is
+- **Health.** The build ends by checking the API server answers and every node is
   Ready. Only then does it print "Lab is up", with the lab's real URLs.
-- **An existing lab is kept.** Re-running `init`, the way back after a reboot,
+- **An existing lab is kept.** Re-running `start`, the way back after a reboot,
   never deletes the cluster. It restarts it in order if it is unhealthy, skips
   platform installs that are already deployed and waits for their pods to be
   Ready. If the cluster still cannot be reached it stops and suggests
-  `labctl reset`, which rebuilds from scratch on purpose.
+  `labctl reset --rebuild`, which rebuilds from scratch on purpose.
 - **URLs and ports.** Lab hostnames are `<service>.<cluster>.localhost`, so each
   lab on a machine has its own (and its own browser cookies). When host ports
   80/443 are taken, the cluster's ingress falls back to free ones (8080/8443 and
   up). `~/.snowops/clusters/<name>.env` records the ports and the domain suffix
   the cluster was built with, and every URL labctl prints, the UI's links and
-  every check use them. After the platform is up, `init` requests the lab's
+  every check use them. After the platform is up, `start` requests the lab's
   Grafana through that port from this machine; if something else answers (a port
   taken after the lab was built), a k3d lab gets free ports added to its load
   balancer (`k3d cluster edit --port-add`, no rebuild) and kind says how to
   change them. Checks reach lab hostnames on `127.0.0.1` directly, so grading
   needs no `/etc/hosts` entries and ignores `HTTP_PROXY`.
-- **Dashboards have data.** `init` then asks Grafana to query its Prometheus
-  datasource. If it cannot, `init` re-applies Grafana with the lab's current
-  values (an existing lab otherwise keeps the values it was installed with) and
-  checks again; if it still cannot, `init` exits with Grafana's reason. When
-  Grafana refuses the admin password, `init` says so and skips the check: set
+- **Dashboards have data.** On a full lab, `start` then asks Grafana to query
+  its Prometheus datasource. If it cannot, it re-applies Grafana with the lab's
+  current values (an existing lab otherwise keeps the values it was installed
+  with) and checks again; if it still cannot, it exits with Grafana's reason.
+  When Grafana refuses the admin password, it says so and skips the check: set
   `GRAFANA_ADMIN_PASSWORD` in `.env` to the password you chose.
 - **Names.** A cluster name is unique on a machine, across k3d and kind; the
   defaults are `snowops` (k3d) and `snowops-kind` (kind).
 
 ### Lean lab
 
-`labctl init --lean` creates the cluster and installs the ingress, and leaves
-out the metrics stack and Grafana. It starts faster and uses less memory, which
+`labctl start` creates the cluster and installs the ingress, and leaves out the
+metrics stack and Grafana. `labctl start --full` adds them. It starts faster and uses less memory, which
 suits a laptop with little memory or a free 2-core Codespace. Everything else
-in `init` runs as usual: the tools, the Docker size check, the node health
-check.
+runs as usual: the tools, the Docker size check, the node health check.
 
-Three checks depend on Grafana, so a lean `init` skips them: that the
+Three checks depend on Grafana, so a lean build skips them: that the
 ingress port reaches this lab, that the dashboards have data, and the Grafana
 and Prometheus URLs in the closing summary. It says instead that a scenario
 that needs them asks before it adds them.
 
-The Next block at the end of `init` suggests `labctl start`, one scenario and
-`labctl ui`. The scenario is the one with the fewest pieces to add, counting
-each level above beginner as one more piece; after `init --lean` it is never
+The Next block at the end of a build suggests one scenario and `labctl ui`. The scenario is the one with the fewest pieces to add, counting
+each level above beginner as one more piece; on a lean lab it is never
 one that needs Grafana.
 
 A scenario or incident that needs metrics lists them as a prerequisite.
@@ -163,8 +195,7 @@ monitoring/metrics/prometheus` and `labctl platform up monitoring/grafana` add
 them by hand. Faults that only need the ingress
 work on a lean lab, but no alert fires without the metrics stack: see
 [Paging](../../../incidents/README.md#paging-expectalert-on-call-drills).
-Plain `labctl init` is unchanged. Running it on a lean lab, without `--lean`,
-installs what is missing.
+Running `labctl start --full` on a lean lab installs what is missing.
 
 ## Preparing a machine
 
@@ -175,12 +206,18 @@ that Docker is running with at least the lab's minimum of 2 CPU / 4 GB. Each
 problem is reported with why it matters and the exact command that fixes it on
 your setup. Exits non-zero when anything required is missing, Docker is not
 running, or Docker is too small, so it is safe as a script gate. A stopped
-colima is only a note: `labctl init` starts it. When the lab's k3d or kind
+colima is only a note: `labctl start` starts it. When the lab's k3d or kind
 cluster answers, a note also warns once the memory its pods request passes 85%
 of Docker's memory, and names the command that stops a scenario. On k3d, a
 note says when `fs.inotify.max_user_instances` is back below 512 after a Docker
 VM restart; the next lab, platform, scenario, incident or traffic command
 raises it.
+
+When the lab has a cluster, `doctor` also says whether it answers and whether
+its ingress controller runs, as `Cluster:` and `Ingress:` lines. A cluster that
+is not running is a note with `labctl start`, not a problem. A missing or old
+tool is a problem, and `doctor` ends with `labctl setup-tools`, the command that
+installs it. These are the checks `labctl check cluster` and `check ingress` ran.
 
 `doctor` also prints one `Usage:` line saying whether
 [usage counts](../usage-counts.md) are on.
@@ -207,7 +244,7 @@ labctl doctor
 ### `labctl setup-tools`
 
 Installs the tools the active `PROFILE` needs: kubectl, helm, and k3d or kind,
-plus a Docker engine. This is the first step of `init`; run it alone to prepare
+plus a Docker engine. This is the first step of `labctl start`; run it alone to prepare
 a machine without creating a cluster. Equivalent to `make setup-tools`.
 
 A tool at or above its minimum in `config/versions.env` is left alone, so your
@@ -226,7 +263,7 @@ Docker on Linux and WSL:
 
 - **Just added to the `docker` group:** the group only applies to new login
   sessions, so setup-tools stops and says so. Log out and back in (WSL:
-  `wsl --shutdown` in PowerShell, then reopen), then re-run `labctl init`.
+  `wsl --shutdown` in PowerShell, then reopen), then re-run `labctl start`.
 - **Docker Desktop installed on Windows but not enabled for this distro:**
   setup-tools does not install a second Docker; it tells you to turn on
   Settings → Resources → WSL Integration for the distro.
@@ -235,13 +272,9 @@ Docker on Linux and WSL:
 
 ### `labctl check`
 
-Narrower probes than `doctor`, useful inside scripts.
-
-```bash
-labctl check tools      # required CLI tools are installed
-labctl check cluster    # kubectl cluster-info succeeds
-labctl check ingress    # the ingress controller is running and responding
-```
+Replaced by [`labctl doctor`](#labctl-doctor), which runs the same probes as
+part of its report. `check tools`, `check cluster` and `check ingress` still
+work for one release and print that notice.
 
 ### `labctl hosts`
 
@@ -254,7 +287,7 @@ public DNS answers them with the address they carry; on a network whose DNS
 refuses answers that point at private addresses, `hosts add` maps them to that
 address (`192.0.2.10` for `*.lab.192.0.2.10.sslip.io`) and prints the line for
 other machines. A lab built before the `.localhost` default (`*.k3d.local` or
-`*.kind.local`) needs none either: `labctl init` moves it to
+`*.kind.local`) needs none either: `labctl start` moves it to
 `<cluster>.localhost` in place, unless `DOMAIN_SUFFIX` is set in the
 environment or `.env`. It manages a labctl-owned block in `/etc/hosts` so those hostnames
 resolve; the block is delimited and rewritten in place, so it is safe to run
@@ -272,7 +305,7 @@ The block lists three sources, sorted:
 
 - the platform components' hostnames (`grafana`, `prometheus`, `alertmanager`,
   `opencost`, `argocd`, `traefik`, `dashboard`, `chaos`, `vault`), so a run
-  straight after `labctl init` covers components not installed yet
+  straight after `labctl start` covers components not installed yet
 - one hostname per app under `apps/`
 - every Ingress host in the cluster under the domain suffix: the source of
   truth for hostnames a scenario adds, such as env-promotion's
@@ -287,21 +320,17 @@ browser fails to resolve it. Re-run `hosts add` when they do.
 
 ## The cluster
 
-`runtime` operates on the Kubernetes cluster directly; `lab` does the same
-through the durable run engine, so the operation is recorded and cancellable.
+`labctl start` builds the cluster and `labctl teardown` deletes it. Two views
+read it back, and both are recorded and cancellable:
 
 ```bash
-labctl runtime up          # create the cluster from the configured profile
-labctl runtime down        # destroy it
 labctl runtime status      # connectivity and node info
-```
-
-```bash
-labctl lab up              # create the cluster as a recorded, cancellable run
-labctl lab down            # tear it down the same way
 labctl lab status          # state from the run history - fast, no cluster calls
 labctl lab status --live   # additionally probe the cluster for reachability
 ```
+
+`labctl runtime up|down` and `labctl lab up|down` still work for one release,
+are left out of the help, and print `labctl start` or `labctl teardown`.
 
 `lab status --live` runs the profile's `status.sh` first. When the cluster is
 not ready it prints the reason that script gives, for example
@@ -311,7 +340,7 @@ kubectl adds the version and node count.
 Which profile is used comes from `PROFILE` (`k3d`, `kind` or `incluster`); see
 [runtime profiles](../../runtime-profiles.md).
 
-## Snapshots and lab reset
+## Snapshots
 
 A snapshot records **intent** (which platform components, apps and scenarios
 are active) as a small YAML file in `~/.snowops/state/<cluster>/snapshots/`. It is not a copy of
@@ -322,9 +351,10 @@ labctl lab snapshot before-gameday    # record the current state
 labctl lab snapshots                  # list saved snapshots
 labctl lab restore before-gameday     # converge back to it
 labctl lab delete before-gameday
-labctl lab reset                      # tear back to post-init (interactive)
-labctl lab reset --yes                # non-interactive
 ```
+
+To clear the lab, use [`labctl reset`](#reset). `labctl lab reset` still works
+for one release and prints that notice; it also removes the app `reset` keeps.
 
 - **Snapshot sources**: platform components from labctl's install markers in
   `~/.snowops/state/<cluster>/platform/`, scenarios from the scenario engine's state, apps by live
@@ -333,8 +363,9 @@ labctl lab reset --yes                # non-interactive
   components, then apps, then scenarios. Already-active pieces are skipped, so
   restoring over a half-converged lab is safe.
 - **Reset**: stops traffic, deactivates all scenarios, destroys deployed apps
-  and uninstalls platform components *except* the ingress category. It keeps
-  going past individual failures and reports what stuck. The cluster stays up.
+  (except, for `labctl reset`, the app `start` builds) and uninstalls platform
+  components *except* the ingress category. It keeps going past individual
+  failures and reports what stuck. The cluster stays up.
 - **An unreachable cluster**: `snapshot` and `reset` read the cluster to learn
   what runs. When it does not answer they stop with `cannot reach the cluster`
   and change nothing: a snapshot taken then would record an empty lab, and a

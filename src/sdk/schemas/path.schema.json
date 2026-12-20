@@ -25,14 +25,15 @@
         "properties": {
           "name": { "type": "string" },
           "displayName": { "type": "string" },
+          "why": { "type": "string", "description": "One plain sentence on what the step teaches." },
           "intro": { "type": "string", "description": "Relative path to a markdown file." },
           "action": {
             "type": "object",
             "required": ["type", "ref"],
             "additionalProperties": false,
             "properties": {
-              "type": { "type": "string", "enum": ["command", "scenario", "incident"] },
-              "ref": { "type": "string", "description": "Command string, or the name of a scenario/incident (cross-reference checked)." }
+              "type": { "type": "string", "enum": ["command", "scenario", "incident", "challenge"] },
+              "ref": { "type": "string", "description": "Command string, or the name of a scenario, incident or challenge (cross-reference checked)." }
             }
           },
           "check": { "$ref": "check.schema.json" }

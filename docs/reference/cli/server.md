@@ -231,17 +231,17 @@ Each participant runs `export KUBECONFIG=$PWD/team.kubeconfig`.
 browser resolves to its own machine, so `grafana.<cluster>.localhost` works
 only on the lab machine. To serve them on names that resolve on the network,
 set `DOMAIN_SUFFIX` in the lab's `.env` to a name under `sslip.io` that carries
-the lab machine's address, then run `labctl init`:
+the lab machine's address, then run `labctl start`:
 
 ```bash
 echo 'DOMAIN_SUFFIX=snowops.192.0.2.10.sslip.io' >> .env
-labctl init
+labctl start
 ```
 
 `sslip.io` is a public DNS service that answers `grafana.snowops.192.0.2.10.sslip.io`
 with `192.0.2.10`, so participants need no hosts-file entries; `nip.io` works
 the same way. Both k3d and kind publish the ingress on every interface of the
-lab machine. `labctl init` moves a lab that already runs to the new names in
+lab machine. `labctl start` moves a lab that already runs to the new names in
 place, and from then on the UI's dashboard links, scenario Explore pages and
 the links in Prometheus and Alertmanager alerts use them. Grafana's own links
 (share links, for example) follow after `labctl platform up monitoring/grafana`

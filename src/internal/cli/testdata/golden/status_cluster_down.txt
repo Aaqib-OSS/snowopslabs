@@ -6,6 +6,6 @@ $ labctl status
   Profile:  k3d
 
 The cluster is configured but not answering. Usually Docker is stopped (after a
-reboot) or short of memory. 'labctl doctor' checks Docker; 'labctl init' brings
+reboot) or short of memory. 'labctl doctor' checks Docker; 'labctl start' brings
 the lab back without losing it.
 Start Docker with: colima start --cpu 4 --memory 8

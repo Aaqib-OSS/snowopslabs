@@ -44,7 +44,7 @@ if [ -n "$PROBE_PATH" ]; then
   fi
   if ! pod_get_ok "$NS" "$POD" "$PORT" "$PROBE_PATH" "$SCHEME"; then
     echo "FAIL: the liveness probe of $NS/$DEPLOY (GET $PROBE_PATH on port $PORT) does not succeed on $POD." >&2
-    echo "  Stuck? 'labctl incident hint' walks you in." >&2
+    echo "  Stuck? '${LAB_HINT_COMMAND:-labctl incident hint}' walks you in.${LAB_HINT_COST:+ Each hint costs ${LAB_HINT_COST}% of the score.}" >&2
     exit 1
   fi
 fi

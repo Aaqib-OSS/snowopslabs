@@ -66,7 +66,7 @@ func ExpectedContext(provider, cluster, override string) string {
 // provider never writes it, so it is cut again on every call and rotated
 // credentials reach the lab; if that fails, a file already there stays. An
 // address of 0.0.0.0 becomes 127.0.0.1, as in up.sh. A context that is not in
-// the user's kubeconfig is an error that says to run labctl init.
+// the user's kubeconfig is an error that says to run labctl start.
 func EnsureKubeconfig(ctx context.Context, runner toolchain.Runner, provider, path, kubeContext, userKubeconfig string) error {
 	existing := false
 	if info, err := os.Stat(path); err == nil && info.Size() > 0 {
@@ -86,7 +86,7 @@ func EnsureKubeconfig(ctx context.Context, runner toolchain.Runner, provider, pa
 // to path.
 func cutKubeconfig(ctx context.Context, runner toolchain.Runner, path, kubeContext, userKubeconfig string) error {
 	if kubeContext == "" {
-		return errors.New("no kubeconfig context is known for this lab; set KUBECONFIG_CONTEXT in .env to the cluster's context, then run: labctl init")
+		return errors.New("no kubeconfig context is known for this lab; set KUBECONFIG_CONTEXT in .env to the cluster's context, then run: labctl start")
 	}
 	kubectl, err := runner.LookPath("kubectl")
 	if err != nil {
@@ -105,7 +105,7 @@ func cutKubeconfig(ctx context.Context, runner toolchain.Runner, path, kubeConte
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if _, err := runner.Run(ctx, cmd); err != nil || strings.TrimSpace(out.String()) == "" {
-		return fmt.Errorf("kubectl has no context %q, so labctl cannot find this lab's cluster; run: labctl init", kubeContext)
+		return fmt.Errorf("kubectl has no context %q, so labctl cannot find this lab's cluster; run: labctl start", kubeContext)
 	}
 	// 0.0.0.0 is a bind-all address; connecting to it stalls on macOS.
 	data := bytes.ReplaceAll(out.Bytes(), []byte("0.0.0.0"), []byte("127.0.0.1"))

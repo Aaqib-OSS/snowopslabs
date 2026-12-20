@@ -57,7 +57,7 @@ func LoadOutputs(path, provider string) (Outputs, error) {
 	f, err := os.Open(path) //nolint:gosec // path is the lab's own state file
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return Outputs{}, fmt.Errorf("%w (%s); bring the lab up with: labctl init", ErrNoOutputs, path)
+			return Outputs{}, fmt.Errorf("%w (%s); bring the lab up with: labctl start", ErrNoOutputs, path)
 		}
 		return Outputs{}, fmt.Errorf("reading %s: %w", path, err)
 	}
@@ -72,7 +72,7 @@ func LoadOutputs(path, provider string) (Outputs, error) {
 		}
 		key, value, ok := strings.Cut(line, "=")
 		if !ok || key == "" {
-			return Outputs{}, fmt.Errorf("%s line %d is %q, not KEY=value; rerun labctl init to write it again", path, n, line)
+			return Outputs{}, fmt.Errorf("%s line %d is %q, not KEY=value; rerun labctl start to write it again", path, n, line)
 		}
 		vals[strings.TrimSpace(key)] = strings.TrimSpace(value)
 	}
@@ -89,7 +89,7 @@ func LoadOutputs(path, provider string) (Outputs, error) {
 		DomainSuffix: vals[KeyDomainSuffix],
 	}
 	if err := out.validate(provider); err != nil {
-		return Outputs{}, fmt.Errorf("%s: %w; rerun labctl init to write it again", path, err)
+		return Outputs{}, fmt.Errorf("%s: %w; rerun labctl start to write it again", path, err)
 	}
 	return out, nil
 }

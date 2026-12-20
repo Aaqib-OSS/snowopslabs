@@ -35,8 +35,8 @@ and resume when it is stable.
 
 ```sh
 ./bin/labctl validate
-./bin/labctl learn list
-./bin/labctl learn progress "$PATH_NAME"
+./bin/labctl path list
+./bin/labctl path progress "$PATH_NAME"
 
 grep -n 'ref:' learn/$PATH_NAME/path.yaml     # every ref must name real content
 ls learn/$PATH_NAME/intros/ learn/$PATH_NAME/checks/
@@ -49,9 +49,9 @@ grep -n "$PATH_NAME" learn/README.md
 how you read ahead without consuming the module:
 
 ```sh
-./bin/labctl learn start "$PATH_NAME"         # start (or restart) the path
-./bin/labctl learn next "$PATH_NAME" --show-only   # read the module
-./bin/labctl learn next "$PATH_NAME"          # MUST NOT pass before you do the work
+./bin/labctl path start "$PATH_NAME"         # start (or restart) the path
+./bin/labctl path next "$PATH_NAME" --show-only   # read the module
+./bin/labctl path next "$PATH_NAME"          # MUST NOT pass before you do the work
 ```
 
 Repeat for every module: do the previous modules' work, then test the next
@@ -91,11 +91,11 @@ red again. A fixture is enough where cluster state is expensive to arrange.
 Reset progress and walk it in order, timing each module:
 
 ```sh
-./bin/labctl learn start "$PATH_NAME"         # restart from module 1
+./bin/labctl path start "$PATH_NAME"         # restart from module 1
 date                                          # per-module start
-./bin/labctl learn next "$PATH_NAME" --show-only
+./bin/labctl path next "$PATH_NAME" --show-only
 # ...do the module using ONLY the intro and the action ref...
-./bin/labctl learn next "$PATH_NAME"
+./bin/labctl path next "$PATH_NAME"
 date                                          # per-module end
 ```
 
@@ -105,10 +105,10 @@ to proceed. Total vs `minutes` is dimension 5.
 ## L4: state handoff
 
 ```sh
-./bin/labctl learn start "$PATH_NAME"
-./bin/labctl learn next "$PATH_NAME"          # module 1's check, work undone: must fail
+./bin/labctl path start "$PATH_NAME"
+./bin/labctl path next "$PATH_NAME"          # module 1's check, work undone: must fail
 # skipping is not offered - confirm `next` walks in declaration order only
-./bin/labctl learn progress "$PATH_NAME"
+./bin/labctl path progress "$PATH_NAME"
 ```
 
 For each module, ask whether its action is possible in the state its predecessor
@@ -118,11 +118,11 @@ never established fails on a fresh one.
 ## L6: resumability
 
 ```sh
-./bin/labctl learn progress "$PATH_NAME"      # mid-path: accurate?
+./bin/labctl path progress "$PATH_NAME"      # mid-path: accurate?
 ls ~/.snowops/state/snowops/learn/            # progress is stored here
 # start a new shell, then:
-./bin/labctl learn progress "$PATH_NAME"      # survived?
-./bin/labctl learn next "$PATH_NAME"          # re-running a completed module is safe
+./bin/labctl path progress "$PATH_NAME"      # survived?
+./bin/labctl path next "$PATH_NAME"          # re-running a completed module is safe
 ```
 
 ---
@@ -237,7 +237,7 @@ kubectl get prometheusrule -A | grep -i labfault
 ./bin/labctl challenge abort || true
 ./bin/labctl incident resolve || true
 ./bin/labctl traffic stop || true
-./bin/labctl learn progress                   # note what you consumed
+./bin/labctl path progress                   # note what you consumed
 ```
 
 A review consumes path progress. Say in the report which paths you reset, and

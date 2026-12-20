@@ -7,8 +7,7 @@ runs scenarios, injects faults and grades your fix.
 
 ```bash
 labctl start                                  # a lab and your first broken app, in one command
-labctl init                                   # build the lab, or bring it back after a reboot
-labctl init --lean                            # cluster and ingress only, no metrics or Grafana
+labctl start --full                           # the same, with metrics and Grafana
 labctl status                                 # what is running, and whether it is healthy
 labctl ui                                     # the web dashboard, http://localhost:3939
 labctl scenario up <name>                     # start a scenario; asks before adding what it needs
@@ -17,7 +16,9 @@ labctl scenario down <name>                   # stop it
 labctl incident inject <name> --deploy-prereqs
 labctl incident status                        # resolved yet?
 labctl incident hint                          # the next hint
-labctl reset                                  # start again from a clean cluster
+labctl reset                                  # back to what start builds; keeps the cluster
+labctl reset --rebuild                        # delete the cluster and build it again
+labctl results                                # your latest results
 ```
 
 `labctl` on its own prints a short screen: what it is, `New here? Run:
@@ -30,27 +31,32 @@ labctl start`, the six most used commands and `labctl help` for the rest.
 
 | Group | Commands |
 |---|---|
-| Start here | `start` `incident` `scenario` `learn` `challenge` `ui` `status` `doctor` |
-| Lab | `get` `init` `reset` `teardown` `results` `check` `app` `traffic` `runs` `usage` |
-| Advanced | `hosts` `runtime` `platform` `service` `setup-tools` `lab` `compare` |
+| Start here | `start` `incident` `scenario` `path` `ui` `doctor` `status` |
+| Your lab | `reset` `teardown` `results` `app` `traffic` `get` `usage` |
+| Game days | `challenge` `users` |
+| Advanced | `lab` `runtime` `platform` `service` `hosts` `setup-tools` `compare` `runs` |
 | Author | `validate` |
-| Team | `users` |
+
+An incident breaks the lab and you fix it. A scenario is a setup you build and
+get graded on. A challenge is a timed incident, scored.
 
 `open-link` is left out of the help because the `snowops://` link handler runs
-it for you; it works as before.
+it for you; it works as before. `init` and `check` are left out because
+`start` and `doctor` replace them: they still work for one release and print
+the command to use ([the table](lifecycle.md#commands-replaced-by-start-teardown-reset-and-doctor)).
 
 ## Command map
 
 | Page | Commands |
 |---|---|
-| [Lifecycle](lifecycle.md) | `start` `open-link` `get` `init` `teardown` `reset` `status` `doctor` `setup-tools` `check` `hosts` `runtime` `lab` `runs` |
+| [Lifecycle](lifecycle.md) | `start` `open-link` `get` `teardown` `reset` `status` `doctor` `setup-tools` `hosts` `runtime` `lab` `runs` |
 | [Applications & services](apps.md) | `app` `service` |
 | [Platform](platform.md) | `platform` |
 | [Scenarios](scenarios.md) | `scenario` `validate` |
 | [Incidents](incidents.md) | `incident` `results` |
 | [Traffic](traffic.md) | `traffic` |
 | [Comparing stacks](compare.md) | `compare` |
-| [Learning & challenges](learning.md) | `learn` `challenge` |
+| [Learning & challenges](learning.md) | `path` `challenge` |
 | [Server, metrics & auth](server.md) | `ui` `users` |
 | [Usage counts](../usage-counts.md) | `usage` |
 
@@ -169,9 +175,9 @@ labctl completion powershell | Out-String | Invoke-Expression
 
 | Flag | Default | Description |
 |---|---|---|
-| `--project-dir` | auto-detected | The lab (a snowopslabs clone) to use; see [Install](#install) for how it is found otherwise |
+| `--project-dir` | auto-detected | The lab (a snowopslabs clone) to use; see [Install](#install) for how it is found otherwise. Help does not list it |
 | `-v, --verbose` | `false` | Debug logging: config load, script exec, API calls. Scripts get `LABCTL_VERBOSE=1` and keep the client-go discovery errors they hide by default ([R05](../../runbooks/R05-platform-components.md#helm-truths-this-repo-has-been-bitten-by)) |
-| `--app` | `APP_NAME` | The application scenarios and faults act on for this command. Challenges and learning paths refuse it: they are graded against the default app |
+| `--app` | `APP_NAME` | The application scenarios and faults act on for this command. Help lists it under `scenario`, `incident`, `app`, `traffic` and `compare` only. Challenges and learning paths refuse it: they are graded against the default app |
 | `--version` | - | Print the build version |
 
 ## Exit status and errors
@@ -185,7 +191,7 @@ safe in scripts and CI. A failing check is a failure: `scenario verify` exits
 - A command that was typed correctly and then failed prints only the error,
   with what to run next where there is something to run. When the cluster
   does not answer, that includes the command that starts Docker on this
-  machine, `labctl status` and `labctl init`.
+  machine, `labctl status` and `labctl start`.
 - A name that does not exist is answered with the command that lists the names
   that do, such as `see 'labctl scenario list'`.
 
@@ -283,7 +289,7 @@ and a unified status view.
 
 | Operation | CLI | Make |
 |---|---|---|
-| Full setup | `labctl init` | `make init` |
+| Full setup | `labctl start --full` | `make init` |
 | Build an app | `labctl app build go-api` | `make build APP_NAME=go-api` |
 | Deploy an app | `labctl app deploy go-api` | `make deploy APP_NAME=go-api` |
 | Platform status | `labctl platform status` | `make platform-status` |

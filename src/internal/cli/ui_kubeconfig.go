@@ -34,7 +34,7 @@ func uiKubeconfigCmd() *cobra.Command {
 	var address string
 	cmd := &cobra.Command{
 		Use:   "kubeconfig",
-		Short: "Write a kubeconfig that reaches the lab's cluster from another machine",
+		Short: "Write a kubeconfig that reaches the lab from another machine",
 		Long: `Write the lab's kubeconfig with its API server set to this machine's address,
 for the participants of a team server. The k3d API certificate does not name a
 LAN address, so the file also sets tls-server-name to "kubernetes", a name the
@@ -71,7 +71,7 @@ func teamKubeconfigFor(ctx context.Context, lab *config.Config, address string, 
 	}
 	src, err := os.ReadFile(lab.Kubeconfig)
 	if err != nil {
-		return nil, fmt.Errorf("reading the lab's kubeconfig: %w\nThe cluster has not been created yet: start it with `labctl lab up`", err)
+		return nil, fmt.Errorf("reading the lab's kubeconfig: %w\nThe cluster has not been created yet: start it with `labctl start`", err)
 	}
 	address, err = chooseTeamAddress(address, addrs)
 	if err != nil {
@@ -169,7 +169,7 @@ func checkTeamAPI(ctx context.Context, server, tlsServerName string, ca []byte) 
 	// Without the API on this machine's own loopback, the cluster is down.
 	local, derr := (&net.Dialer{Timeout: apiCheckTimeout}).DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", u.Port()))
 	if derr != nil {
-		return fmt.Errorf("the cluster's API does not answer on this machine (port %s): is the lab running? Start it with `labctl lab up`", u.Port())
+		return fmt.Errorf("the cluster's API does not answer on this machine (port %s): is the lab running? Start it with `labctl start`", u.Port())
 	}
 	_ = local.Close()
 	return fmt.Errorf("the cluster's API answers on this machine but not at %s: %w\nCheck that the firewall lets the port through", u.Host, err)

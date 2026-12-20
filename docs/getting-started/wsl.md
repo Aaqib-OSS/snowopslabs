@@ -21,7 +21,7 @@ The rest of this page says what you need and what these two commands do.
 - **Docker, one of:**
   - **Docker Desktop** with Settings → Resources → **WSL Integration** turned
     on for your distro, or
-  - **Docker Engine inside the distro**, which `labctl init` installs if
+  - **Docker Engine inside the distro**, which `labctl start` installs if
     neither is present.
 - **2 CPUs and 4 GB of memory for WSL** ([Resources](../resources.md)).
 
@@ -51,20 +51,20 @@ cd snowopslabs
 labctl start
 ```
 
-`labctl start` is the one command to run first. It builds a lean lab with
-`labctl init --lean` (the cluster and ingress, no metrics or Grafana), deploys the
-app, breaks it and tells you where to begin. It is safe to re-run. For the full
-lab with Grafana, run `labctl init` instead. After your first fix, take the
-next incidents in order with `labctl learn start kubernetes-on-call`
+`labctl start` is the one command to run first. It builds a lean lab (the
+cluster and ingress, no metrics or Grafana), deploys the app, breaks it and
+tells you where to begin. It is safe to re-run. For the full lab with Grafana,
+run `labctl start --full` instead. After your first fix, take the
+next incidents in order with `labctl path start kubernetes-on-call`
 ([Using the lab](using-the-lab.md#after-your-first-fix)).
 
-What `init` tells you, and what to do:
+What `labctl start` tells you, and what to do:
 
 | Message | Do this |
 |---|---|
 | Docker Desktop is not enabled for this WSL distro | Docker Desktop → Settings → Resources → WSL Integration → enable your distro, Apply & Restart, reopen the terminal. |
-| Docker Desktop (or Rancher Desktop) is installed on Windows but not running | Start it on Windows, then reopen the terminal and run `labctl init` again. labctl will not install a second Docker engine next to it unless you ask: to use Docker Engine inside the distro instead, keep the Windows app stopped (or uninstall it) and run `SNOWOPS_NATIVE_DOCKER=1 labctl init`. |
-| added to the docker group | Run `wsl --shutdown` in PowerShell, reopen the terminal, run `labctl init` again. |
+| Docker Desktop (or Rancher Desktop) is installed on Windows but not running | Start it on Windows, then reopen the terminal and run `labctl start` again. labctl will not install a second Docker engine next to it unless you ask: to use Docker Engine inside the distro instead, keep the Windows app stopped (or uninstall it) and run `SNOWOPS_NATIVE_DOCKER=1 labctl start`. |
+| added to the docker group | Run `wsl --shutdown` in PowerShell, reopen the terminal, run `labctl start` again. |
 | WSL is running without systemd | Docker will not start by itself. Add `[boot]` and `systemd=true` to `/etc/wsl.conf`, then `wsl --shutdown`; or run `sudo service docker start` in each session. |
 
 ## Memory
@@ -91,7 +91,7 @@ then run `wsl --shutdown` in PowerShell and reopen the terminal.
   Desktop publishes them on Windows directly). Nothing goes in a hosts file.
 - A lab built before URLs moved to `*.localhost` has `*.k3d.local` names,
   which a Windows browser looks up in the Windows hosts file
-  (`C:\Windows\System32\drivers\etc\hosts`), not WSL's. Run `labctl init`:
+  (`C:\Windows\System32\drivers\etc\hosts`), not WSL's. Run `labctl start`:
   it moves the lab to `*.localhost` names in place and keeps your apps and
   scenarios.
 
@@ -102,7 +102,7 @@ WSL terminal: once no terminal is open, WSL stops the distro after a short idle
 time, and Docker and the cluster stop with it. Keep one WSL terminal open while
 you use the lab (the one running `labctl ui` is enough).
 
-When you come back, run `labctl init`; it restarts the cluster in order and
+When you come back, run `labctl start`; it restarts the cluster in order and
 keeps your apps and scenarios.
 
 ## Troubleshooting
@@ -136,10 +136,10 @@ detects a WSL environment.
 - **Fix (Recommended - Wildcard DNS):** Set `DOMAIN_SUFFIX` to use a public wildcard DNS resolver such as `nip.io` in `.env`:
   ```bash
   echo "DOMAIN_SUFFIX=127.0.0.1.nip.io" >> .env
-  labctl init
+  labctl start
   ```
   `*.127.0.0.1.nip.io` resolves to `127.0.0.1` automatically on Windows without editing any hosts file.
-- **Fix (Migrate to `.localhost`):** If your cluster was built with an older release using `.k3d.local`, run `labctl init`. It updates ingress rules to `*.localhost` in place while preserving your deployed apps and scenarios.
+- **Fix (Migrate to `.localhost`):** If your cluster was built with an older release using `.k3d.local`, run `labctl start`. It updates ingress rules to `*.localhost` in place while preserving your deployed apps and scenarios.
 - **Fix (Manual Windows hosts file edit):** If you must keep a custom non-localhost suffix without public DNS, add the hostnames manually to Windows' hosts file. Open PowerShell as Administrator:
   ```powershell
   Add-Content -Path "C:\Windows\System32\drivers\etc\hosts" -Value "127.0.0.1 grafana.snowops.localhost"
@@ -162,17 +162,17 @@ detects a WSL environment.
 
 ### Docker Desktop WSL integration is off or daemon is not running
 
-- **Symptom:** `labctl init` or `labctl doctor` prints:
+- **Symptom:** `labctl start` or `labctl doctor` prints:
   `Docker Desktop is not enabled for this WSL distro` or `Docker Desktop (or Rancher Desktop) is installed on Windows but not running`.
 - **Cause:** Docker Desktop runs on the Windows host, but integration is not toggled on for your specific WSL distribution, or the Docker Desktop app is stopped.
 - **Fix:**
   - Start Docker Desktop on Windows.
   - In Docker Desktop, go to **Settings** (gear icon) → **Resources** → **WSL Integration**.
   - Toggle **ON** your installed distribution (e.g. `Ubuntu`).
-  - Click **Apply & Restart**, then reopen your WSL terminal and rerun `labctl init`.
+  - Click **Apply & Restart**, then reopen your WSL terminal and rerun `labctl start`.
   - *To use native Docker inside WSL instead:* If you do not want to use Docker Desktop, stop or uninstall Docker Desktop on Windows and run:
     ```bash
-    SNOWOPS_NATIVE_DOCKER=1 labctl init
+    SNOWOPS_NATIVE_DOCKER=1 labctl start
     ```
 
 ### Scripts fail with `$'\r': command not found` or poor disk performance
@@ -207,7 +207,7 @@ detects a WSL environment.
 - **Cause:** When all WSL terminal windows are closed, WSL terminates the background VM after an idle timeout, stopping Docker and the cluster containers.
 - **Fix:**
   - Keep at least one WSL terminal open while working (e.g. the terminal running `labctl ui`).
-  - When returning, run `labctl init` to restore the cluster in order while preserving your apps and scenarios.
+  - When returning, run `labctl start` to restore the cluster in order while preserving your apps and scenarios.
 
 ## Uninstall
 

@@ -56,7 +56,7 @@ func TestPrintUnreachable(t *testing.T) {
 		{
 			name:     "configured but not answering",
 			info:     &k8s.ClusterInfo{Context: "k3d-snowops", Error: "connection refused"},
-			expected: []string{"UNREACHABLE (connection refused)", "k3d-snowops", "labctl doctor", "labctl init", "Start Docker with: open -a Docker"},
+			expected: []string{"UNREACHABLE (connection refused)", "k3d-snowops", "labctl doctor", "labctl start", "Start Docker with: open -a Docker"},
 		},
 	}
 	for _, tt := range tests {

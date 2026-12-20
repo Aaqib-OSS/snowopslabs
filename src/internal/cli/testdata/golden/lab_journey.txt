@@ -1,7 +1,7 @@
 $ labctl lab status
 State:     unknown
 
-No lab operation recorded yet. Bring one up with: labctl lab up
+No lab operation recorded yet. Build one with: labctl start
 
 $ labctl lab up
 lab up started (run <run>). Following output - Ctrl-C stops it.
@@ -11,6 +11,8 @@ Run <run> - lab.up k3d (<state>)
 cluster up
 
 Succeeded in <dur>.
+[stderr]
+labctl lab up is now: labctl start
 
 $ labctl lab status
 State:     up
@@ -64,6 +66,8 @@ Reset will run:
   - app-destroy go-api
 
 This tears down the lab (the cluster stays). Type 'yes' to continue: Aborted.
+[stderr]
+labctl lab reset is now: labctl reset
 
 $ labctl lab reset --yes
 Reset will run:
@@ -86,6 +90,8 @@ deploy destroy demo-app
 deploy destroy go-api
 
 Lab reset to post-init state.
+[stderr]
+labctl lab reset is now: labctl reset
 
 $ labctl lab delete before-drill
 Deleted snapshot before-drill.
@@ -101,6 +107,8 @@ Run <run> - lab.down k3d (<state>)
 cluster down
 
 Succeeded in <dur>.
+[stderr]
+labctl lab down is now: labctl teardown
 
 $ labctl lab status
 State:     down

@@ -173,7 +173,7 @@ func Evaluate(f Footprints, lab Lab, active []Demand, next Demand) Verdict {
 		} else {
 			v.Problems = append(v.Problems, fmt.Sprintf(
 				"%s needs %d agent nodes and this cluster has %d. This runtime cannot add nodes to a running "+
-					"cluster: set AGENTS=%d in .env and rebuild the lab with 'labctl reset'.",
+					"cluster: set AGENTS=%d in .env and rebuild the lab with 'labctl reset --rebuild'.",
 				next.Name, next.Agents, lab.Agents, next.Agents))
 		}
 	}

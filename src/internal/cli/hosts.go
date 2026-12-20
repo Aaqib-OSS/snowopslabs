@@ -49,12 +49,12 @@ var hostsAddResolved []string
 
 var hostsCmd = &cobra.Command{
 	Use:   "hosts",
-	Short: "Manage /etc/hosts entries for cluster ingress hostnames",
+	Short: "Add the lab's hostnames to /etc/hosts",
 }
 
 var hostsAddCmd = &cobra.Command{
 	Use:   "add",
-	Short: "Add (or update) the managed /etc/hosts block",
+	Short: "Add or update the lab's block in /etc/hosts",
 	Long: `Writes one /etc/hosts line naming every hostname the lab serves: the platform
 components, each app under apps/, and every Ingress host in the cluster under
 the domain suffix. A lab whose hostnames end in .localhost (the default) needs
@@ -89,7 +89,7 @@ such as env-promotion's <app>-dev, -staging and -prod.`,
 
 var hostsRemoveCmd = &cobra.Command{
 	Use:   "remove",
-	Short: "Remove the managed /etc/hosts block",
+	Short: "Remove the lab's block from /etc/hosts",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if os.Getuid() != 0 {
 			return reexecWithSudo()

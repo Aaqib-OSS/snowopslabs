@@ -40,10 +40,11 @@ minutes: 45                      # informational; estimatedMinutes is accepted a
 modules:
   - name: init-cluster           # unique within the path
     displayName: "Start the cluster"
+    why: "Get a cluster to practise on."   # optional; one plain sentence on what the step teaches
     intro: intros/01-init-cluster.md   # optional; relative path
     action:
-      type: command              # command | scenario | incident
-      ref: "labctl runtime up"   # what the learner must do
+      type: command              # command | scenario | incident | challenge
+      ref: "labctl start"   # what the learner must do
     check:
       name: cluster-reachable
       type: script               # http | script | promql
@@ -58,6 +59,7 @@ modules:
 | `command` | A shell command for the learner to run (shown verbatim) |
 | `scenario` | A scenario name; the learner runs `labctl scenario up <ref>` |
 | `incident` | An incident name; the learner runs `labctl incident inject <ref>` and resolves it |
+| `challenge` | A challenge name; the learner runs `labctl challenge start <ref>`. `labctl validate` fails when the challenge does not exist |
 
 ### check.type values
 

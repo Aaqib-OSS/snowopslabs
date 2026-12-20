@@ -210,9 +210,9 @@ func TestUsage_SuccessesAreCountedWithTheirItems(t *testing.T) {
 	fixHandByHand(t, l)
 	l.mustRun("incident", "status")
 
-	l.mustRun("learn", "start", "course")
+	l.mustRun("path", "start", "course")
 	l.Write(t, "learn/course/DONE", "")
-	l.mustRun("learn", "next", "course")
+	l.mustRun("path", "next", "course")
 
 	l.mustRun("challenge", "start", labtest.Challenge)
 	l.remove(faultMarker)
@@ -248,7 +248,9 @@ func TestUsage_FailedAndEscapeHatchStepsSendNothing(t *testing.T) {
 	l.mustRun("incident", "status") // not resolved
 	l.mustRun("incident", "resolve")
 	l.mustRun("challenge", "start", labtest.Challenge)
-	l.mustRun("challenge", "submit") // fails
+	if r := l.run("challenge", "submit"); r.exitCode() != 1 { // fails
+		t.Fatalf("a failing submit exited %d, want 1:\n%s", r.exitCode(), r.stdout)
+	}
 
 	if hits, _ := rcv.got(); hits != 0 {
 		t.Errorf("the receiver got %d requests, want none: only passes count", hits)

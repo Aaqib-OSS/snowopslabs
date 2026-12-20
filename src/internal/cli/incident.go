@@ -21,6 +21,7 @@ import (
 	"github.com/snowops-oss/snowopslabs/internal/incident"
 	incsvc "github.com/snowops-oss/snowopslabs/internal/service/incident"
 	"github.com/snowops-oss/snowopslabs/internal/usage"
+	"github.com/snowops-oss/snowopslabs/internal/workload"
 	schema "github.com/snowops-oss/snowopslabs/pkg/scenario"
 	"github.com/spf13/cobra"
 )
@@ -39,10 +40,10 @@ var (
 
 var incidentCmd = &cobra.Command{
 	Use:   "incident",
-	Short: "Inject and resolve realistic production faults",
-	Long: `Game-day practice: inject a reversible fault from incidents/, diagnose
-it with real tooling, fix it, and let the detection check confirm the fix.
-'labctl incident resolve' is the escape hatch that always restores the lab.`,
+	Short: "Break the lab and fix it",
+	Long: `Break the lab on purpose, find the cause with real tools such as kubectl, and
+fix it. Run 'labctl incident status' to check the fix. If you get stuck,
+'labctl incident resolve' puts the lab back as it was.`,
 }
 
 func incidentListCmd() *cobra.Command {
@@ -50,7 +51,7 @@ func incidentListCmd() *cobra.Command {
 	var cf catalogFlags
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List available faults",
+		Short: "List incidents",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			f, err := cf.filter()
 			if err != nil {
@@ -123,7 +124,7 @@ func runIncidentList(out, errW io.Writer, output string, filter schema.Filter) e
 
 var incidentInjectCmd = &cobra.Command{
 	Use:   "inject [fault-name]",
-	Short: "Inject a fault (or --random for a surprise)",
+	Short: "Break the lab with an incident (--random picks one for you)",
 	Long: `Breaks the lab on purpose. With --random the engine picks an eligible
 fault; add --silent to hide which one (real game-day mode) and --seed N for
 a reproducible pick across a team. Use --from with --random to pick only from
@@ -249,7 +250,7 @@ func injectFailed(err error, name string) error {
 
 var incidentStatusCmd = &cobra.Command{
 	Use:   "status",
-	Short: "Run the active incident's detection check",
+	Short: "Check whether the incident is fixed",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// A passing status tidies up, so a reader that closes the pipe early
 		// (grep -q, head) must not kill it halfway.
@@ -362,7 +363,7 @@ func tidyAfterFix(cmd *cobra.Command, name string, target incsvc.Target, silent 
 
 var incidentResolveCmd = &cobra.Command{
 	Use:   "resolve [fault-name]",
-	Short: "Escape hatch: undo the active fault (or a named one)",
+	Short: "Undo the incident without fixing it",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := ""
@@ -385,25 +386,43 @@ var incidentResolveCmd = &cobra.Command{
 			}
 			name = active.Fault
 		}
-		f, err := incEng.Get(name)
-		if err != nil {
-			return err
-		}
-		target := incsvc.Target(incEng.ResolvedTarget(f))
-		if err := runIncidentOp(cmd, cmd.OutOrStdout(), "resolve "+name, func(ctx context.Context, svc *incsvc.Service) (string, error) {
-			return svc.Resolve(ctx, name, target)
-		}); err != nil {
-			return err
-		}
-		incEng.RecordScriptResolved(name, "")
-		fmt.Printf("\nIncident %s resolved via its resolve.sh. The lab should be healthy again.\n", f.Name)
-		return nil
+		return resolveIncident(cmd, name)
 	},
+}
+
+// resolveIncident runs a fault's resolve.sh and records the incident as
+// resolved.
+func resolveIncident(cmd *cobra.Command, name string) error {
+	f, err := incEng.Get(name)
+	if err != nil {
+		return err
+	}
+	target := incsvc.Target(incEng.ResolvedTarget(f))
+	if err := runIncidentOp(cmd, cmd.OutOrStdout(), "resolve "+name, func(ctx context.Context, svc *incsvc.Service) (string, error) {
+		return svc.Resolve(ctx, name, target)
+	}); err != nil {
+		return err
+	}
+	incEng.RecordScriptResolved(name, "")
+	fmt.Printf("\nIncident %s resolved via its resolve.sh. The lab should be healthy again.\n", f.Name)
+	return nil
+}
+
+// resolveActiveIncident resolves the active incident for a command that
+// needs the lab free of one, then binds the lab back to the default app.
+func resolveActiveIncident(cmd *cobra.Command, active *incident.Active) error {
+	if err := rebindTo(active.App); err != nil {
+		return err
+	}
+	if err := resolveIncident(cmd, active.Fault); err != nil {
+		return fmt.Errorf("resolving the active incident %s: %w", active.Fault, err)
+	}
+	return rebindTo(workload.DefaultApp)
 }
 
 var incidentHintCmd = &cobra.Command{
 	Use:   "hint",
-	Short: "Reveal the next hint for the active incident (recorded - costs score in challenges)",
+	Short: "Show the next hint for the incident",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		h, err := incEng.NextHint()
 		if errors.Is(err, incident.ErrNoMoreHints) {
@@ -438,7 +457,7 @@ var solutionYes bool
 
 var incidentSolutionCmd = &cobra.Command{
 	Use:   "solution [fault-name]",
-	Short: "Show the full walkthrough (spoiler!)",
+	Short: "Show the full walkthrough (a spoiler)",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := ""
@@ -466,7 +485,7 @@ var incidentSolutionCmd = &cobra.Command{
 
 var incidentHistoryCmd = &cobra.Command{
 	Use:   "history",
-	Short: "Show past incident runs with MTTR and hints used",
+	Short: "Show past incidents with time to fix and hints used",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		recs, err := incEng.History()
 		if err != nil {
@@ -495,7 +514,7 @@ var incidentHistoryCmd = &cobra.Command{
 
 var incidentInfoCmd = &cobra.Command{
 	Use:   "info [fault-name]",
-	Short: "Show a fault's details, upstream references, and applyable snippets",
+	Short: "Show an incident's details, references and fix snippets",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		f, err := incEng.Get(args[0])

@@ -116,7 +116,7 @@ export function Dashboard({ notify, liveCluster, lastStatusAt, requestConfirm }:
             <div className="empty-state">
               <span className="empty-icon"><Icon name="platform" size={24} /></span>
               <div>No cluster detected.</div>
-              <div className="empty-hint">Activate a runtime (bottom left) or run <code>labctl init</code> to create one.</div>
+              <div className="empty-hint">Activate a runtime (bottom left) or run <code>labctl start</code> to create one.</div>
             </div>
           )}
         </div>
@@ -161,7 +161,7 @@ export function Dashboard({ notify, liveCluster, lastStatusAt, requestConfirm }:
               <button
                 className="btn btn-primary"
                 disabled={busy['platform']}
-                title="What labctl init installs. labctl start builds only the cluster and ingress; scenarios add metrics and Grafana when they need them."
+                title="What labctl start --full installs. labctl start builds only the cluster and ingress; scenarios add metrics and Grafana when they need them."
                 onClick={() => run('platform', 'Install ingress, metrics and Grafana', () => api.platformUp(), () => load())}
               >
                 {busy['platform'] ? 'Working…' : (<><Icon name="plus" size={15} />Install ingress, metrics and Grafana</>)}

@@ -213,7 +213,7 @@ git_fix() {
 }
 
 # check_docker says what happens when Docker is missing. The lab needs it, but
-# labctl init (which labctl start runs) can install it.
+# labctl start can install it.
 check_docker() {
   command -v docker >/dev/null 2>&1 && return 0
   if [ "$os" = darwin ]; then

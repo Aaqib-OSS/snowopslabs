@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -32,19 +33,22 @@ const (
 var initLean bool
 
 var initCmd = &cobra.Command{
-	Use:   "init",
-	Short: "Initialize the lab (setup tools + create cluster + install platform)",
-	Long: `New to SnowOps Labs? Run labctl start instead: it builds the lab and gives you
-a first incident. init builds the full platform (adds Prometheus and Grafana)
-with no incident.
-
-Set up the lab: install the tools, create the cluster and install the platform.
-After a reboot, init brings an existing lab back without losing it.
+	Use:    "init",
+	Hidden: true,
+	Short:  "Build the full lab (use start --full)",
+	Long: `Replaced by 'labctl start' (cluster and ingress, then your first incident) and
+'labctl start --full' (also metrics and Grafana). init still works and prints
+the command to use instead. After a reboot, init brings an existing lab back
+without losing it.
 
 With --lean the platform is the ingress only: no metrics stack and no Grafana.
-That starts faster and uses less memory. Add monitoring later with
-'labctl platform up'.`,
+Add monitoring later with 'labctl platform up'.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if initLean {
+			printMoved(cmd, "labctl start")
+		} else {
+			printMoved(cmd, "labctl start --full")
+		}
 		if err := runInit(cmd, args, initLean); err != nil {
 			return err
 		}
@@ -124,16 +128,16 @@ func preflightDocker(ctx context.Context, out io.Writer, runner toolchain.Runner
 	res, err := capacity.Probe(ctx, runner)
 	switch {
 	case errors.Is(err, capacity.ErrNoPermission), errors.Is(err, capacity.ErrWSLIntegration):
-		return fmt.Errorf("%w.\nFix it, then re-run 'labctl init':\n  %s", err, host.AccessHint(err))
+		return fmt.Errorf("%w.\nFix it, then re-run 'labctl start':\n  %s", err, host.AccessHint(err))
 	case errors.Is(err, capacity.ErrDockerMissing), errors.Is(err, capacity.ErrDaemonDown):
-		return fmt.Errorf("%w.\nStart it, then re-run 'labctl init':\n  %s", err, host.StartHint(capacity.Floor))
+		return fmt.Errorf("%w.\nStart it, then re-run 'labctl start':\n  %s", err, host.StartHint(capacity.Floor))
 	case err != nil:
 		return fmt.Errorf("reading Docker's CPU and memory: %w", err)
 	}
 	if short := capacity.Shortfall(res, capacity.Floor); short != "" {
 		return fmt.Errorf("docker is too small for the lab. %s\n"+
 			"labctl does not resize a running Docker engine, because that would stop your other containers.\n"+
-			"Resize it, then re-run 'labctl init':\n  %s", short, host.ResizeHint(capacity.Floor))
+			"Resize it, then re-run 'labctl start':\n  %s", short, host.ResizeHint(capacity.Floor))
 	}
 	fmt.Fprintf(out, "Docker has %s (minimum %s).\n", res, capacity.Floor)
 	return nil
@@ -146,7 +150,7 @@ func preflightK3DInotify(ctx context.Context, out io.Writer, runner toolchain.Ru
 	limit, err := capacity.RaiseDockerVMInotifyLimit(ctx, runner)
 	if err != nil {
 		return fmt.Errorf("checking Docker VM's fs.inotify.max_user_instances before creating the k3d cluster: %w\n"+
-			"Make sure Docker can run privileged containers and pull the alpine image, then re-run 'labctl init'", err)
+			"Make sure Docker can run privileged containers and pull the alpine image, then re-run 'labctl start'", err)
 	}
 	if limit < capacity.InotifyInstances {
 		fmt.Fprintf(out, "Raised Docker VM's fs.inotify.max_user_instances from %d to %d.\n", limit, capacity.InotifyInstances)
@@ -228,13 +232,13 @@ func checkClusterHealthy(ctx context.Context, out io.Writer) error {
 	if err := k8s.Reachable(ctx); err != nil {
 		return fmt.Errorf("the cluster is not answering: %w\n"+
 			"Docker running out of memory is the usual cause. "+
-			"Check with 'labctl doctor', then re-run 'labctl init'", err)
+			"Check with 'labctl doctor', then re-run 'labctl start'", err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, nodesReadyTimeout+30*time.Second)
 	defer cancel()
 	timeout := fmt.Sprintf("--timeout=%s", nodesReadyTimeout)
 	if _, err := k8s.RunKubectl(ctx, "wait", "--for=condition=Ready", "node", "--all", timeout); err != nil {
-		return fmt.Errorf("not every node became Ready: %w\nSee which with 'kubectl get nodes', then re-run 'labctl init'", err)
+		return fmt.Errorf("not every node became Ready: %w\nSee which with 'kubectl get nodes', then re-run 'labctl start'", err)
 	}
 	fmt.Fprintln(out, "API server ready; all nodes Ready.")
 	return nil
@@ -266,7 +270,7 @@ func printPostInitHints(out io.Writer, lean bool) {
 		fmt.Fprintln(out, "(one-time, needs sudo):  labctl hosts add")
 	}
 	printSteps(out, initNextSteps(scenarioChoices(context.Background()), lean))
-	fmt.Fprintln(out, "\nAfter a reboot, 'labctl init' brings the lab back.")
+	fmt.Fprintln(out, "\nAfter a reboot, 'labctl start' brings the lab back.")
 }
 
 // initNextSteps is the Next block after init: a first incident, a scenario
@@ -282,55 +286,136 @@ func initNextSteps(scenarios []scenarioChoice, lean bool) []nextStep {
 
 var teardownCmd = &cobra.Command{
 	Use:   "teardown",
-	Short: "Tear down the lab (deactivate scenarios/incidents + destroy apps + platform + cluster)",
+	Short: "Delete the cluster and everything in it",
+	Long: `Deletes the lab's cluster and everything in it: apps, platform components,
+the active incident and scenarios. It asks first; --yes skips the question,
+which a script without a terminal must pass. 'labctl reset' keeps the cluster.`,
+	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		// Deactivate scenarios and incidents before removing the platform and
-		// apps they depend on.
-		fmt.Println("=== Deactivating scenarios and incidents ===")
-		if cleared := scenes.DeactivateAll(); len(cleared) > 0 {
-			fmt.Printf("Deactivated scenarios: %s\n", strings.Join(cleared, ", "))
+		ok, err := confirmDelete(cmd.InOrStdin(), cmd.OutOrStdout(), "labctl teardown --yes", teardownYes, stdinIsTerminal())
+		if !ok {
+			return err
 		}
-		if incEng != nil {
-			if fault := incEng.ClearActiveState(); fault != "" {
-				fmt.Printf("Deactivated incident: %s\n", fault)
-			}
-		}
-
-		fmt.Println("\n=== Destroying all apps ===")
-		apps, _ := config.ListApps(cfg.ProjectRoot)
-		for _, app := range apps {
-			fmt.Printf("Destroying %s...\n", app)
-			_ = scriptExec.RunScript("src/engine/deploy.sh", "destroy", app)
-		}
-
-		// A failed uninstall does not stop the teardown: destroying the
-		// cluster next removes whatever is left.
-		fmt.Println("\n=== Removing platform ===")
-		if err := platformDownRun(cmd, args); err != nil {
-			fmt.Printf("Warning: %v\n", err)
-		}
-
-		fmt.Println("\n=== Destroying runtime ===")
-		return scriptExec.RunScript(fmt.Sprintf("runtimes/%s/down.sh", cfg.Profile))
+		return runTeardown(cmd, args)
 	},
 }
 
+// runTeardown removes everything and deletes the cluster, without asking.
+func runTeardown(cmd *cobra.Command, args []string) error {
+	// Deactivate scenarios and incidents before removing the platform and
+	// apps they depend on.
+	fmt.Println("=== Deactivating scenarios and incidents ===")
+	if cleared := scenes.DeactivateAll(); len(cleared) > 0 {
+		fmt.Printf("Deactivated scenarios: %s\n", strings.Join(cleared, ", "))
+	}
+	if incEng != nil {
+		if fault := incEng.ClearActiveState(); fault != "" {
+			fmt.Printf("Deactivated incident: %s\n", fault)
+		}
+	}
+
+	fmt.Println("\n=== Destroying all apps ===")
+	apps, _ := config.ListApps(cfg.ProjectRoot)
+	for _, app := range apps {
+		fmt.Printf("Destroying %s...\n", app)
+		_ = scriptExec.RunScript("src/engine/deploy.sh", "destroy", app)
+	}
+
+	// A failed uninstall does not stop the teardown: destroying the
+	// cluster next removes whatever is left.
+	fmt.Println("\n=== Removing platform ===")
+	if err := platformDownRun(cmd, args); err != nil {
+		fmt.Printf("Warning: %v\n", err)
+	}
+
+	fmt.Println("\n=== Destroying runtime ===")
+	return scriptExec.RunScript(fmt.Sprintf("runtimes/%s/down.sh", cfg.Profile))
+}
+
+// errNotConfirmed is matched by the error a delete returns when it was not
+// confirmed.
+var errNotConfirmed = errors.New("not confirmed")
+
+// notConfirmedError says how to confirm. It matches errNotConfirmed and reads
+// without a "not confirmed" suffix.
+type notConfirmedError struct{ confirmed string }
+
+func (e notConfirmedError) Error() string {
+	return "this deletes the cluster and everything in it; to confirm, run: " + e.confirmed
+}
+
+func (e notConfirmedError) Is(target error) bool { return target == errNotConfirmed }
+
+// confirmDelete asks before the cluster is deleted. yes skips the question; on
+// a terminal only "yes" goes ahead; without a terminal it fails with the
+// command that confirms, so a script never hangs or deletes by accident.
+func confirmDelete(in io.Reader, out io.Writer, confirmed string, yes, terminal bool) (bool, error) {
+	if yes {
+		return true, nil
+	}
+	if !terminal {
+		return false, notConfirmedError{confirmed}
+	}
+	fmt.Fprint(out, "This deletes the cluster and everything in it. Type 'yes' to continue: ")
+	line, _ := bufio.NewReader(in).ReadString('\n')
+	if strings.TrimSpace(line) != "yes" {
+		fmt.Fprintln(out, "Aborted. Nothing was deleted.")
+		return false, nil
+	}
+	return true, nil
+}
+
+// resetRebuild and resetYes are the flags of `labctl reset`.
+var resetRebuild, resetYes bool
+
+// teardownYes is the --yes flag of `labctl teardown`.
+var teardownYes bool
+
 var resetCmd = &cobra.Command{
 	Use:   "reset",
-	Short: "Reset the lab (teardown + init)",
+	Short: "Return the lab to what start builds",
+	Long: `Puts the lab back to what 'labctl start' builds, and keeps the cluster: it
+undoes the active incident, deactivates scenarios, stops traffic, and removes
+the apps and platform components that start does not build. The cluster, the
+ingress and the app start deploys stay. It says what it keeps and removes, then
+asks you to confirm; --yes skips the question.
+
+--rebuild deletes the cluster and builds it again, which takes a few minutes. A
+lab that had metrics and Grafana gets them back.`,
+	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := teardownCmd.RunE(cmd, args); err != nil {
-			fmt.Printf("Warning during teardown: %v\n", err)
+		if resetRebuild {
+			return runResetRebuild(cmd, args)
 		}
-		return initCmd.RunE(cmd, args)
+		noticeOnce(cmd, "reset-keeps-cluster", resetNotice)
+		return runReset(cmd, resetYes)
 	},
+}
+
+// runResetRebuild deletes the cluster and builds it again as start does: the
+// cluster and ingress, plus metrics and Grafana when the lab had them.
+func runResetRebuild(cmd *cobra.Command, args []string) error {
+	ok, err := confirmDelete(cmd.InOrStdin(), cmd.OutOrStdout(), "labctl reset --rebuild --yes", resetYes, stdinIsTerminal())
+	if !ok {
+		return err
+	}
+	_, full := baselineDeployed(cmd.Context(), baselineComponents(false))
+	if err := runTeardown(cmd, args); err != nil {
+		fmt.Printf("Warning during teardown: %v\n", err)
+	}
+	if err := runInit(cmd, nil, !full); err != nil {
+		return err
+	}
+	printPostInitHints(cmd.OutOrStdout(), !full)
+	afterInit(cmd)
+	return nil
 }
 
 var setupToolsCmd = &cobra.Command{
 	Use:   "setup-tools",
-	Short: "Install the required CLI tools (kubectl, helm, k3d/kind, container runtime)",
+	Short: "Install kubectl, helm, k3d or kind, and a container runtime",
 	Long: `Install the tools SnowOps Labs needs, version-pinned from versions.env, for the
-active PROFILE. This is the same step 'labctl init' runs first; use it on its own
+active PROFILE. This is the same step 'labctl start' runs first; use it on its own
 to prepare a machine without creating a cluster. Equivalent to 'make setup-tools'.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return scriptExec.RunScript("bootstrap/setup-tools.sh", cfg.Profile)
@@ -339,6 +424,9 @@ to prepare a machine without creating a cluster. Equivalent to 'make setup-tools
 
 func init() {
 	initCmd.Flags().BoolVar(&initLean, "lean", false, "cluster and ingress only: no metrics, no Grafana (lighter, faster)")
+	resetCmd.Flags().BoolVar(&resetRebuild, "rebuild", false, "delete the cluster and build it again")
+	resetCmd.Flags().BoolVarP(&resetYes, "yes", "y", false, "skip the confirmation question")
+	teardownCmd.Flags().BoolVarP(&teardownYes, "yes", "y", false, "delete without asking")
 	rootCmd.AddCommand(initCmd)
 	rootCmd.AddCommand(teardownCmd)
 	rootCmd.AddCommand(resetCmd)

@@ -51,7 +51,7 @@ func moveDomain(out io.Writer) error {
 	fmt.Fprintf(out, "\n=== Moving lab URLs from *.%s to *.%s ===\n", from, to)
 	if err := scriptExec.RunScript("runtimes/_lib/move-domain.sh", cfg.ClusterName, from, to); err != nil {
 		return fmt.Errorf("moving the lab's hostnames to *.%s failed: %w\n"+
-			"Re-run 'labctl init' to retry, or keep the old names by setting DOMAIN_SUFFIX=%s in .env", to, err, from)
+			"Re-run 'labctl start' to retry, or keep the old names by setting DOMAIN_SUFFIX=%s in .env", to, err, from)
 	}
 	reloadIngress()
 	if !cfg.NeedsHostsEntries() && hostsBlockPresent() {

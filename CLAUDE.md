@@ -49,7 +49,7 @@ From `src/ui/`: `npm run test`, `npm run test:e2e`, `npm run typecheck`.
 
 ## The four loops
 
-`labctl init` (build) → `labctl scenario up <name>` (simulate) →
+`labctl start` (build) → `labctl scenario up <name>` (simulate) →
 `labctl incident inject <name>` (break) → `labctl scenario verify <name>`
 (measure). Commands: [CLI reference](docs/reference/cli/index.md).
 

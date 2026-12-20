@@ -144,9 +144,9 @@ version.
 
 ## Preconditions
 
-- Docker/Colima running with ≥2 CPU / 4 GB (`labctl init` starts colima at that size).
+- Docker/Colima running with ≥2 CPU / 4 GB (`labctl start` starts colima at that size).
 - `bin/labctl` built (`make cli-build`), or `make` targets available.
-- For §2–4, a cluster up: `make init` or `labctl lab up`.
+- For §2–4, a cluster up: `make init` or `labctl start`.
 
 ---
 
@@ -180,7 +180,7 @@ $ cd src && go test -race ./internal/service/platform/
 ## 2. Install one component ⚠️
 
 Pick a cheap, self-contained component (ingress is already present after
-`init`; use `mesh` or `data/kafka` for a clean install):
+`labctl start`; use `mesh` or `data/kafka` for a clean install):
 
 ```bash
 $ labctl platform up data/kafka

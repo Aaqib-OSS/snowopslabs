@@ -12,7 +12,7 @@ set -eu
 LAB_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 # Docker comes from a feature that starts dockerd in the background; give it
-# up to two minutes. labctl init names the problem if it is still down.
+# up to two minutes. labctl start names the problem if it is still down.
 timeout 120 sh -c 'until docker info >/dev/null 2>&1; do sleep 2; done' || true
 
 version="$(tr -d '[:space:]' <"$LAB_DIR/LAB_VERSION")"

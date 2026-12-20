@@ -111,7 +111,7 @@ jobs:
       - name: Tear down
         if: always()
         working-directory: /home/runner
-        run: labctl teardown || true
+        run: labctl teardown --yes || true
 
   codespaces:
     name: the Codespaces devcontainer builds the lab

@@ -1,18 +1,18 @@
-$ labctl learn list
+$ labctl path list
 PATH                           TRACK       LEVEL         MIN  MODULES   DESCRIPTION
 ----------------------------------------------------------------------------------------------------
 course                         kubernetes  intermediate  -    0/2       Course - Two modules
 demo-path                      kubernetes  intermediate  -    0/1       Demo path - A path with one module
 
-$ labctl learn progress course
+$ labctl path progress course
 Course  0/2 modules
-  Not started. Run `labctl learn start course`.
+  Not started. Run `labctl path start course`.
 
-$ labctl learn start course
+$ labctl path start course
 Started: Course  (2 modules)
-Run `labctl learn next course` to begin.
+Run `labctl path next course` to begin.
 
-$ labctl learn next course --show-only
+$ labctl path next course --show-only
 # First
 Create the marker file.
 
@@ -21,7 +21,7 @@ Module 1/2: Make the marker
 Action (command): touch DONE
 
 
-$ labctl learn next course
+$ labctl path next course
 # First
 Create the marker file.
 
@@ -31,14 +31,14 @@ Action (command): touch DONE
 
 Verifying check "marker-there"...
 ✗ Check not passing yet: bash: exit status 1: the marker is not there yet
-Complete the task above, then run `labctl learn next course` again.
+Complete the task above, then run `labctl path next course` again.
 
-$ labctl learn progress course
+$ labctl path progress course
 Course  0/2 modules
   [ ] 1. Make the marker
   [ ] 2. Nothing to do
 
-$ labctl learn next course
+$ labctl path next course
 # First
 Create the marker file.
 
@@ -50,7 +50,7 @@ Verifying check "marker-there"...
 ✓ Check passed. Module complete!
 Next: module 2 - Nothing to do
 
-$ labctl learn next course
+$ labctl path next course
 Module 2/2: Nothing to do
 Action (scenario): demo-scenario
 
@@ -60,25 +60,25 @@ All 2 modules complete! Path "course" finished.
 
 Like finding these? The Kubernetes Incident Response Field Guide has the fix for more of them: https://labs.snowops.net/#updates
 
-$ labctl learn next course
+$ labctl path next course
 All 2 modules complete! Path "course" finished.
 
-$ labctl learn progress course
+$ labctl path progress course
 Course  2/2 modules
   [✓] 1. Make the marker
   [✓] 2. Nothing to do
 
-$ labctl learn list
+$ labctl path list
 PATH                           TRACK       LEVEL         MIN  MODULES   DESCRIPTION
 ----------------------------------------------------------------------------------------------------
 course                         kubernetes  intermediate  -    2/2       Course - Two modules
 demo-path                      kubernetes  intermediate  -    0/1       Demo path - A path with one module
 
-$ labctl learn progress
+$ labctl path progress
 Course  2/2 modules
   [✓] 1. Make the marker
   [✓] 2. Nothing to do
 
 Demo path  0/1 modules
-  Not started. Run `labctl learn start demo-path`.
+  Not started. Run `labctl path start demo-path`.
 

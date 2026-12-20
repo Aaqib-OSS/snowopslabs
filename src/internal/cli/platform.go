@@ -15,7 +15,7 @@ import (
 
 var platformCmd = &cobra.Command{
 	Use:   "platform",
-	Short: "Manage platform components",
+	Short: "Add or remove lab components such as metrics or Kafka",
 }
 
 // providerForCategory returns the configured provider name for a platform
@@ -139,7 +139,7 @@ func platformInstall(cmd *cobra.Command, args []string, lean bool) error {
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("the platform did not install cleanly:\n%w\n"+
 			"A \"TLS handshake timeout\" or pods stuck Pending mean Docker is short of memory - check with 'labctl doctor'.\n"+
-			"Installs are safe to repeat: re-run 'labctl platform up' (or 'labctl init')", err)
+			"Installs are safe to repeat: re-run 'labctl platform up' (or 'labctl start')", err)
 	}
 	fmt.Println("\nPlatform installed successfully.")
 	return nil
@@ -187,14 +187,14 @@ func platformDownRun(cmd *cobra.Command, args []string) error {
 
 var platformUpCmd = &cobra.Command{
 	Use:   "up [category|category/provider]",
-	Short: "Install all platform components, or one (e.g. mesh, data/kafka)",
+	Short: "Install every component, or one (for example mesh or data/kafka)",
 	Args:  cobra.MaximumNArgs(1),
 	RunE:  platformUpRun,
 }
 
 var platformDownCmd = &cobra.Command{
 	Use:   "down [category|category/provider]",
-	Short: "Uninstall all platform components, or one (e.g. mesh, data/kafka)",
+	Short: "Remove every component, or one (for example mesh or data/kafka)",
 	Args:  cobra.MaximumNArgs(1),
 	RunE:  platformDownRun,
 }
@@ -203,7 +203,7 @@ var platformStatusLive bool
 
 var platformStatusCmd = &cobra.Command{
 	Use:   "status [category|category/provider]",
-	Short: "Show which platform components the cluster holds; --live runs each status.sh",
+	Short: "Show which components the cluster has (--live checks each one)",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// By default, report what the cluster holds with the last run from

@@ -40,7 +40,7 @@ if [ -z "$POD" ]; then
 fi
 if ! BODY="$(pod_get "$NS" "$POD" "${PORT:-8080}" "/")"; then
   echo "FAIL: a request to $NS/$DEPLOY that calls its upstream still fails on $POD." >&2
-  echo "  Stuck? 'labctl incident hint' walks you in." >&2
+  echo "  Stuck? '${LAB_HINT_COMMAND:-labctl incident hint}' walks you in.${LAB_HINT_COST:+ Each hint costs ${LAB_HINT_COST}% of the score.}" >&2
   exit 1
 fi
 # A 200 counts only if the call to the upstream happened: an image older than

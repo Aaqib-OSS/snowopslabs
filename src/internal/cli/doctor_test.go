@@ -232,7 +232,7 @@ func TestDockerCapacity(t *testing.T) {
 		},
 		{
 			name: "stopped colima is a note: init starts it", fake: fake("", 1, "colima"), goos: "darwin",
-			wantLine: "not running", wantNote: "labctl init' starts it",
+			wantLine: "not running", wantNote: "labctl start' starts it",
 		},
 		{
 			name: "stopped native daemon is a problem", fake: fake("", 1, "default"), goos: "linux",
@@ -433,5 +433,74 @@ func TestInotifyNote(t *testing.T) {
 				t.Errorf("doctor must only report, calls: %v", tt.fake.CallStrings())
 			}
 		})
+	}
+}
+
+// doctor says whether the lab's cluster answers and its ingress controller
+// runs. A cluster that is not running is a note, not a problem.
+func TestClusterReport(t *testing.T) {
+	lab := &config.Config{IngressProvider: "traefik"}
+	fake := func(clusterExit int, podsOut string) *toolchain.Fake {
+		f := toolchain.NewFake()
+		f.Available = map[string]string{"kubectl": "/usr/bin/kubectl"}
+		f.WhenArgsContain("cluster-info", "", clusterExit)
+		f.WhenArgsContain("get pods", podsOut, 0)
+		return f
+	}
+	tests := []struct {
+		name      string
+		runner    *toolchain.Fake
+		lab       *config.Config
+		wantLines []string
+		wantNote  string
+	}{
+		{"cluster and ingress are up", fake(0, "traefik-1 1/1 Running 0 1m\n"), lab,
+			[]string{"Cluster:  answers", "Ingress:  traefik is running"}, ""},
+		{"no cluster is a note with the command that builds one", fake(1, ""), lab,
+			[]string{"Cluster:  not running"}, "labctl start"},
+		{"an ingress that is not running names the command that installs it", fake(0, "traefik-1 0/1 Pending 0 1m\n"), lab,
+			[]string{"Cluster:  answers", "Ingress:  traefik is not running"}, "labctl platform up ingress/traefik"},
+		{"nginx is looked up by its own labels", fake(0, "nginx-1 1/1 Running 0 1m\n"), &config.Config{IngressProvider: "nginx"},
+			[]string{"Ingress:  nginx is running"}, ""},
+		{"without kubectl the tool table speaks", &toolchain.Fake{Available: map[string]string{"helm": "/usr/bin/helm"}}, lab, nil, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			lines, notes := clusterReport(t.Context(), tt.runner, tt.lab)
+			joined := strings.Join(lines, "\n")
+			for _, want := range tt.wantLines {
+				if !strings.Contains(joined, want) {
+					t.Errorf("report lines = %q, want %q", joined, want)
+				}
+			}
+			if tt.wantNote == "" && len(notes) > 0 {
+				t.Errorf("notes = %q, want none", notes)
+			}
+			if tt.wantNote != "" && !strings.Contains(strings.Join(notes, "\n"), tt.wantNote) {
+				t.Errorf("notes = %q, want one with %q", notes, tt.wantNote)
+			}
+		})
+	}
+}
+
+// A missing tool ends the report with the command that installs it; a machine
+// with every tool does not get the line.
+func TestRunDoctor_NamesSetupTools(t *testing.T) {
+	f := fakeEnv("16 17179869184")
+	delete(f.Available, "helm")
+	var out bytes.Buffer
+	if err := runDoctor(t.Context(), &out, f); err == nil {
+		t.Fatalf("a missing tool should fail doctor:\n%s", out.String())
+	}
+	if !strings.Contains(out.String(), "Install the missing tools with: labctl setup-tools") {
+		t.Errorf("doctor does not name setup-tools:\n%s", out.String())
+	}
+
+	out.Reset()
+	if err := runDoctor(t.Context(), &out, fakeEnv("16 17179869184")); err != nil {
+		t.Fatalf("a healthy machine failed doctor: %v\n%s", err, out.String())
+	}
+	if strings.Contains(out.String(), "setup-tools") {
+		t.Errorf("doctor names setup-tools although every tool is there:\n%s", out.String())
 	}
 }

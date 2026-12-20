@@ -62,13 +62,13 @@ func TestLoadOutputs(t *testing.T) {
 			name:      "a provider that makes a cluster must name its kubeconfig",
 			provider:  ProviderK3d,
 			content:   "KUBE_CONTEXT=k3d-lab\n",
-			wantError: []string{"KUBECONFIG is missing", "labctl init"},
+			wantError: []string{"KUBECONFIG is missing", "labctl start"},
 		},
 		{
 			name:      "and its context",
 			provider:  ProviderKind,
 			content:   "KUBECONFIG=/k\n",
-			wantError: []string{"KUBE_CONTEXT is missing", "labctl init"},
+			wantError: []string{"KUBE_CONTEXT is missing", "labctl start"},
 		},
 		{
 			name:      "a value left empty counts as missing",
@@ -98,7 +98,7 @@ func TestLoadOutputs(t *testing.T) {
 			name:      "a line that is not KEY=value names its line number",
 			provider:  ProviderK3d,
 			content:   "KUBECONFIG=/k\nthis is not a setting\n",
-			wantError: []string{"line 2", "not KEY=value", "labctl init"},
+			wantError: []string{"line 2", "not KEY=value", "labctl start"},
 		},
 		{
 			name:      "a line with no key",
@@ -144,7 +144,7 @@ func TestLoadOutputs_FileProblems(t *testing.T) {
 		if !errors.Is(err, ErrNoOutputs) {
 			t.Fatalf("error = %v, want ErrNoOutputs", err)
 		}
-		if !strings.Contains(err.Error(), "labctl init") {
+		if !strings.Contains(err.Error(), "labctl start") {
 			t.Errorf("error %q does not say what to run", err)
 		}
 	})

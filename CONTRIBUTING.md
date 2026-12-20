@@ -78,7 +78,7 @@ make lint          # gofmt, golangci-lint, gosec, govulncheck, shellcheck,
 
 # 3. Bring up a local cluster + platform to test changes end to end. Use the CLI
 #    you just built - it drives the same loop end users run:
-bin/labctl init                    # setup-tools + create cluster + install platform
+bin/labctl start                    # setup-tools + create cluster + install platform
 bin/labctl scenario up observability-sre
 ```
 
@@ -134,7 +134,7 @@ whether a scenario fits is built on them, so re-measure when you add or change
 a scenario:
 
 ```bash
-labctl init                               # a fresh lab, nothing active
+labctl start                               # a fresh lab, nothing active
 scripts/measure-footprints.sh <scenario>  # prints what the scenario adds
 ```
 

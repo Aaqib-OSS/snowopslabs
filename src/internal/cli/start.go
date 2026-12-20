@@ -16,18 +16,24 @@ import (
 // defaultStartFault is the first incident `labctl start` gives a learner.
 const defaultStartFault = "crashloop-bad-config"
 
+// startFull is --full: also install metrics and Grafana.
+var startFull bool
+
 // startSteps is how many numbered steps `labctl start` prints.
 const startSteps = 4
 
 var startCmd = &cobra.Command{
 	Use:   "start [fault]",
-	Short: "Start here: build a lab and get your first incident",
+	Short: "Build a lab and get your first incident",
 	Long: `One command, no choices: from nothing to a first broken app to fix.
 
 It builds a small lab if there is none (the cluster and ingress); scenarios add
 what they need. Then it deploys the app the incident needs, breaks it, and tells
 you where to begin. Every step is safe to re-run: a running lab is kept, and an incident that
 is already active is not injected twice.
+
+With --full the lab also gets metrics and Grafana, which is a bigger lab (about
+2 GB more memory) and takes longer to start.
 
 With no lab on this machine it first offers to download one to ~/snowopslabs
 (labctl get); --yes downloads it without asking.
@@ -36,6 +42,7 @@ The incident defaults to crashloop-bad-config. See the others with
 'labctl incident list'.`,
 	Example: `  labctl start
   labctl start oom-kill
+  labctl start --full
   labctl start --yes`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -58,9 +65,9 @@ func runStart(cmd *cobra.Command, name string) error {
 
 	// runInit gets no args: init's would name platform targets.
 	startStep(out, 1, "The lab")
-	if k8s.Reachable(ctx) == nil {
+	if k8s.Reachable(ctx) == nil && !startFull {
 		fmt.Fprintln(out, "The lab is already running.")
-	} else if err := runInit(cmd, nil, true); err != nil {
+	} else if err := runInit(cmd, nil, !startFull); err != nil {
 		return err
 	}
 
@@ -122,5 +129,6 @@ When incident status says resolved, it shows what to try next.
 }
 
 func init() {
+	startCmd.Flags().BoolVar(&startFull, "full", false, "also install metrics and Grafana (a bigger lab)")
 	rootCmd.AddCommand(startCmd)
 }

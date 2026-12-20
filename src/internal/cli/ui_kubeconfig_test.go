@@ -160,7 +160,7 @@ func TestTeamKubeconfigFor_Failures(t *testing.T) {
 	}{
 		{"not a k3d lab", config.Config{Profile: "kind", Kubeconfig: missing}, `runs on "kind"`},
 		{"no kubeconfig of its own", config.Config{Profile: "k3d"}, "no kubeconfig of its own"},
-		{"the cluster was never created", config.Config{Profile: "k3d", Kubeconfig: missing}, "labctl lab up"},
+		{"the cluster was never created", config.Config{Profile: "k3d", Kubeconfig: missing}, "labctl start"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

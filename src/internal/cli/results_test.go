@@ -5,6 +5,7 @@ package cli
 import (
 	"encoding/csv"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -204,4 +205,83 @@ func TestParseWhen(t *testing.T) {
 			}
 		})
 	}
+}
+
+// historyLines is n incident results named r01, r02, ... one minute apart, the
+// last one the newest.
+func historyLines(n int) []string {
+	lines := make([]string, n)
+	for i := range lines {
+		lines[i] = fmt.Sprintf(`{"kind":"incident","name":"r%02d","user":"alice","startedAt":"2026-11-06T09:%02d:00Z","endedAt":"2026-11-06T09:%02d:30Z","elapsedSeconds":30,"score":-1,"outcome":"resolved"}`, i+1, i, i)
+	}
+	return lines
+}
+
+// `labctl results` on its own lists the latest results of every kind, newest
+// first, 20 unless --all.
+func TestResults_ListsRecentResults(t *testing.T) {
+	t.Run("an empty history says how to get one", func(t *testing.T) {
+		r := newTerminal(t).mustRun("results")
+		if !strings.Contains(r.stdout, "No results yet") || !strings.Contains(r.stdout, "labctl start") {
+			t.Errorf("results on an empty history does not say what to do:\n%s", r.stdout)
+		}
+	})
+
+	t.Run("every kind, newest first", func(t *testing.T) {
+		l := newTerminal(t)
+		writeHistory(t, l, gameDayHistory...)
+		r := l.mustRun("results")
+		for _, want := range []string{"WHEN", "KIND", "NAME", "TIME", "HINTS", "SCORE", "OUTCOME"} {
+			if !strings.Contains(r.stdout, want) {
+				t.Errorf("the table has no %s column:\n%s", want, r.stdout)
+			}
+		}
+		at := -1
+		for _, name := range []string{"drill", "on-call-shift", "dns-outage", "oom-kill"} {
+			i := strings.Index(r.stdout, name)
+			if i < 0 || i < at {
+				t.Fatalf("%s is missing or out of order (newest first expected):\n%s", name, r.stdout)
+			}
+			at = i
+		}
+		for _, want := range []string{"challenge", "scenario", "incident", "12m 34s", "85", "auto-resolved"} {
+			if !strings.Contains(r.stdout, want) {
+				t.Errorf("the list does not show %q:\n%s", want, r.stdout)
+			}
+		}
+		if strings.Contains(r.stdout, "not shown") {
+			t.Errorf("a short history says some results are hidden:\n%s", r.stdout)
+		}
+	})
+
+	t.Run("twenty by default and all with --all", func(t *testing.T) {
+		l := newTerminal(t)
+		writeHistory(t, l, historyLines(25)...)
+		r := l.mustRun("results")
+		if !strings.Contains(r.stdout, "r25") || !strings.Contains(r.stdout, "r06") || strings.Contains(r.stdout, "r05") {
+			t.Errorf("the default list is not the latest 20:\n%s", r.stdout)
+		}
+		if !strings.Contains(r.stdout, "5 older results are not shown. List them all with: labctl results --all") {
+			t.Errorf("the list does not say what it left out:\n%s", r.stdout)
+		}
+		all := l.mustRun("results", "--all")
+		if !strings.Contains(all.stdout, "r01") || strings.Contains(all.stdout, "not shown") {
+			t.Errorf("--all does not list every result:\n%s", all.stdout)
+		}
+	})
+
+	t.Run("a damaged line is reported and skipped", func(t *testing.T) {
+		l := newTerminal(t)
+		writeHistory(t, l, append([]string{"{broken"}, gameDayHistory[:1]...)...)
+		r := l.mustRun("results")
+		if !strings.Contains(r.stdout, "oom-kill") || !strings.Contains(r.stderr, "skipped 1 damaged line") {
+			t.Errorf("results does not list the good run and warn about the bad line:\nstdout:\n%s\nstderr:\n%s", r.stdout, r.stderr)
+		}
+	})
+
+	t.Run("it takes no argument", func(t *testing.T) {
+		if r := newTerminal(t).run("results", "oom-kill"); r.err == nil {
+			t.Error("results accepted an argument")
+		}
+	})
 }

@@ -48,7 +48,7 @@ MISMATCH="$(printf '%s\n' "$SELECTOR" | tr -d '{}"' | tr ',' '\n' |
 if [ -n "$MISMATCH" ]; then
   echo "FAIL: $NS/$SVC selects labels the workload's pods do not carry:" >&2
   printf '%s\n' "$MISMATCH" >&2
-  echo "  Stuck? 'labctl incident hint' walks you in." >&2
+  echo "  Stuck? '${LAB_HINT_COMMAND:-labctl incident hint}' walks you in.${LAB_HINT_COST:+ Each hint costs ${LAB_HINT_COST}% of the score.}" >&2
   exit 1
 fi
 

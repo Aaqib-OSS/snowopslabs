@@ -61,7 +61,7 @@ describe('NextCard', () => {
     renderCard()
     const card = await screen.findByRole('region', { name: 'Next step' })
     expect(await within(card).findByText('Keep going: the Kubernetes Troubleshooting path')).toBeInTheDocument()
-    expect(within(card).getByText('labctl learn start kubernetes-on-call')).toBeInTheDocument()
+    expect(within(card).getByText('labctl path start kubernetes-on-call')).toBeInTheDocument()
     expect(within(card).queryByText('Start your first incident')).not.toBeInTheDocument()
   })
 

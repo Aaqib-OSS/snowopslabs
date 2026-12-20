@@ -13,6 +13,7 @@ minutes: 155
 modules:
   - name: crashloop-bad-config
     displayName: "CrashLoop: a bad config value takes the app down"
+    why: "Read a crashing pod's logs and fix the bad config value behind it."
     intro: intros/01-crashloop-bad-config.md
     action:
       type: incident
@@ -25,6 +26,7 @@ modules:
 
   - name: bad-deploy-rollout
     displayName: "Bad deploy: image that doesn't exist"
+    why: "Spot a rollout stuck on an image that does not exist and roll it back."
     intro: intros/02-bad-deploy-rollout.md
     action:
       type: incident
@@ -37,6 +39,7 @@ modules:
 
   - name: oom-kill
     displayName: "OOMKilled: memory limit too low"
+    why: "Tell when a pod is killed for memory and raise the limit."
     intro: intros/03-oom-kill.md
     action:
       type: incident
@@ -49,6 +52,7 @@ modules:
 
   - name: service-selector-broken
     displayName: "Service selector mismatch: empty endpoints"
+    why: "Find why a Service has no endpoints and fix its selector."
     intro: intros/04-service-selector-broken.md
     action:
       type: incident
@@ -61,6 +65,7 @@ modules:
 
   - name: missing-secret-key
     displayName: "Missing Secret key: pods that never start"
+    why: "Find a pod that cannot start because a Secret key is missing."
     intro: intros/05-missing-secret-key.md
     action:
       type: incident
@@ -73,6 +78,7 @@ modules:
 
   - name: probe-misconfigured
     displayName: "Readiness probe checks a path the app does not serve"
+    why: "Fix a readiness probe that checks a path the app does not serve."
     intro: intros/06-probe-misconfigured.md
     action:
       type: incident
@@ -85,6 +91,7 @@ modules:
 
   - name: liveness-probe-kill
     displayName: "Liveness probe kills a healthy app"
+    why: "Tell when a liveness probe is what keeps restarting a healthy app."
     intro: intros/07-liveness-probe-kill.md
     action:
       type: incident
@@ -97,6 +104,7 @@ modules:
 
   - name: pending-unschedulable
     displayName: "Pending: replicas no node can hold"
+    why: "Read why pods stay Pending and size the request to fit a node."
     intro: intros/08-pending-unschedulable.md
     action:
       type: incident
@@ -109,6 +117,7 @@ modules:
 
   - name: dns-egress-blocked
     displayName: "DNS egress blocked: a security policy that forgot port 53"
+    why: "Find a network policy that blocks DNS and allow port 53."
     intro: intros/09-dns-egress-blocked.md
     action:
       type: incident
@@ -121,10 +130,11 @@ modules:
 
   - name: on-call-shift
     displayName: "On-call shift"
+    why: "Handle a fresh incident against the clock, the way a real shift goes."
     intro: intros/10-on-call-shift.md
     action:
-      type: command
-      ref: "labctl challenge start on-call-shift"
+      type: challenge
+      ref: on-call-shift
     check:
       name: on-call-shift-passed
       type: script

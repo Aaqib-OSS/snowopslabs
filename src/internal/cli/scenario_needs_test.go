@@ -144,7 +144,7 @@ func TestOfferPrereqs(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var out bytes.Buffer
-			install, err := offerPrereqs(strings.NewReader(tt.answer), &out, "dash", tt.platform, nil, tt.assumeYes, tt.terminal)
+			install, err := offerPrereqs(strings.NewReader(tt.answer), &out, scenarioNeeder("dash"), tt.platform, nil, tt.assumeYes, tt.terminal)
 			if install != tt.wantInstall {
 				t.Errorf("install = %v, want %v", install, tt.wantInstall)
 			}
@@ -330,7 +330,7 @@ func TestWithClusterAdvice_IncludesTheDockerStartHint(t *testing.T) {
 	dockerStartHint = func() string { return "open -a Docker" }
 
 	err := withClusterAdvice(fmt.Errorf("%w (connection refused)", k8s.ErrUnreachable))
-	for _, want := range []string{"start it with: open -a Docker", "labctl status", "labctl init"} {
+	for _, want := range []string{"start it with: open -a Docker", "labctl status", "labctl start"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("advice does not say %q:\n%v", want, err)
 		}

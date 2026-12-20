@@ -111,7 +111,7 @@ func chooseNext(resolved string, path *pathPosition, incidents []incidentChoice,
 	var steps []nextStep
 	switch c, ok := chooseIncident(incidents, resolved); {
 	case path != nil:
-		steps = append(steps, nextStep{"labctl learn next " + path.name,
+		steps = append(steps, nextStep{"labctl path next " + path.name,
 			fmt.Sprintf("step %d of your path: %s", path.step, path.module)})
 	case ok && c.minutes > 0:
 		steps = append(steps, nextStep{"labctl incident inject " + c.name,

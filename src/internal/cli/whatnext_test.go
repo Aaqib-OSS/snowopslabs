@@ -76,7 +76,7 @@ func TestChooseNext(t *testing.T) {
 			path:      &pathPosition{name: "k8s-basics", step: 3, module: "Fix a bad probe"},
 			incidents: incidents, scenarios: scenarios,
 			want: []nextStep{
-				{"labctl learn next k8s-basics", "step 3 of your path: Fix a bad probe"},
+				{"labctl path next k8s-basics", "step 3 of your path: Fix a bad probe"},
 				{"labctl scenario up promotion", "a scenario: build and get graded (adds metrics)"},
 				{"labctl ui", "the same in your browser"},
 			},
@@ -145,12 +145,12 @@ func TestIncidentStatus_ResolvedShowsWhatNext(t *testing.T) {
 		want      string
 	}{
 		{"no path", false, "labctl incident inject --random"},
-		{"a path in progress", true, "labctl learn next " + labtest.Path},
+		{"a path in progress", true, "labctl path next " + labtest.Path},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			l := newTerminal(t)
 			if tt.startPath {
-				l.mustRun("learn", "start", labtest.Path)
+				l.mustRun("path", "start", labtest.Path)
 			}
 			l.mustRun("incident", "inject", labtest.Fault)
 			l.remove(faultMarker)
@@ -179,7 +179,7 @@ func TestActivePath(t *testing.T) {
 	if p := activePath(); p != nil {
 		t.Errorf("activePath() = %+v before any path started", p)
 	}
-	l.mustRun("learn", "start", labtest.Path)
+	l.mustRun("path", "start", labtest.Path)
 	if p := activePath(); p == nil || p.name != labtest.Path || p.step != 1 || p.module != "Step one" {
 		t.Errorf("activePath() = %+v, want step 1 of %s", p, labtest.Path)
 	}

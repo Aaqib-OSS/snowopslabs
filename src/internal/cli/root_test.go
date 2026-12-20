@@ -10,6 +10,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -241,7 +242,7 @@ func TestCommandGroups(t *testing.T) {
 	}
 	help := out.String()
 	last := -1
-	for _, title := range []string{"Start here:", "Lab:", "Advanced:", "Author:", "Team:", "Additional Commands:"} {
+	for _, title := range []string{"Start here:", "Your lab:", "Game days:", "Advanced:", "Author:", "Additional Commands:"} {
 		at := strings.Index(help, "\n"+title+"\n")
 		if at < 0 {
 			t.Fatalf("help has no %q heading:\n%s", title, help)
@@ -251,7 +252,7 @@ func TestCommandGroups(t *testing.T) {
 		}
 		last = at
 	}
-	for _, line := range []string{"  learn ", "  init ", "  validate ", "  users "} {
+	for _, line := range []string{"  path ", "  reset ", "  validate ", "  users ", "  challenge "} {
 		if !strings.Contains(help, line) {
 			t.Errorf("help does not list %q", strings.TrimSpace(line))
 		}
@@ -259,18 +260,25 @@ func TestCommandGroups(t *testing.T) {
 	if strings.Contains(help, "open-link") {
 		t.Errorf("help lists the internal open-link command:\n%s", help)
 	}
-	// The commands a learner starts with come first, before the lab's
-	// building blocks.
-	start := help[strings.Index(help, "\nStart here:\n"):strings.Index(help, "\nLab:\n")]
-	for _, name := range []string{"start", "incident", "scenario", "learn", "challenge", "ui", "status", "doctor"} {
-		if !strings.Contains(start, "\n  "+name+" ") {
-			t.Errorf("%s is not under Start here:\n%s", name, start)
+	// Each group holds the commands the help promises, in that order.
+	sections := map[string]string{}
+	for i, title := range []string{"Start here:", "Your lab:", "Game days:", "Advanced:", "Author:", "Additional Commands:"} {
+		from := strings.Index(help, "\n"+title+"\n")
+		to := len(help)
+		if i < 5 {
+			to = strings.Index(help, "\n"+[]string{"Your lab:", "Game days:", "Advanced:", "Author:", "Additional Commands:"}[i]+"\n")
 		}
+		sections[title] = help[from:to]
 	}
-	advanced := help[strings.Index(help, "\nAdvanced:\n"):strings.Index(help, "\nAuthor:\n")]
-	for _, name := range []string{"hosts", "runtime", "platform", "service", "setup-tools", "lab", "compare"} {
-		if !strings.Contains(advanced, "\n  "+name+" ") {
-			t.Errorf("%s is not under Advanced:\n%s", name, advanced)
+	for _, g := range helpGroups {
+		var listed []string
+		for line := range strings.SplitSeq(sections[g.title], "\n") {
+			if f := strings.Fields(line); len(f) > 0 && strings.HasPrefix(line, "  ") {
+				listed = append(listed, f[0])
+			}
+		}
+		if !slices.Equal(listed, g.commands) {
+			t.Errorf("%s lists %v, want %v", g.title, listed, g.commands)
 		}
 	}
 }

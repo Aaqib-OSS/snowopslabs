@@ -24,7 +24,7 @@ func validateCmd() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "validate",
-		Short: "Validate all declarative content and report any problems",
+		Short: "Check the scenarios, incidents, paths and challenges for mistakes",
 		Long: `Load every scenario, incident, learning path and challenge and check it
 against the content model: required fields, cross-references (a path or
 challenge must point at content that exists), and templates (an unknown

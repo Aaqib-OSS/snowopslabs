@@ -43,7 +43,7 @@ case "$PROFILE" in
   k3d | kind) ;;
   *)
     echo "ERROR: this fault loads a locally built image into the cluster, which the $PROFILE runtime cannot do." >&2
-    echo "  Use a lab on k3d or kind: labctl init --profile k3d" >&2
+    echo "  Use a lab on k3d or kind: labctl start --profile k3d" >&2
     exit 1
     ;;
 esac

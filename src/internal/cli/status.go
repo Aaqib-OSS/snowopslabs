@@ -18,7 +18,7 @@ import (
 
 var statusCmd = &cobra.Command{
 	Use:   "status",
-	Short: "Show overall lab status",
+	Short: "Show what the lab has and whether it is healthy",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx := context.Background()
 
@@ -80,7 +80,7 @@ func printUnreachable(out io.Writer, info *k8s.ClusterInfo) {
 	fmt.Fprintf(out, "  Context:  %s\n", info.Context)
 	fmt.Fprintf(out, "  Profile:  %s\n", cfg.Profile)
 	fmt.Fprintln(out, "\nThe cluster is configured but not answering. Usually Docker is stopped (after a")
-	fmt.Fprintln(out, "reboot) or short of memory. 'labctl doctor' checks Docker; 'labctl init' brings")
+	fmt.Fprintln(out, "reboot) or short of memory. 'labctl doctor' checks Docker; 'labctl start' brings")
 	fmt.Fprintln(out, "the lab back without losing it.")
 	fmt.Fprintf(out, "Start Docker with: %s\n", dockerStartHint())
 }

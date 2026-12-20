@@ -48,7 +48,7 @@ for ref in $(printf '%s\n' "$REFS" | awk -F'|' '$2 != "" && $3 != "" { print $1 
 done
 if [ -n "$missing" ]; then
   echo "FAIL: $NS/$DEPLOY reads a Secret key that does not exist:$missing" >&2
-  echo "  Stuck? 'labctl incident hint' walks you in." >&2
+  echo "  Stuck? '${LAB_HINT_COMMAND:-labctl incident hint}' walks you in.${LAB_HINT_COST:+ Each hint costs ${LAB_HINT_COST}% of the score.}" >&2
   exit 1
 fi
 
