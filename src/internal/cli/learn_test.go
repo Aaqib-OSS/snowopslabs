@@ -131,6 +131,25 @@ func TestLearn_NextWithoutAName(t *testing.T) {
 	}
 }
 
+// A module's one-line reason is printed with the module.
+func TestLearn_NextShowsWhy(t *testing.T) {
+	l := newTerminal(t)
+	l.Write(t, "learn/why/path.yaml", `name: why
+displayName: "Why"
+modules:
+  - name: only
+    displayName: "Only step"
+    why: "Teaches one thing."
+    action: {type: command, ref: "true"}
+    check: {name: always, type: script, script: checks/always.sh, timeoutSeconds: 5}
+`)
+	l.Write(t, "learn/why/checks/always.sh", "#!/usr/bin/env bash\nexit 0\n")
+	l.mustRun("learn", "start", "why")
+	if r := l.mustRun("learn", "next", "why", "--show-only"); !strings.Contains(r.stdout, "Why: Teaches one thing.\nAction (command): true") {
+		t.Errorf("next does not print the why:\n%s", r.stdout)
+	}
+}
+
 func TestLearn_Failures(t *testing.T) {
 	tests := []struct {
 		name    string

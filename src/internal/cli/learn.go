@@ -152,6 +152,9 @@ After completing the task, run this again to verify the check and advance.`,
 			}
 
 			fmt.Fprintf(out, "Module %d/%d: %s\n", idx+1, len(p.Modules), m.DisplayName)
+			if m.Why != "" {
+				fmt.Fprintf(out, "Why: %s\n", m.Why)
+			}
 			fmt.Fprintf(out, "Action (%s): %s\n\n", m.Action.Type, m.Action.Ref)
 
 			if skipCheck {

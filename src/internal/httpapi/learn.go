@@ -85,6 +85,7 @@ func (s *Server) handleLearnPath(w http.ResponseWriter, r *http.Request) {
 	type moduleOut struct {
 		Name        string       `json:"name"`
 		DisplayName string       `json:"displayName"`
+		Why         string       `json:"why,omitempty"`
 		HasIntro    bool         `json:"hasIntro"`
 		Action      learn.Action `json:"action"`
 		Completed   bool         `json:"completed"`
@@ -100,6 +101,7 @@ func (s *Server) handleLearnPath(w http.ResponseWriter, r *http.Request) {
 		modules[i] = moduleOut{
 			Name:        m.Name,
 			DisplayName: m.DisplayName,
+			Why:         m.Why,
 			HasIntro:    m.Intro != "",
 			Action:      m.Action,
 			Completed:   completed[i],

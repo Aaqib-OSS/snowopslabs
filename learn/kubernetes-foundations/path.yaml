@@ -16,7 +16,7 @@ modules:
     intro: intros/01-init-cluster.md
     action:
       type: command
-      ref: "labctl runtime up"
+      ref: "labctl start"
     check:
       name: cluster-reachable
       type: script
