@@ -9,7 +9,11 @@ page collects them by symptom. `labctl doctor` checks your machine, and
 | Symptom | Cause and fix |
 |---|---|
 | `labctl: command not found` after installing | `~/.local/bin` is not on your `PATH`. The installer prints one command that adds it to the right startup file (`~/.zshrc`, `~/.bash_profile` or `~/.bashrc`); paste it as it is, or add `export PATH="$HOME/.local/bin:$PATH"` to that file yourself and open a new terminal. |
-| `could not find your lab` | labctl does not know where your clone is. Run `./install.sh` in your clone once (it records it; `make cli-install` does the same for a source build), `cd` into the clone, or set `SNOWOPS_LAB_DIR`. |
+| `No lab found on this machine. Download it to ~/snowopslabs now?` | `labctl start` found no lab. Press Enter to download it (`labctl get`), then `start` carries on. Without a terminal, or to skip the question, run `labctl start --yes`. |
+| `could not find your lab` | labctl does not know where your lab is. Run `labctl get` to download it to `~/snowopslabs`, or record a folder that already holds one with `labctl get --dir <folder>`. With your own clone, run `./install.sh` in it once (`make cli-install` does the same for a source build), `cd` into it, or set `SNOWOPS_LAB_DIR`. |
+| `git is not installed, and labctl needs it to download the lab` (or `install.sh`: `git is needed to download the lab`) | Install git with the command printed (`xcode-select --install` on macOS, `sudo apt install git` on Ubuntu and WSL), then run the same command again. |
+| `… already exists and is not a lab` | `labctl get` will not clone into a folder that holds other files. Move that folder away, or choose another with `labctl get --dir <folder>`. |
+| `install.sh`: `could not read the latest release` | The installer could not look up the latest release on GitHub (a proxy can hide the redirect it reads). Name the release instead: `curl -fsSL https://labs.snowops.net/install.sh \| SNOWOPS_VERSION=X.Y.Z sh`. |
 | A `snowops://` link does nothing, or the browser says no app opens it | The handler is not registered. Run `./install.sh` in your clone again and read its last lines: it says when it skipped the link (WSL, or Linux with no desktop) and why. On WSL, run the command the page shows instead. |
 | `… is not a lab link` | The link is not `snowops://start/<fault>`. labctl runs nothing from it. Start the fault with `labctl start <fault>` instead. |
 | `the lab recorded in ~/.snowops/lab-dir … is gone` | You moved or deleted your clone. Run `./install.sh` in its new place. |

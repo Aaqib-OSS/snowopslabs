@@ -1,6 +1,13 @@
 # Getting started on macOS
 
-Works on Apple Silicon and Intel Macs.
+Works on Apple Silicon and Intel Macs. Open Terminal and run:
+
+```bash
+curl -fsSL https://labs.snowops.net/install.sh | sh
+labctl start
+```
+
+The rest of this page says what you need and what these two commands do.
 
 ## What you need
 
@@ -18,19 +25,11 @@ Resources.
 
 ## Install and build the lab
 
-Clone the latest release wherever you keep projects, then install the matching
-`labctl` and build the lab:
-
-```bash
-git clone --branch stable https://github.com/snowops-oss/snowopslabs.git
-cd snowopslabs
-./install.sh
-labctl start
-```
-
-`git` comes with Apple's Command Line Tools; if they are missing, the first
-`git` command offers to install them. `install.sh` puts `labctl` in
-`~/.local/bin` and records your clone, so `labctl` works from any directory.
+The installer (the first command) puts `labctl` in `~/.local/bin`, then
+downloads the lab to `~/snowopslabs` (a git clone of the latest release) and
+records it, so `labctl` works from any directory. It needs `git`, which comes with Apple's
+Command Line Tools; if they are missing, it tells you to run
+`xcode-select --install`.
 If `~/.local/bin` is not on your `PATH`, the installer prints one command that
 adds it to `~/.zshrc` (or `~/.bash_profile` on bash), creating that file for
 you if it is missing - paste it as it is, then open a new terminal.
@@ -51,6 +50,18 @@ It finishes with the lab's URLs. Then:
 
 ```bash
 labctl ui                  # http://localhost:3939
+```
+
+### Prefer to clone it yourself?
+
+Clone the latest release wherever you keep projects, then install the
+matching `labctl` from it:
+
+```bash
+git clone --branch stable https://github.com/snowops-oss/snowopslabs.git
+cd snowopslabs
+./install.sh
+labctl start
 ```
 
 ## Giving colima more memory

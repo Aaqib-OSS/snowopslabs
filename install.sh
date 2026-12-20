@@ -1,19 +1,27 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 #
-# Install the labctl binary that matches this clone of SnowOps Labs, record
-# the clone so labctl finds it from any directory, and register labctl for
-# snowops:// links (bootstrap/link-handler.sh).
+# Install labctl and the lab. Two ways to run it:
+#
+#   curl -fsSL https://labs.snowops.net/install.sh | sh
+#
+# Outside a clone it installs the latest labctl release, then downloads the
+# lab (the stable branch, the latest release) to ~/snowopslabs with
+# `labctl get`, which records it.
 #
 #   git clone --branch stable https://github.com/snowops-oss/snowopslabs.git
 #   cd snowopslabs && ./install.sh
 #
-# The version comes from the clone's LAB_VERSION. After upgrading the clone
-# (git merge origin/stable), run it again to bring labctl in step.
+# Inside a clone it installs the labctl that matches the clone's LAB_VERSION
+# and records the clone. After upgrading the clone (git merge origin/stable),
+# run it again to bring labctl in step.
+#
+# Both register labctl for snowops:// links (bootstrap/link-handler.sh).
 # Runs on macOS, Linux and Windows under WSL2, and needs no sudo.
 #
 # Environment:
-#   SNOWOPS_VERSION      labctl version to install instead of LAB_VERSION
+#   SNOWOPS_VERSION      labctl version to install instead of LAB_VERSION, or
+#                        instead of the latest release outside a clone
 #   SNOWOPS_BIN_DIR      where labctl goes (default ~/.local/bin)
 #   SNOWOPS_HOME         labctl's state directory (default ~/.snowops)
 #   SNOWOPS_RELEASE_URL  releases base URL (default: the GitHub releases page)
@@ -25,6 +33,7 @@ REPO="snowops-oss/snowopslabs"
 BIN_DIR="${SNOWOPS_BIN_DIR:-$HOME/.local/bin}"
 STATE_HOME="${SNOWOPS_HOME:-$HOME/.snowops}"
 RELEASE_URL="${SNOWOPS_RELEASE_URL:-https://github.com/$REPO/releases}"
+REPO_URL="https://github.com/$REPO.git"
 
 say() { printf '%s\n' "$*"; }
 fail() {
@@ -94,6 +103,7 @@ path_hint() {
   # the line stays right if the home directory ever moves. A custom
   # SNOWOPS_BIN_DIR is printed as the absolute path it is.
   if [ "$BIN_DIR" = "$HOME/.local/bin" ]; then
+    # shellcheck disable=SC2016 # the printed line keeps $HOME unexpanded
     path_literal='$HOME/.local/bin'
   else
     path_literal="$BIN_DIR"
@@ -121,17 +131,10 @@ register_link() {
     say "Could not register snowops:// links; the lab works without them. Run ./install.sh again to retry."
 }
 
-main() {
-  command -v curl >/dev/null 2>&1 || fail "curl is required"
-  command -v tar >/dev/null 2>&1 || fail "tar is required"
-
-  LAB_DIR="$(cd "$(dirname "$0")" && pwd)"
-  [ -d "$LAB_DIR/scenarios" ] && [ -d "$LAB_DIR/runtimes" ] ||
-    fail "run install.sh from your snowopslabs clone: cd snowopslabs && ./install.sh"
-
-  os="$(detect_os)"
-  arch="$(detect_arch)"
-  version="$(lab_version)"
+# install_labctl downloads labctl <version>, checks it against the release's
+# checksums and puts it in $BIN_DIR.
+install_labctl() {
+  version="$1"
   archive="labctl_${version}_${os}_${arch}.tar.gz"
   base="$RELEASE_URL/download/v$version"
 
@@ -155,27 +158,147 @@ main() {
   # treat as a tampered signed binary and kill on its next run.
   mv "$tmp/x/labctl" "$BIN_DIR/labctl"
   chmod 755 "$BIN_DIR/labctl"
+}
 
-  mkdir -p "$STATE_HOME"
-  printf '%s\n' "$LAB_DIR" >"$STATE_HOME/lab-dir"
-  if [ ! -f "$LAB_DIR/.env" ] && [ -f "$LAB_DIR/config/.env.example" ]; then
-    cp "$LAB_DIR/config/.env.example" "$LAB_DIR/.env"
+# copy_env gives a lab its .env from config/.env.example, keeping one the
+# user already has.
+copy_env() {
+  if [ ! -f "$1/.env" ] && [ -f "$1/config/.env.example" ]; then
+    cp "$1/config/.env.example" "$1/.env"
   fi
+}
 
-  say ""
-  say "Installed labctl $version to $BIN_DIR/labctl."
-  say "Your lab is $LAB_DIR; labctl uses it from any directory."
+# show_path_hint prints the PATH hint when $BIN_DIR is not on PATH.
+show_path_hint() {
   case ":$PATH:" in
     *":$BIN_DIR:"*) ;;
     *)
       path_hint
       ;;
   esac
+}
+
+# from_clone installs the labctl that matches the clone at $LAB_DIR and
+# records the clone.
+from_clone() {
+  version="$(lab_version)"
+  install_labctl "$version"
+
+  mkdir -p "$STATE_HOME"
+  printf '%s\n' "$LAB_DIR" >"$STATE_HOME/lab-dir"
+  copy_env "$LAB_DIR"
+
+  say ""
+  say "Installed labctl $version to $BIN_DIR/labctl."
+  say "Your lab is $LAB_DIR; labctl uses it from any directory."
+  show_path_hint
   register_link "$os"
+  next_step
+}
+
+# next_step prints the one command to run next.
+next_step() {
   say ""
   say "Next:"
-  say "  labctl init    # build the lab: tools, Docker, cluster, platform (about 5-10 minutes)"
-  say "  labctl ui      # open the dashboard at http://localhost:3939"
+  say "  labctl start    # builds the lab and gives you a broken app to fix (about 5-10 minutes)"
+}
+
+# git_fix is the command that installs git on this machine.
+git_fix() {
+  if [ "$os" = darwin ]; then
+    echo "xcode-select --install (or, with Homebrew: brew install git)"
+  else
+    echo "sudo apt install git (Ubuntu and WSL; on other distros use their package manager)"
+  fi
+}
+
+# check_docker says what happens when Docker is missing. The lab needs it, but
+# labctl init (which labctl start runs) can install it.
+check_docker() {
+  command -v docker >/dev/null 2>&1 && return 0
+  if [ "$os" = darwin ]; then
+    say "Docker is not installed. That is fine: labctl start installs colima, a small Docker VM, with Homebrew."
+  elif grep -qi microsoft /proc/version 2>/dev/null; then
+    say "Docker is not installed in this WSL distro. Turn on Docker Desktop's WSL integration for it, or let labctl start install Docker Engine (it asks for your sudo password once)."
+  else
+    say "Docker is not installed. labctl start can install Docker Engine for you (it asks for your sudo password once)."
+  fi
+  say ""
+}
+
+# latest_version is SNOWOPS_VERSION, or the latest release: the tag at the
+# end of the address the releases/latest page redirects to.
+latest_version() {
+  if [ -n "${SNOWOPS_VERSION:-}" ]; then
+    echo "${SNOWOPS_VERSION#v}"
+    return
+  fi
+  url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$RELEASE_URL/latest")" ||
+    fail "could not reach $RELEASE_URL/latest to find the latest release. Check your connection, or set SNOWOPS_VERSION=X.Y.Z"
+  tag="${url%/}"
+  tag="${tag##*/}"
+  case "$tag" in
+    v[0-9]*) echo "${tag#v}" ;;
+    *) fail "could not read the latest release from $url. Set SNOWOPS_VERSION=X.Y.Z and run this again" ;;
+  esac
+}
+
+# clone_lab clones the stable branch to ~/snowopslabs and records it, for a
+# labctl too old to have `labctl get`.
+clone_lab() {
+  dir="$HOME/snowopslabs"
+  if [ -d "$dir/scenarios" ] && [ -d "$dir/runtimes" ]; then
+    say "$dir already holds a lab, so nothing is downloaded."
+  else
+    say "Downloading the lab (the latest release) to $dir..."
+    git clone --branch stable "$REPO_URL" "$dir" </dev/null ||
+      fail "could not download the lab from $REPO_URL to $dir. Check your connection, then run this again"
+  fi
+  mkdir -p "$STATE_HOME"
+  printf '%s\n' "$dir" >"$STATE_HOME/lab-dir"
+  copy_env "$dir"
+  say "Your lab is $dir; labctl uses it from any directory."
+}
+
+# standalone installs the latest labctl and downloads the lab with it.
+standalone() {
+  command -v git >/dev/null 2>&1 ||
+    fail "git is needed to download the lab. Install it with: $(git_fix), then run this again"
+  check_docker
+
+  version="$(latest_version)"
+  install_labctl "$version"
+  say ""
+  say "Installed labctl $version to $BIN_DIR/labctl."
+
+  # stdin is the piped script itself, so nothing below may read it.
+  if "$BIN_DIR/labctl" get --help >/dev/null 2>&1 </dev/null; then
+    "$BIN_DIR/labctl" get </dev/null || fail "could not download the lab. Run labctl get to try again"
+  else
+    clone_lab
+  fi
+  LAB_DIR="$(cat "$STATE_HOME/lab-dir")"
+
+  show_path_hint
+  register_link "$os"
+  next_step
+}
+
+main() {
+  command -v curl >/dev/null 2>&1 || fail "curl is required"
+  command -v tar >/dev/null 2>&1 || fail "tar is required"
+
+  os="$(detect_os)"
+  arch="$(detect_arch)"
+
+  # Piped into sh, $0 is the shell, so the clone looked for is the working
+  # directory.
+  LAB_DIR="$(cd "$(dirname "$0")" && pwd)"
+  if [ -d "$LAB_DIR/scenarios" ] && [ -d "$LAB_DIR/runtimes" ]; then
+    from_clone
+  else
+    standalone
+  fi
 }
 
 main "$@"

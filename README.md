@@ -36,13 +36,15 @@ your browser through GitHub Codespaces.
 
 ## Try it
 
+On macOS, Linux or Windows (in WSL2), with Docker or without it:
+
 ```bash
-git clone --branch stable https://github.com/snowops-oss/snowopslabs.git
-cd snowopslabs && ./install.sh
+curl -fsSL https://labs.snowops.net/install.sh | sh
 labctl start                                             # a lab and your first broken app, 5 to 10 minutes
-labctl incident status                                   # whether you fixed it
-labctl incident hint                                     # a hint, when you are stuck
 ```
+
+Then `labctl incident status` tells you whether you fixed it, and
+`labctl incident hint` gives a hint when you are stuck.
 
 No Docker on this machine? [Open it in GitHub Codespaces](https://codespaces.new/snowops-oss/snowopslabs/tree/stable?quickstart=1)
 and skip to [Your first lab](#your-first-lab).
@@ -182,29 +184,44 @@ Your OS in detail: [macOS](docs/getting-started/macos.md) ·
 
 ## Install
 
-Your lab is a clone of this repository: every manifest, Helm values file,
-scenario and fault is a file you can open, read and change. Clone the latest
-release anywhere you like, then run its installer:
+```bash
+curl -fsSL https://labs.snowops.net/install.sh | sh
+labctl start
+```
+
+The installer puts the latest `labctl` in `~/.local/bin`, checks its checksum
+and needs no sudo. Then `labctl get` downloads the lab to `~/snowopslabs`.
+That folder is a git clone of the latest release: every manifest, Helm values
+file, scenario and fault is a file you can open, read and change. `labctl`
+finds it from any directory. You need `git`; the installer says how to get it
+if it is missing. No Docker yet is fine: `labctl start` installs it.
+
+If `~/.local/bin` is not on your `PATH` yet, the installer prints one command
+that adds it to the right startup file for your shell. On macOS and a Linux
+desktop it registers `labctl` for `snowops://start/<fault>` links, which start
+that fault in your lab after you press Enter
+([`open-link`](docs/reference/cli/lifecycle.md#open-link); skip with
+`SNOWOPS_NO_LINK=1`). To enable shell tab-completion, see
+[Shell completion](docs/reference/cli/index.md#shell-completion).
+
+On Windows, open your WSL2 distro (Ubuntu) and run both commands there.
+
+### Prefer to clone it yourself?
+
+Clone the latest release anywhere you like, then run its installer:
 
 ```bash
 git clone --branch stable https://github.com/snowops-oss/snowopslabs.git
 cd snowopslabs
 ./install.sh
+labctl start
 ```
 
 `stable` always points at the latest release; to pin one, clone with
 `--branch vX.Y.Z` (see [releases](https://github.com/snowops-oss/snowopslabs/releases)).
-`install.sh` downloads the `labctl` binary that matches your clone into
-`~/.local/bin`, verifies its checksum and needs no sudo. It also records where
-your clone is, so `labctl` works from any directory. If `~/.local/bin` is not
-on your `PATH` yet, it prints one command that adds it to the right startup
-file for your shell. On macOS and a Linux desktop it registers `labctl` for
-`snowops://start/<fault>` links, which start that fault in your lab after you
-press Enter ([`open-link`](docs/reference/cli/lifecycle.md#open-link); skip
-with `SNOWOPS_NO_LINK=1`). To enable shell tab-completion, see
-[Shell completion](docs/reference/cli/index.md#shell-completion).
-
-On Windows, clone inside WSL2, in your Linux home (`cd ~`), not under `/mnt/c`.
+Run from a clone, `install.sh` downloads the `labctl` that matches it and
+records where the clone is. On Windows, clone inside WSL2, in your Linux home
+(`cd ~`), not under `/mnt/c`.
 
 To skip installing anything,
 [open the lab in GitHub Codespaces](https://codespaces.new/snowops-oss/snowopslabs/tree/stable?quickstart=1).
@@ -277,7 +294,7 @@ The errors say what to do. The most common:
 | `docker is too small for the lab` | Resize Docker with the command printed, then `labctl init`. |
 | The dashboard or `labctl status` says the cluster is unreachable | Docker or colima is stopped, usually after a reboot. Run `labctl init`. |
 | `Not enough memory for <scenario>` | Run the commands it prints to free memory, or resize Docker as printed. |
-| `could not find your lab` | Run `./install.sh` in your clone once, or `cd` into it. |
+| `No lab found on this machine` or `could not find your lab` | Run `labctl get` to download it, or `./install.sh` in your own clone. |
 
 Everything else, by symptom: [Troubleshooting](docs/troubleshooting.md).
 

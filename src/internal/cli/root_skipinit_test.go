@@ -52,7 +52,7 @@ func TestSkipSharedInit_RealTree(t *testing.T) {
 	// for top-level commands).
 	allowedSkips := map[string]bool{
 		"completion": true, "help": true, "doctor": true,
-		"runs": true, "validate": true,
+		"runs": true, "validate": true, "get": true,
 		"runs list": true, "runs logs": true, "runs cancel": true, "runs recover": true,
 	}
 

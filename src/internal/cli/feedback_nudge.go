@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/mattn/go-isatty"
+
 	"github.com/snowops-oss/snowopslabs/internal/config"
 )
 
@@ -44,9 +46,6 @@ func printFeedbackNudge(out io.Writer, isTerminal bool) {
 	_ = os.WriteFile(marker, []byte{}, 0o644)
 }
 
-// stdoutIsTerminal reports whether os.Stdout is a character device, which
-// is false when output is piped or redirected to a file.
-func stdoutIsTerminal() bool {
-	info, err := os.Stdout.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
-}
+// stdoutIsTerminal reports whether os.Stdout is a terminal: false when output
+// is piped, redirected to a file or sent to /dev/null.
+func stdoutIsTerminal() bool { return isatty.IsTerminal(os.Stdout.Fd()) }

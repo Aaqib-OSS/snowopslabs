@@ -29,10 +29,14 @@ no Grafana), deploys the app the fault needs, breaks it, and tells you where to
 begin. Every step is safe to re-run: a running lab is kept, and an incident that
 is already active is not injected twice.
 
+With no lab on this machine it first offers to download one to ~/snowopslabs
+(labctl get); --yes downloads it without asking.
+
 The fault defaults to crashloop-bad-config. See the others with
 'labctl incident list'.`,
 	Example: `  labctl start
-  labctl start oom-kill`,
+  labctl start oom-kill
+  labctl start --yes`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := defaultStartFault

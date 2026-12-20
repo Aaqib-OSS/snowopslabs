@@ -3,6 +3,16 @@
 The lab runs inside WSL2, as it would on Linux. Run every command in your WSL
 distro's terminal (Ubuntu is recommended), never in PowerShell.
 
+Open Ubuntu from the Start menu (no WSL yet? See
+[What you need](#what-you-need)), then run:
+
+```bash
+curl -fsSL https://labs.snowops.net/install.sh | sh
+labctl start
+```
+
+The rest of this page says what you need and what these two commands do.
+
 ## What you need
 
 - **WSL2 with a Linux distro.** In PowerShell: `wsl --install -d Ubuntu`.
@@ -15,14 +25,21 @@ distro's terminal (Ubuntu is recommended), never in PowerShell.
 
 ## Keep the lab on the Linux filesystem
 
-Clone in your Linux home directory (`cd ~`), not under `/mnt/c`, and with the
-distro's `git`, not Git for Windows. Windows drives are much slower from WSL,
-and a checkout made from Windows can get Windows line endings, which break
-every shell script. `labctl doctor` warns when your lab is on a Windows drive.
+The installer puts the lab in `~/snowopslabs`, in your Linux home. If you
+clone it yourself, clone in your Linux home directory (`cd ~`), not under
+`/mnt/c`, and with the distro's `git`, not Git for Windows. Windows drives
+are much slower from WSL, and a checkout made from Windows can get Windows
+line endings, which break every shell script. `labctl doctor` warns when your lab is on a Windows drive.
 
 ## Install and build the lab
 
-In your distro's terminal:
+Run the two commands above in Ubuntu. The installer (the first command)
+puts `labctl` in `~/.local/bin`, then downloads the lab to `~/snowopslabs`
+(a git clone of the latest release) and records it, so `labctl` works from
+any directory. It needs the distro's `git`
+(`sudo apt install git` if it is missing).
+
+To clone it yourself instead:
 
 ```bash
 cd ~

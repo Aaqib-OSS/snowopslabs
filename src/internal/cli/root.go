@@ -7,6 +7,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -75,6 +76,13 @@ var rootCmd = &cobra.Command{
 		slog.Debug("loading config", "projectDir", projectDir)
 		var err error
 		cfg, err = config.Load(projectDir)
+		if errors.Is(err, config.ErrNoLab) && cmd == startCmd {
+			// start is the first command a newcomer runs, so it offers to
+			// download the lab instead of failing.
+			if err = offerLab(cmd); err == nil {
+				cfg, err = config.Load(projectDir)
+			}
+		}
 		if err != nil {
 			return fmt.Errorf("loading config: %w", err)
 		}
@@ -245,13 +253,13 @@ func pinsWorkload(cmd *cobra.Command) bool {
 // skipSharedInit reports whether a command runs without the setup in
 // PersistentPreRunE (config, scriptExec and the engines). These commands
 // diagnose a broken environment (doctor), need no config (help, completion,
-// validate), or operate directly on the run store.
+// validate), download the lab (get), or operate directly on the run store.
 //
 // Run-store commands are skipped only under `runs`: other commands
 // with those names, such as `scenario list`, need the engines.
 func skipSharedInit(cmd *cobra.Command) bool {
 	switch cmd.Name() {
-	case "completion", "help", "doctor", "runs", "validate":
+	case "completion", "help", "doctor", "runs", "validate", "get":
 		return true
 	case "list", "logs", "cancel", "recover":
 		p := cmd.Parent()
@@ -272,7 +280,7 @@ const (
 // commandGroups assigns every top-level command to its help group.
 var commandGroups = map[string]string{
 	"start": groupLearn, "open-link": groupLearn, "learn": groupLearn, "challenge": groupLearn, "incident": groupLearn, "scenario": groupLearn, "results": groupLearn,
-	"init": groupLab, "reset": groupLab, "teardown": groupLab, "setup-tools": groupLab, "status": groupLab,
+	"get": groupLab, "init": groupLab, "reset": groupLab, "teardown": groupLab, "setup-tools": groupLab, "status": groupLab,
 	"ui": groupLab, "doctor": groupLab, "check": groupLab, "lab": groupLab, "runtime": groupLab,
 	"platform": groupLab, "service": groupLab, "app": groupLab, "hosts": groupLab, "traffic": groupLab,
 	"compare": groupLab, "runs": groupLab,
