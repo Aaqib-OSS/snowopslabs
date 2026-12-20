@@ -4,7 +4,7 @@
 # runtimes/_lib/docker.sh: how the lab starts Docker and pulls its images. The
 # default colima VM (2 CPU / 2 GB) cannot hold the lab, so a stopped colima must
 # be started at the lab's size and never shrunk; a stalled image pull must fail
-# loudly instead of hanging `labctl init`.
+# loudly instead of hanging `labctl start`.
 
 load 'helpers/stub'
 
@@ -138,7 +138,7 @@ lib() {
   [ "$status" -eq 1 ]
   [ "$(grep -c "docker pull rancher/k3s:v1" "$STATE/calls")" -eq 2 ]
   [[ "$output" == *"could not download rancher/k3s:v1"* ]] || false
-  [[ "$output" == *"re-run 'labctl init'"* ]] || false
+  [[ "$output" == *"re-run 'labctl start'"* ]] || false
 }
 
 @test "prepull succeeds on a healthy network" {

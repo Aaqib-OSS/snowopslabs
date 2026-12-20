@@ -195,7 +195,7 @@ export function Platform({ notify, requestConfirm, clusterDown = false }: Platfo
           <button
             className="btn btn-primary"
             disabled={busy['platform-all']}
-            title="What labctl init installs. labctl start builds only the cluster and ingress; scenarios add metrics and Grafana when they need them."
+            title="What labctl start --full installs. labctl start builds only the cluster and ingress; scenarios add metrics and Grafana when they need them."
             onClick={() => run('platform-all', 'Install ingress, metrics and Grafana', () => api.platformUp(), () => load())}
           >
             {busy['platform-all'] ? 'Working…' : (<><Icon name="plus" size={15} />Install ingress, metrics and Grafana</>)}

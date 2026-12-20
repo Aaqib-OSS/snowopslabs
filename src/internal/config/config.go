@@ -53,7 +53,7 @@ type Config struct {
 	MonitoringNamespace string
 
 	// PinnedDomainSuffix is the DOMAIN_SUFFIX the user set in the environment
-	// or .env, empty when they set none. labctl init moves an existing lab to
+	// or .env, empty when they set none. labctl start moves an existing lab to
 	// it and never to any other suffix.
 	PinnedDomainSuffix string
 	// RecordedDomainSuffix is the suffix the cluster record holds: the one the
@@ -160,7 +160,7 @@ func Load(projectRoot string) (*Config, error) {
 	// ports it bound, which differ from the configured ones when those are
 	// busy, and the domain suffix its hostnames use, which a lab keeps for its
 	// lifetime. The record overrides .env; only a real environment variable
-	// overrides the record. labctl init moves a lab whose record differs from
+	// overrides the record. labctl start moves a lab whose record differs from
 	// a suffix set in .env or the environment, then the record holds it.
 	clusterVals := map[string]string{}
 	if path, err := ClusterStateFile(cfg.ClusterName); err == nil {

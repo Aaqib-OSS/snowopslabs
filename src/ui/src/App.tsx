@@ -491,11 +491,11 @@ export function ClusterDownBanner({ info }: { info: ClusterInfo }) {
         <span className="banner-body">
           Cluster <code>{info.context}</code> is unreachable{info.error ? <> ({info.error})</> : null}.
           Usually Docker is stopped or short of memory - run <code>labctl doctor</code>, then{' '}
-          <code>labctl init</code> to bring the lab back. Component and app states below are unknown until then.
+          <code>labctl start</code> to bring the lab back. Component and app states below are unknown until then.
         </span>
       ) : (
         <span className="banner-body">
-          No cluster yet - run <code>labctl init</code> to create the lab.
+          No cluster yet - run <code>labctl start</code> to create the lab.
         </span>
       )}
     </div>

@@ -139,7 +139,7 @@ func platformInstall(cmd *cobra.Command, args []string, lean bool) error {
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("the platform did not install cleanly:\n%w\n"+
 			"A \"TLS handshake timeout\" or pods stuck Pending mean Docker is short of memory - check with 'labctl doctor'.\n"+
-			"Installs are safe to repeat: re-run 'labctl platform up' (or 'labctl init')", err)
+			"Installs are safe to repeat: re-run 'labctl platform up' (or 'labctl start')", err)
 	}
 	fmt.Println("\nPlatform installed successfully.")
 	return nil

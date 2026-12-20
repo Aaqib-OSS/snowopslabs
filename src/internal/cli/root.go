@@ -315,7 +315,7 @@ var helpGroups = []helpGroup{
 	{groupStart, "Start here:", []string{"start", "incident", "scenario", "learn", "ui", "doctor", "status"}},
 	{groupLab, "Your lab:", []string{"reset", "teardown", "results", "app", "traffic", "get", "usage"}},
 	{groupGameDay, "Game days:", []string{"challenge", "users"}},
-	{groupAdvanced, "Advanced:", []string{"lab", "runtime", "platform", "service", "hosts", "setup-tools", "compare", "runs", "init", "check"}},
+	{groupAdvanced, "Advanced:", []string{"lab", "runtime", "platform", "service", "hosts", "setup-tools", "compare", "runs"}},
 	{groupAuthor, "Author:", []string{"validate"}},
 }
 
@@ -331,8 +331,9 @@ var commandGroups = func() map[string]string {
 }()
 
 // hiddenCommands work as usual but are left out of the help: they are run
-// for the user, such as open-link by the snowops:// link handler.
-var hiddenCommands = map[string]bool{"open-link": true}
+// for the user (open-link, by the snowops:// link handler) or have been
+// replaced and print the command to use instead (init, check).
+var hiddenCommands = map[string]bool{"open-link": true, "init": true, "check": true}
 
 // groupCommands adds the help groups to root, puts each top-level command in
 // its group and lists the commands in the order of helpGroups. A command

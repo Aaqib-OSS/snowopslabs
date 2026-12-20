@@ -56,7 +56,7 @@ docker_access_problem() {
     *"could not be found in this WSL 2 distro"*)
       echo "Docker Desktop is installed on Windows but not enabled for this WSL distro."
       echo "  Docker Desktop → Settings → Resources → WSL Integration → enable '${WSL_DISTRO_NAME:-this distro}',"
-      echo "  Apply & Restart, then reopen this terminal and re-run 'labctl init'."
+      echo "  Apply & Restart, then reopen this terminal and re-run 'labctl start'."
       return 1
       ;;
     *"permission denied"*)
@@ -67,9 +67,9 @@ docker_access_problem() {
         echo "  Add yourself to the docker group: sudo usermod -aG docker \"\$USER\""
       fi
       if [ -n "${WSL_DISTRO_NAME:-}" ]; then
-        echo "  Then run 'wsl --shutdown' in PowerShell, reopen this terminal and re-run 'labctl init'."
+        echo "  Then run 'wsl --shutdown' in PowerShell, reopen this terminal and re-run 'labctl start'."
       else
-        echo "  Then log out and back in (or run 'newgrp docker') and re-run 'labctl init'."
+        echo "  Then log out and back in (or run 'newgrp docker') and re-run 'labctl start'."
       fi
       return 1
       ;;
@@ -126,7 +126,7 @@ ensure_docker_running() {
     local app
     if docker_cli_missing && app="$(windows_docker_app)"; then
       echo "  ${app} is installed on Windows but not running. Start it, make sure its" >&2
-      echo "  WSL Integration is enabled for '${WSL_DISTRO_NAME}', then re-run 'labctl init'." >&2
+      echo "  WSL Integration is enabled for '${WSL_DISTRO_NAME}', then re-run 'labctl start'." >&2
     else
       echo "  Start Docker Desktop on Windows and enable Settings → Resources → WSL Integration" >&2
       echo "  for this distro, or start a native daemon: sudo service docker start" >&2
@@ -172,7 +172,7 @@ prepull_images() {
     fi
     if [ "$rc" -ne 0 ]; then
       echo "ERROR: could not download ${image} (network stalled or registry unreachable)." >&2
-      echo "  Check your connection (and any proxy/VPN), then re-run 'labctl init'." >&2
+      echo "  Check your connection (and any proxy/VPN), then re-run 'labctl start'." >&2
       return 1
     fi
   done

@@ -11,7 +11,7 @@ describe('ClusterDownBanner', () => {
     const alert = screen.getByRole('alert')
     expect(alert).toHaveTextContent('k3d-snowops is unreachable')
     expect(alert).toHaveTextContent('TLS handshake timeout')
-    expect(alert).toHaveTextContent('labctl init')
+    expect(alert).toHaveTextContent('labctl start')
   })
 
   it('tells a new user to create the lab when there is no context', () => {

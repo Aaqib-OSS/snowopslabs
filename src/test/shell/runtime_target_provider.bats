@@ -105,7 +105,7 @@ STUB
   [ "$status" -eq 1 ]
   one_line_reason
   [[ "$output" == *"no kubeconfig"* ]] || false
-  [[ "$output" == *"labctl init"* ]] || false
+  [[ "$output" == *"labctl start"* ]] || false
 }
 
 @test "k3d status fails with one line when the API server does not answer" {

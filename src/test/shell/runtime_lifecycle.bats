@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Runtime lifecycle idempotency (W3-T07, reliability slice). A reviewer will
-# re-run `labctl init` and tear down repeatedly; cluster create must skip when
+# re-run `labctl start` and tear down repeatedly; cluster create must skip when
 # the cluster exists, and delete must be a clean no-op when it is already gone.
 
 load 'helpers/stub'

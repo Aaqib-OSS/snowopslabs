@@ -82,7 +82,7 @@ func itemRunning(ctx context.Context, item capacity.Item) bool {
 }
 
 // installedPlatform lists the platform components installed beyond the
-// ingress and the monitoring a full `labctl init` sets up, which are not
+// ingress and the monitoring a full `labctl start` sets up, which are not
 // offered as something to remove.
 func installedPlatform(ctx context.Context) []capacity.Item {
 	items := []capacity.Item{}

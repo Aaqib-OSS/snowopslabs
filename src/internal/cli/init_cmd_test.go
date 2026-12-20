@@ -116,7 +116,7 @@ func quickWaits(t *testing.T) {
 	t.Cleanup(func() { ingressWait, datasourceWait = savedIngress, savedDatasource })
 }
 
-// `labctl init` on a new machine: tools, Docker check, cluster, platform,
+// `labctl start` on a new machine: tools, Docker check, cluster, platform,
 // then the checks that prove the lab answers before it says "Lab is up".
 func TestInit_BuildsTheLab(t *testing.T) {
 	l := newTerminal(t)
@@ -141,7 +141,7 @@ func TestInit_BuildsTheLab(t *testing.T) {
 	l.golden("init_fresh_lab", r)
 }
 
-// `labctl init --lean` builds the cluster and ingress only. Nothing serves
+// `labctl start` builds the cluster and ingress only. Nothing serves
 // Grafana here, so the run also shows init does not wait on it.
 func TestInit_LeanLeavesOutMonitoring(t *testing.T) {
 	l := newTerminal(t)
@@ -212,7 +212,7 @@ func TestInit_Failures(t *testing.T) {
 		{"Docker is not running", "OK",
 			func(t *testing.T, l *terminal) {
 				l.Stub(t, "docker", "#!/bin/sh\necho 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?' >&2\nexit 1\n")
-			}, "re-run 'labctl init'"},
+			}, "re-run 'labctl start'"},
 		{"Docker is too small for the lab", "OK",
 			func(t *testing.T, l *terminal) { l.Stub(t, "docker", "#!/bin/sh\necho '1 1000000000'\n") },
 			"docker is too small for the lab"},
@@ -342,18 +342,6 @@ func TestTeardown_KeepsGoingWhenAnUninstallFails(t *testing.T) {
 	}
 }
 
-// `labctl reset` is teardown then init.
-func TestReset_TearsDownThenBuilds(t *testing.T) {
-	l := newTerminal(t)
-	l.serveGrafana("OK")
-	quickWaits(t)
-	r := l.mustRun("reset")
-	down, up := strings.Index(r.stdout, "cluster down"), strings.Index(r.stdout, "cluster up")
-	if down < 0 || up < down || !strings.Contains(r.stdout, "=== Lab is up ===") {
-		t.Errorf("reset does not tear down, then build, then report the lab up:\n%s", r.stdout)
-	}
-}
-
 // grafanaScenario is a beginner scenario that needs Grafana.
 const grafanaScenario = `apiVersion: scenario.snowops.net/v2
 name: aa-dashboards
@@ -406,13 +394,12 @@ func TestInitNextSteps(t *testing.T) {
 	}
 }
 
-// init --help sends a newcomer to start, and says what init adds.
-func TestInit_HelpPointsNewcomersAtStart(t *testing.T) {
+// init --help says it is replaced, and by what.
+func TestInit_HelpSaysItIsReplaced(t *testing.T) {
 	r := newTerminal(t).mustRun("init", "--help")
-	want := "New to SnowOps Labs? Run labctl start instead: it builds the lab and gives you\n" +
-		"a first incident. init builds the full platform (adds Prometheus and Grafana)\n" +
-		"with no incident."
-	if !strings.Contains(r.stdout, want) {
-		t.Errorf("init --help does not say %q:\n%s", want, r.stdout)
+	for _, want := range []string{"Replaced by 'labctl start'", "'labctl start --full'", "prints\nthe command to use instead"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("init --help does not say %q:\n%s", want, r.stdout)
+		}
 	}
 }

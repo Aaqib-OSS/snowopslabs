@@ -330,7 +330,7 @@ func TestWithClusterAdvice_IncludesTheDockerStartHint(t *testing.T) {
 	dockerStartHint = func() string { return "open -a Docker" }
 
 	err := withClusterAdvice(fmt.Errorf("%w (connection refused)", k8s.ErrUnreachable))
-	for _, want := range []string{"start it with: open -a Docker", "labctl status", "labctl init"} {
+	for _, want := range []string{"start it with: open -a Docker", "labctl status", "labctl start"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("advice does not say %q:\n%v", want, err)
 		}

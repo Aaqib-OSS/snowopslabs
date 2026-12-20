@@ -272,7 +272,7 @@ func TestCommandGroups(t *testing.T) {
 	}
 	for _, g := range helpGroups {
 		var listed []string
-		for _, line := range strings.Split(sections[g.title], "\n") {
+		for line := range strings.SplitSeq(sections[g.title], "\n") {
 			if f := strings.Fields(line); len(f) > 0 && strings.HasPrefix(line, "  ") {
 				listed = append(listed, f[0])
 			}

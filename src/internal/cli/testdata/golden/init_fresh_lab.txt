@@ -35,4 +35,6 @@ Next:
   labctl scenario up demo-scenario   # a scenario: build and get graded
   labctl ui                          # the lab in your browser
 
-After a reboot, 'labctl init' brings the lab back.
+After a reboot, 'labctl start' brings the lab back.
+[stderr]
+labctl init is now: labctl start --full

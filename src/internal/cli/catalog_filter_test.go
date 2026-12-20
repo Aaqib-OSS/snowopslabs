@@ -76,7 +76,7 @@ modules:
     displayName: "Step one"
     action:
       type: command
-      ref: "labctl runtime up"
+      ref: "labctl start"
     check:
       name: cluster-up
       type: script

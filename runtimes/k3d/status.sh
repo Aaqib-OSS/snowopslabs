@@ -21,10 +21,10 @@ if ! clusters="$(k3d cluster list --no-headers 2>&1)"; then
   not_ready "k3d cannot list clusters (is Docker running?): $(printf '%s\n' "$clusters" | head -n 1)"
 fi
 printf '%s\n' "$clusters" | awk '{print $1}' | grep -qx "$CLUSTER_NAME" ||
-  not_ready "k3d has no cluster named '$CLUSTER_NAME'; run 'labctl init'"
+  not_ready "k3d has no cluster named '$CLUSTER_NAME'; run 'labctl start'"
 
 kubeconfig="$(lab_kubeconfig_file "$CLUSTER_NAME")"
-[ -s "$kubeconfig" ] || not_ready "the lab has no kubeconfig ($kubeconfig); run 'labctl init'"
+[ -s "$kubeconfig" ] || not_ready "the lab has no kubeconfig ($kubeconfig); run 'labctl start'"
 
 KUBECONFIG="$kubeconfig" kubectl --request-timeout=5s get --raw=/healthz >/dev/null 2>&1 ||
-  not_ready "the API server of '$CLUSTER_NAME' is not answering; 'labctl init' brings the lab back"
+  not_ready "the API server of '$CLUSTER_NAME' is not answering; 'labctl start' brings the lab back"

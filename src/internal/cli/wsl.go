@@ -82,7 +82,7 @@ func wslDoctorNotes(labDir, suffix string, resolvesLocally bool) []string {
 	notes = append(notes,
 		"Docker's memory comes from WSL: set memory= and processors= under [wsl2] in %UserProfile%\\.wslconfig.",
 		"Closing every WSL terminal stops WSL after a short idle time, and the lab with it.\n"+
-			"    Keep one terminal open while you work; 'labctl init' brings the lab back afterwards.")
+			"    Keep one terminal open while you work; 'labctl start' brings the lab back afterwards.")
 	// Windows drives are mounted over a slow 9p bridge and may check files out
 	// with CRLF line endings, which breaks every shell script in the lab.
 	if strings.HasPrefix(labDir, "/mnt/") {

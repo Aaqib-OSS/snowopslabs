@@ -34,7 +34,7 @@ func withClusterAdvice(err error) error {
 	if !errors.Is(err, k8s.ErrUnreachable) {
 		return err
 	}
-	return fmt.Errorf("%w\nDocker stops after a reboot; start it with: %s\nCheck the lab with:      labctl status\nBring the lab back with: labctl init",
+	return fmt.Errorf("%w\nDocker stops after a reboot; start it with: %s\nCheck the lab with:      labctl status\nBring the lab back with: labctl start",
 		err, dockerStartHint())
 }
 

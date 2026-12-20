@@ -20,7 +20,7 @@ type AdmitFunc func(ctx context.Context, out io.Writer, next capacity.Demand) er
 // still active need, so the lab can give back what only that scenario used.
 type ReleaseFunc func(ctx context.Context, remaining []capacity.Demand) error
 
-// baselinePlatform are the platform components `labctl init` installs. The
+// baselinePlatform are the platform components `labctl start` installs. The
 // capacity baseline already includes them, so scenarios naming them add
 // nothing.
 var baselinePlatform = map[string]bool{

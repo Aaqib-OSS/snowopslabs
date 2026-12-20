@@ -136,7 +136,7 @@ export function Runs({ notify }: RunsProps) {
               <span className="empty-icon"><Icon name="runs" size={24} /></span>
               <div>No runs recorded yet.</div>
               <div className="empty-hint">
-                Trigger any action - activate a scenario, inject an incident, install a component, or run <code>labctl lab up</code> - and it shows up here with its live log.
+                Trigger any action - activate a scenario, inject an incident, install a component, or run <code>labctl start</code> - and it shows up here with its live log.
               </div>
             </div>
           ) : (
