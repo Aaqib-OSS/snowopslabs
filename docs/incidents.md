@@ -107,4 +107,4 @@ Two [learning paths](../learn/README.md) use them. `kubernetes-foundations`
 ends with an incident you diagnose and fix by hand, after building the lab,
 deploying an app and turning on observability. `kubernetes-on-call` takes nine
 of them in order, beginner first, then the `on-call-shift` challenge:
-`labctl learn start kubernetes-on-call`.
+`labctl path start kubernetes-on-call`.

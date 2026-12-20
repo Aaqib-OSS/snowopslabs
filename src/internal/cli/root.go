@@ -255,7 +255,7 @@ func rebindTo(app string) error {
 func pinsWorkload(cmd *cobra.Command) bool {
 	for c := cmd; c != nil; c = c.Parent() {
 		switch c.Name() {
-		case "challenge", "learn":
+		case "challenge", "path":
 			return true
 		}
 	}
@@ -312,7 +312,7 @@ const (
 // helpGroups is the first screen of `labctl --help`: what a newcomer needs
 // first, then the lab's day-to-day commands, then the rest.
 var helpGroups = []helpGroup{
-	{groupStart, "Start here:", []string{"start", "incident", "scenario", "learn", "ui", "doctor", "status"}},
+	{groupStart, "Start here:", []string{"start", "incident", "scenario", "path", "ui", "doctor", "status"}},
 	{groupLab, "Your lab:", []string{"reset", "teardown", "results", "app", "traffic", "get", "usage"}},
 	{groupGameDay, "Game days:", []string{"challenge", "users"}},
 	{groupAdvanced, "Advanced:", []string{"lab", "runtime", "platform", "service", "hosts", "setup-tools", "compare", "runs"}},

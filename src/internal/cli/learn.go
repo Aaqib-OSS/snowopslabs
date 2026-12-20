@@ -19,10 +19,11 @@ import (
 
 func learnCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "learn",
-		Short: "Guided learning paths",
-		Long: `Work through step-by-step learning paths that combine lab setup,
-scenarios, and incidents into structured modules with verifiable completion checks.`,
+		Use:     "path",
+		Aliases: []string{"learn"},
+		Short:   "Follow a learning path: a guided set of incidents with checks",
+		Long: `Work through a learning path: incidents and challenges in order, each with a
+check that confirms you fixed it before the path moves on.`,
 	}
 	cmd.AddCommand(learnListCmd())
 	cmd.AddCommand(learnStartCmd())
@@ -101,7 +102,7 @@ func learnStartCmd() *cobra.Command {
 			fmt.Fprintf(cmd.OutOrStdout(), "Started: %s  (%d modules)\n",
 				p.DisplayName, len(p.Modules))
 			fmt.Fprintf(cmd.OutOrStdout(),
-				"Run `labctl learn next %s` to begin.\n", args[0])
+				"Run `labctl path next %s` to begin.\n", args[0])
 			_ = prog
 			return nil
 		},
@@ -131,7 +132,7 @@ After completing the task, run this again to verify the check and advance.`,
 				return err
 			}
 			if prog == nil {
-				return fmt.Errorf("path %q not started - run `labctl learn start %s` first", name, name)
+				return fmt.Errorf("path %q not started - run `labctl path start %s` first", name, name)
 			}
 
 			idx := learn.NextModuleIdx(p, prog)
@@ -183,7 +184,7 @@ After completing the task, run this again to verify the check and advance.`,
 			} else {
 				fmt.Fprintf(out, "✗ Check not passing yet: %s\n", res.Error)
 				fmt.Fprintf(out,
-					"Complete the task above, then run `labctl learn next %s` again.\n", name)
+					"Complete the task above, then run `labctl path next %s` again.\n", name)
 			}
 			return nil
 		},
@@ -260,7 +261,7 @@ func printPathProgress(eng *learn.Engine, name string, out io.Writer) error {
 	total := len(p.Modules)
 	fmt.Fprintf(out, "%s  %d/%d modules\n", p.DisplayName, done, total)
 	if prog == nil {
-		fmt.Fprintf(out, "  Not started. Run `labctl learn start %s`.\n", name)
+		fmt.Fprintf(out, "  Not started. Run `labctl path start %s`.\n", name)
 		return nil
 	}
 	completed := map[int]bool{}

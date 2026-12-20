@@ -197,7 +197,7 @@ func (s *Server) handleLearnProgress(w http.ResponseWriter, r *http.Request) {
 const learnGradeBudget = 2 * time.Minute
 
 // handleLearnComplete grades a module by running its check against the lab,
-// as `labctl learn next` does. Only a passing check records the module; the
+// as `labctl path next` does. Only a passing check records the module; the
 // answer carries the check's result either way.
 func (s *Server) handleLearnComplete(w http.ResponseWriter, r *http.Request) {
 	name, ok := pathName(w, r, "path")

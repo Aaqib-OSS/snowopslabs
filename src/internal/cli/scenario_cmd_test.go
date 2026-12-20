@@ -45,12 +45,12 @@ func TestIncidentCmd_Help(t *testing.T) {
 }
 
 func TestLearnCmd_Help(t *testing.T) {
-	out := executeHelp(t, "learn", "--help")
+	out := executeHelp(t, "path", "--help")
 	if out == "" {
-		t.Error("expected non-empty --help output for 'learn'")
+		t.Error("expected non-empty --help output for 'path'")
 	}
-	if !strings.Contains(strings.ToLower(out), "learn") {
-		t.Errorf("help output should mention 'learn': %q", out)
+	if !strings.Contains(strings.ToLower(out), "learning path") {
+		t.Errorf("help output should mention 'learning path': %q", out)
 	}
 }
 

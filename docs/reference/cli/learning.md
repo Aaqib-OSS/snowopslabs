@@ -1,22 +1,24 @@
 # Learning & challenges
 
-## `labctl learn`: guided paths
+## `labctl path`: guided paths
 
 Learning paths combine cluster setup, app deployment, scenarios and incidents
-into structured modules with machine-verifiable completion checks. Progress
+into structured modules with machine-verifiable completion checks. `labctl learn`
+is the same command under its old name. Progress
 lives in `~/.snowops/state/<cluster>/learn/` and survives CLI restarts.
 
 ```bash
-labctl learn list                                    # paths with your progress
-labctl learn list --track kubernetes --level beginner   # only that track and level
-labctl learn start kubernetes-foundations            # start or restart a path
-labctl learn next kubernetes-foundations             # verify the current module and advance
-labctl learn next kubernetes-foundations --show-only # print the intro without checking
-labctl learn progress                                # all paths
-labctl learn progress kubernetes-foundations
+labctl path list                                    # paths with your progress
+labctl path list --track kubernetes --level beginner   # only that track and level
+labctl path start kubernetes-foundations            # start or restart a path
+labctl path next kubernetes-foundations             # verify the current module and advance
+labctl path next kubernetes-foundations --show-only # print the intro without checking
+labctl path progress                                # all paths
+labctl path progress kubernetes-foundations
 ```
 
-`next` shows the next incomplete module's intro and objective, then runs its
+`next` shows the next incomplete module's intro, its `why` line when the path
+has one, and its action, then runs its
 completion check. Run it again once you have done the task to verify and
 advance. If only one path exists, the path argument can be omitted.
 
@@ -92,7 +94,7 @@ only how many there are. A failed `submit` also reports each check as `fault N o
 with `not fixed yet`; after every fault passes, the result names the checks again.
 
 `challenge list` shows each challenge's track, level and minutes next to its par
-time, and takes `--track` and `--level` like `learn list`. A challenge that
+time, and takes `--track` and `--level` like `path list`. A challenge that
 fails to load is left out, with a warning on stderr that names it and the fix. `GET /api/v2/challenges`
 takes `?track=` and `?level=` and answers the same three fields.
 

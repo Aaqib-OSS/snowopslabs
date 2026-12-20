@@ -65,7 +65,7 @@ root (`SNOWOPS_CONTENT_PATH`) is sent as `external`.
 |---|---|
 | `init_succeeded` | `labctl start` finishes with a healthy cluster. |
 | `fault_resolved` | `labctl incident status` reports the incident resolved. |
-| `module_passed` | `labctl learn next` passes a module's check. |
+| `module_passed` | `labctl path next` passes a module's check. |
 | `challenge_passed` | `labctl challenge submit` grades a pass. |
 
 `labctl incident resolve` is the escape hatch that puts the lab back. It does

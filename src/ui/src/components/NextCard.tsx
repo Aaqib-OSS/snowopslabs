@@ -59,7 +59,7 @@ export function NextCard({ notify, installed, nodeCount }: NextCardProps) {
             <div>{step.module.displayName}</div>
             <Command text={moduleCommand(step.module)} />
             <div className="hint-inline">
-              When it is done, <code>labctl learn next {step.path.name}</code> checks it and moves you on.
+              When it is done, <code>labctl path next {step.path.name}</code> checks it and moves you on.
             </div>
             <div className="row-flex">
               <Link to="/learn" className="btn btn-sm">Open the path <Icon name="arrow-right" size={14} /></Link>
@@ -76,7 +76,7 @@ export function NextCard({ notify, installed, nodeCount }: NextCardProps) {
               You have fixed an incident. The path puts the failures that page on-call engineers most in order,
               and checks each fix on the cluster.
             </div>
-            <Command text={`labctl learn start ${ON_CALL_PATH}`} />
+            <Command text={`labctl path start ${ON_CALL_PATH}`} />
             <div className="row-flex">
               <Link to="/learn" className="btn btn-sm">Open the path <Icon name="arrow-right" size={14} /></Link>
             </div>

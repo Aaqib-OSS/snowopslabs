@@ -10,7 +10,7 @@ the guide for your OS.
 | You want to… | Run |
 |---|---|
 | Go from nothing to a first broken app to fix | `labctl start [incident]`: builds a lean lab if there is none, deploys the app, starts the incident (default `crashloop-bad-config`) and prints how to begin. Safe to re-run |
-| Take the next incidents in order, after your first fix | `labctl learn start kubernetes-on-call`, then `labctl learn next kubernetes-on-call` after each step ([After your first fix](#after-your-first-fix)) |
+| Take the next incidents in order, after your first fix | `labctl path start kubernetes-on-call`, then `labctl path next kubernetes-on-call` after each step ([After your first fix](#after-your-first-fix)) |
 | Bring the lab back after a reboot | `labctl start`: it starts Docker, restarts the cluster and waits for it, keeping your apps and scenarios |
 | Build the full lab, with metrics and Grafana | `labctl start --full`; or add monitoring to a lean lab later with `labctl platform up monitoring/metrics/prometheus` and `labctl platform up monitoring/grafana` |
 | See what is running and whether it is healthy | `labctl status` (or the dashboard) |
@@ -30,10 +30,10 @@ challenge. A step passes when you fixed the incident yourself;
 `labctl incident resolve` undoes it for you, so it does not count.
 
 ```bash
-labctl learn start kubernetes-on-call
-labctl learn next kubernetes-on-call --show-only   # what the current step asks
-labctl learn next kubernetes-on-call               # check it and move on
-labctl learn progress kubernetes-on-call
+labctl path start kubernetes-on-call
+labctl path next kubernetes-on-call --show-only   # what the current step asks
+labctl path next kubernetes-on-call               # check it and move on
+labctl path progress kubernetes-on-call
 ```
 
 The [paths](../../learn/README.md) page lists every path.

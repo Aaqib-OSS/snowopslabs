@@ -42,7 +42,7 @@ new Terminal window, after you press Enter. See
 cluster and ingress, no metrics or Grafana), deploys the app, breaks it and
 tells you where to begin. It is safe to re-run. For the full lab with Grafana,
 run `labctl start --full` instead. After your first fix, take the
-next incidents in order with `labctl learn start kubernetes-on-call`
+next incidents in order with `labctl path start kubernetes-on-call`
 ([Using the lab](using-the-lab.md#after-your-first-fix)).
 
 What `labctl start` does first: it installs `kubectl`, `helm`, `k3d`, `colima`, `docker` and

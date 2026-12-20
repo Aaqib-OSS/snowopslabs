@@ -252,7 +252,7 @@ func TestCommandGroups(t *testing.T) {
 		}
 		last = at
 	}
-	for _, line := range []string{"  learn ", "  reset ", "  validate ", "  users ", "  challenge "} {
+	for _, line := range []string{"  path ", "  reset ", "  validate ", "  users ", "  challenge "} {
 		if !strings.Contains(help, line) {
 			t.Errorf("help does not list %q", strings.TrimSpace(line))
 		}

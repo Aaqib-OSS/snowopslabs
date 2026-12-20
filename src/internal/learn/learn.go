@@ -298,7 +298,7 @@ func (e *Engine) loadFrom(name, dir string) (*Path, error) {
 type notFoundError struct{ name string }
 
 func (e *notFoundError) Error() string {
-	return fmt.Sprintf("learning path %q not found (see 'labctl learn list')", e.name)
+	return fmt.Sprintf("learning path %q not found (see 'labctl path list')", e.name)
 }
 
 func (e *notFoundError) Is(target error) bool { return target == fs.ErrNotExist }

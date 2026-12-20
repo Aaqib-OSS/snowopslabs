@@ -99,7 +99,7 @@ func TestCatalogFilters_CLI(t *testing.T) {
 		{"scenarios", []string{"scenario", "list"}, "pipeline-cache", labtest.Scenario},
 		{"incidents", []string{"incident", "list"}, "stale-cache", labtest.Fault},
 		{"challenges", []string{"challenge", "list"}, "cache-bust", labtest.Challenge},
-		{"paths", []string{"learn", "list"}, "ci-basics", labtest.Path},
+		{"paths", []string{"path", "list"}, "ci-basics", labtest.Path},
 	}
 	// level is the tracked item's level for each case, used to build a
 	// filter that matches it.
@@ -272,7 +272,7 @@ func TestCatalogLists_WarnAboutInvalidItems(t *testing.T) {
 		want string
 	}{
 		{[]string{"challenge", "list"}, "challenge bad-level failed to load and is not listed"},
-		{[]string{"learn", "list"}, "learning path bad-minutes failed to load and is not listed"},
+		{[]string{"path", "list"}, "learning path bad-minutes failed to load and is not listed"},
 	} {
 		r := l.run(tc.args...)
 		if !strings.Contains(r.stderr, tc.want) {

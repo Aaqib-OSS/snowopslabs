@@ -71,47 +71,47 @@ func TestLearn_Journey(t *testing.T) {
 		return r
 	}
 
-	step("learn", "list")
-	step("learn", "progress", "course")
-	step("learn", "start", "course")
-	step("learn", "next", "course", "--show-only")
+	step("path", "list")
+	step("path", "progress", "course")
+	step("path", "start", "course")
+	step("path", "next", "course", "--show-only")
 
-	notDone := step("learn", "next", "course")
+	notDone := step("path", "next", "course")
 	for _, want := range []string{"# First", "Module 1/2: Make the marker", "✗ Check not passing yet", "the marker is not there yet"} {
 		if !strings.Contains(notDone.stdout, want) {
 			t.Errorf("next before the task is done does not print %q:\n%s", want, notDone.stdout)
 		}
 	}
-	if r := step("learn", "progress", "course"); !strings.Contains(r.stdout, "0/2 modules") {
+	if r := step("path", "progress", "course"); !strings.Contains(r.stdout, "0/2 modules") {
 		t.Errorf("a failing check advanced the path:\n%s", r.stdout)
 	}
 
 	l.Write(t, "learn/course/DONE", "") // the learner does the task
-	if r := step("learn", "next", "course"); !strings.Contains(r.stdout, "✓ Check passed") || !strings.Contains(r.stdout, "Next: module 2 - Nothing to do") {
+	if r := step("path", "next", "course"); !strings.Contains(r.stdout, "✓ Check passed") || !strings.Contains(r.stdout, "Next: module 2 - Nothing to do") {
 		t.Errorf("next after the task is done does not complete the module and name the next:\n%s", r.stdout)
 	}
-	if r := step("learn", "next", "course"); !strings.Contains(r.stdout, `All 2 modules complete! Path "course" finished.`) {
+	if r := step("path", "next", "course"); !strings.Contains(r.stdout, `All 2 modules complete! Path "course" finished.`) {
 		t.Errorf("the last module did not finish the path:\n%s", r.stdout)
 	}
-	step("learn", "next", "course")
-	if r := step("learn", "progress", "course"); strings.Count(r.stdout, "[✓]") != 2 {
+	step("path", "next", "course")
+	if r := step("path", "progress", "course"); strings.Count(r.stdout, "[✓]") != 2 {
 		t.Errorf("progress does not tick both modules:\n%s", r.stdout)
 	}
-	step("learn", "list")
-	step("learn", "progress")
+	step("path", "list")
+	step("path", "progress")
 	l.golden("learn_journey", steps...)
 }
 
 // `learn start` on a path already under way starts it again from the top.
 func TestLearn_StartAgainRestartsThePath(t *testing.T) {
 	l := newTerminal(t)
-	l.mustRun("learn", "start", labtest.Path)
-	l.mustRun("learn", "next", labtest.Path)
-	if r := l.mustRun("learn", "progress", labtest.Path); !strings.Contains(r.stdout, "1/1 modules") {
+	l.mustRun("path", "start", labtest.Path)
+	l.mustRun("path", "next", labtest.Path)
+	if r := l.mustRun("path", "progress", labtest.Path); !strings.Contains(r.stdout, "1/1 modules") {
 		t.Fatalf("the module was not completed:\n%s", r.stdout)
 	}
-	l.mustRun("learn", "start", labtest.Path)
-	if r := l.mustRun("learn", "progress", labtest.Path); !strings.Contains(r.stdout, "0/1 modules") {
+	l.mustRun("path", "start", labtest.Path)
+	if r := l.mustRun("path", "progress", labtest.Path); !strings.Contains(r.stdout, "0/1 modules") {
 		t.Errorf("a restart kept the old progress:\n%s", r.stdout)
 	}
 }
@@ -119,15 +119,31 @@ func TestLearn_StartAgainRestartsThePath(t *testing.T) {
 // With one path in the lab, `learn next` needs no name; with two it asks.
 func TestLearn_NextWithoutAName(t *testing.T) {
 	l := newTerminal(t)
-	l.mustRun("learn", "start", labtest.Path)
-	if r := l.mustRun("learn", "next"); !strings.Contains(r.stdout, "Module 1/1: Step one") {
+	l.mustRun("path", "start", labtest.Path)
+	if r := l.mustRun("path", "next"); !strings.Contains(r.stdout, "Module 1/1: Step one") {
 		t.Errorf("next with the only path unnamed did not pick it:\n%s", r.stdout)
 	}
 
 	writeCourse(t, l)
-	r := l.run("learn", "next")
+	r := l.run("path", "next")
 	if r.exitCode() != 1 || !strings.Contains(r.stderr, "multiple paths available - specify one: course, demo-path") {
 		t.Errorf("next with two paths = exit %d, stderr %q; want it to list both", r.exitCode(), r.stderr)
+	}
+}
+
+// `learn` still answers as an alias of `path`, and the help lists one command.
+func TestLearn_OldNameStillWorks(t *testing.T) {
+	l := newTerminal(t)
+	viaAlias := l.mustRun("learn", "list")
+	viaName := l.mustRun("path", "list")
+	if viaAlias.stdout != viaName.stdout || !strings.Contains(viaName.stdout, labtest.Path) {
+		t.Errorf("learn list differs from path list:\n%s\nvs\n%s", viaAlias.stdout, viaName.stdout)
+	}
+	if strings.Contains(viaAlias.stderr, "deprecated") {
+		t.Errorf("the alias prints a notice:\n%s", viaAlias.stderr)
+	}
+	if r := l.run("learn", "start", labtest.Path, "--app", labtest.App); !strings.Contains(r.stderr, "--app does not apply") {
+		t.Errorf("the alias is not pinned to the default app:\n%s", r.stderr)
 	}
 }
 
@@ -144,8 +160,8 @@ modules:
     check: {name: always, type: script, script: checks/always.sh, timeoutSeconds: 5}
 `)
 	l.Write(t, "learn/why/checks/always.sh", "#!/usr/bin/env bash\nexit 0\n")
-	l.mustRun("learn", "start", "why")
-	if r := l.mustRun("learn", "next", "why", "--show-only"); !strings.Contains(r.stdout, "Why: Teaches one thing.\nAction (command): true") {
+	l.mustRun("path", "start", "why")
+	if r := l.mustRun("path", "next", "why", "--show-only"); !strings.Contains(r.stdout, "Why: Teaches one thing.\nAction (command): true") {
 		t.Errorf("next does not print the why:\n%s", r.stdout)
 	}
 }
@@ -157,19 +173,19 @@ func TestLearn_Failures(t *testing.T) {
 		args    []string
 		wantErr string
 	}{
-		{"start a path that does not exist", nil, []string{"learn", "start", "ghost"}, "see 'labctl learn list'"},
-		{"next on a path that does not exist", nil, []string{"learn", "next", "ghost"}, "see 'labctl learn list'"},
-		{"progress of a path that does not exist", nil, []string{"learn", "progress", "ghost"}, "see 'labctl learn list'"},
-		{"next before the path is started", nil, []string{"learn", "next", labtest.Path}, "labctl learn start demo-path"},
-		{"--app on a learning path", nil, []string{"learn", "start", labtest.Path, "--app", labtest.App}, "--app does not apply to labctl learn start"},
+		{"start a path that does not exist", nil, []string{"path", "start", "ghost"}, "see 'labctl path list'"},
+		{"next on a path that does not exist", nil, []string{"path", "next", "ghost"}, "see 'labctl path list'"},
+		{"progress of a path that does not exist", nil, []string{"path", "progress", "ghost"}, "see 'labctl path list'"},
+		{"next before the path is started", nil, []string{"path", "next", labtest.Path}, "labctl path start demo-path"},
+		{"--app on a learning path", nil, []string{"path", "start", labtest.Path, "--app", labtest.App}, "--app does not apply to labctl path start"},
 		{"a path whose YAML is broken",
 			func(t *testing.T, l *terminal) { l.Write(t, "learn/broken/path.yaml", "name: [unclosed") },
-			[]string{"learn", "start", "broken"}, "labctl validate"},
+			[]string{"path", "start", "broken"}, "labctl validate"},
 		{"a path with a check the runner cannot grade",
 			func(t *testing.T, l *terminal) {
 				l.Write(t, "learn/odd/path.yaml", "name: odd\ndisplayName: Odd\nmodules:\n  - name: m\n    action: {type: command, ref: x}\n    check: {name: c, type: kubectl}\n")
 			},
-			[]string{"learn", "start", "odd"}, `check.type "kubectl" is not supported`},
+			[]string{"path", "start", "odd"}, `check.type "kubectl" is not supported`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

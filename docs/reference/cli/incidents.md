@@ -101,7 +101,7 @@ labctl incident inject --random --from oom-kill,cpu-throttling     # pick only f
   fault record a fix leaves behind; the incident still counts as solved, not as
   the escape hatch.
 - A resolved `incident status` ends with a Next block of up to three
-  commands: `labctl learn next <path>` when a learning path is in progress,
+  commands: `labctl path next <path>` when a learning path is in progress,
   otherwise the shortest beginner or intermediate incident you have not fixed
   by hand that needs no scenario and nothing beyond the ingress
   (`labctl incident inject --random` once all are fixed); the scenario with

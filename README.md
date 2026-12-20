@@ -50,7 +50,7 @@ stuck. After your first fix,
 take the next incidents in order:
 
 ```bash
-labctl learn start kubernetes-on-call
+labctl path start kubernetes-on-call
 ```
 
 ## What you need
@@ -112,7 +112,7 @@ signal you would see in production.
 
 Every scenario and incident ships today and is graded by checks against the
 live cluster. `labctl scenario list`, `labctl incident list`,
-`labctl challenge list` and `labctl learn list` show them all.
+`labctl challenge list` and `labctl path list` show them all.
 
 - **[Scenarios](docs/scenarios.md):** observability and SLO alerts, autoscaling
   with KEDA, cost right-sizing, LLM inference serving, GitOps with Argo CD,
@@ -253,8 +253,8 @@ incidents in the order an on-call engineer meets them, beginner first, then a
 timed challenge. Each step is checked before the next.
 
 ```bash
-labctl learn start kubernetes-on-call
-labctl learn next kubernetes-on-call         # check the current step and move on
+labctl path start kubernetes-on-call
+labctl path next kubernetes-on-call         # check the current step and move on
 ```
 
 ### Scenarios

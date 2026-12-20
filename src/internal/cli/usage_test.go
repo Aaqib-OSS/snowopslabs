@@ -210,9 +210,9 @@ func TestUsage_SuccessesAreCountedWithTheirItems(t *testing.T) {
 	fixHandByHand(t, l)
 	l.mustRun("incident", "status")
 
-	l.mustRun("learn", "start", "course")
+	l.mustRun("path", "start", "course")
 	l.Write(t, "learn/course/DONE", "")
-	l.mustRun("learn", "next", "course")
+	l.mustRun("path", "next", "course")
 
 	l.mustRun("challenge", "start", labtest.Challenge)
 	l.remove(faultMarker)

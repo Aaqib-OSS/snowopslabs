@@ -50,7 +50,7 @@ the arc.
 
 ```bash
 labctl validate
-labctl learn list
+labctl path list
 ```
 
 Confirm: every `action.ref` names a scenario, incident or command that exists;
@@ -65,8 +65,8 @@ Put the lab in the state each module *starts* from, and run that module's check
 **before doing the module's work**. Every check must fail.
 
 ```bash
-labctl learn start <path>
-labctl learn next <path>        # must NOT pass before you do anything
+labctl path start <path>
+labctl path next <path>        # must NOT pass before you do anything
 ```
 
 The failure mode is a check that asserts something the platform already
@@ -85,9 +85,9 @@ On a lab in the path's declared starting state, do the whole path in order, usin
 **only the intro and the action ref**. Time each module.
 
 ```bash
-labctl learn start <path>
-labctl learn next <path>        # after each module's work
-labctl learn progress <path>
+labctl path start <path>
+labctl path next <path>        # after each module's work
+labctl path progress <path>
 ```
 
 Record every moment you had to look outside the path to proceed, and compare the
@@ -100,7 +100,7 @@ Modules run in declaration order, and each inherits whatever the last one left.
 Confirm that inheritance is real:
 
 - Module N's action must be possible in the state module N−1 ends in.
-- `labctl learn next` must refuse to skip ahead.
+- `labctl path next` must refuse to skip ahead.
 - A module that tears something down must not strand a later module that needs
   it.
 
@@ -120,10 +120,10 @@ as its first has not taken the learner anywhere.
 Learners do not finish in one sitting.
 
 ```bash
-labctl learn progress <path>    # accurate mid-path
+labctl path progress <path>    # accurate mid-path
 # ...restart the shell, and come back...
-labctl learn progress <path>    # progress survived
-labctl learn next <path>        # re-running a completed module is safe
+labctl path progress <path>    # progress survived
+labctl path next <path>        # re-running a completed module is safe
 ```
 
 ### L7: The arc

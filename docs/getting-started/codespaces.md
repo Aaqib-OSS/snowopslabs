@@ -44,7 +44,7 @@ break the app a second time. When you have fixed it, the next step is the
 `kubernetes-on-call` path, the next incidents in order:
 
 ```bash
-labctl learn start kubernetes-on-call
+labctl path start kubernetes-on-call
 ```
 
 Or try a scenario ([Scenarios](using-the-lab.md#scenarios) has three good

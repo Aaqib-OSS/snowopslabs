@@ -31,7 +31,7 @@ labctl start`, the six most used commands and `labctl help` for the rest.
 
 | Group | Commands |
 |---|---|
-| Start here | `start` `incident` `scenario` `learn` `ui` `doctor` `status` |
+| Start here | `start` `incident` `scenario` `path` `ui` `doctor` `status` |
 | Your lab | `reset` `teardown` `results` `app` `traffic` `get` `usage` |
 | Game days | `challenge` `users` |
 | Advanced | `lab` `runtime` `platform` `service` `hosts` `setup-tools` `compare` `runs` |
@@ -56,7 +56,7 @@ the command to use ([the table](lifecycle.md#commands-replaced-by-start-teardown
 | [Incidents](incidents.md) | `incident` `results` |
 | [Traffic](traffic.md) | `traffic` |
 | [Comparing stacks](compare.md) | `compare` |
-| [Learning & challenges](learning.md) | `learn` `challenge` |
+| [Learning & challenges](learning.md) | `path` `challenge` |
 | [Server, metrics & auth](server.md) | `ui` `users` |
 | [Usage counts](../usage-counts.md) | `usage` |
 

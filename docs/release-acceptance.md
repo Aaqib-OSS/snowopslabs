@@ -58,7 +58,7 @@ after one fails, and the run exits non-zero if any failed.
 | `apps` | Every deployed app has all replicas ready. Skips when no app is deployed. |
 | `scenarios` | `labctl scenario verify` grades every active scenario (a pending objective is fine; a crash is not). With `RA_SCENARIO`, that scenario is cycled `up --deploy-prereqs` → verify → down, and the apps and platform components the cycle added are removed again. |
 | `incident` | `RA_INCIDENT` (default `crashloop-bad-config`) is injected, its detection check fires, `labctl incident resolve` clears it, and every app is ready again. The resolve always runs. Skips, injecting nothing, when the fault needs an app or platform component the lab lacks. |
-| `learning` | `labctl learn list`, `challenge list` and `challenge info` answer. |
+| `learning` | `labctl path list`, `challenge list` and `challenge info` answer. |
 | `leaks` | No namespace exists that did not exist before the run, or after `labctl start` when the run includes it. |
 
 A failing step is a finding, not a flaky test: open its log, reproduce it with
