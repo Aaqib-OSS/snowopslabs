@@ -182,6 +182,9 @@ note says when `fs.inotify.max_user_instances` is back below 512 after a Docker
 VM restart; the next lab, platform, scenario, incident or traffic command
 raises it.
 
+`doctor` also prints one `Usage:` line saying whether
+[usage counts](../usage-counts.md) are on.
+
 `status` and `doctor` also print a `Lab:` line naming the runtime and the
 kubeconfig labctl uses for the lab (`export KUBECONFIG=<that path>` points
 plain `kubectl` at it too), with a note when your current kubectl context is

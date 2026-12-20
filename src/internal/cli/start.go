@@ -87,6 +87,7 @@ func runStart(cmd *cobra.Command, name string) error {
 
 	startStep(out, 4, "Your brief")
 	printStartBrief(out, f)
+	afterInit(cmd)
 	return nil
 }
 

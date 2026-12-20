@@ -20,6 +20,7 @@ import (
 
 	"github.com/snowops-oss/snowopslabs/internal/incident"
 	incsvc "github.com/snowops-oss/snowopslabs/internal/service/incident"
+	"github.com/snowops-oss/snowopslabs/internal/usage"
 	schema "github.com/snowops-oss/snowopslabs/pkg/scenario"
 	"github.com/spf13/cobra"
 )
@@ -293,6 +294,7 @@ var incidentStatusCmd = &cobra.Command{
 			printFeedbackNudge(os.Stdout, stdoutIsTerminal())
 			tidyAfterFix(cmd, res.Fault.Name, incsvc.Target(incEng.ResolvedTarget(res.Fault)), res.Active.Silent)
 			printWhatNext(cmd.Context(), cmd.OutOrStdout(), res.Fault.Name)
+			recordUsage(cmd, usage.FaultResolved, catalogItem(res.Fault.Name, res.Fault.Dir))
 			return nil
 		}
 		if res.Active.Silent {

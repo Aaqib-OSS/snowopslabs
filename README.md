@@ -309,6 +309,15 @@ The errors say what to do. The most common:
 
 Everything else, by symptom: [Troubleshooting](docs/troubleshooting.md).
 
+## Privacy
+
+`labctl` sends nothing about you unless you say yes. After your first lab comes
+up, in a terminal, it asks once whether to send a few anonymous counts, such as
+"a lab came up" or "an incident was resolved". The default is no. Turn them on
+or off with `labctl usage on` and `labctl usage off`, and see exactly what
+would be sent with `labctl usage show`. The fields, and what is never sent, are
+in [Usage counts](docs/reference/usage-counts.md).
+
 ## Documentation
 
 | | |

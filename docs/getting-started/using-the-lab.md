@@ -18,6 +18,7 @@ the guide for your OS.
 | Start again from a clean cluster | `labctl reset` |
 | Upgrade | See [Upgrade](#upgrade) below |
 | Check your machine | `labctl doctor` |
+| Turn anonymous usage counts on or off | `labctl usage on`, `labctl usage off` ([Usage counts](#usage-counts)) |
 
 Every command and flag is in the [CLI reference](../reference/cli/index.md).
 
@@ -36,6 +37,21 @@ labctl learn progress kubernetes-on-call
 ```
 
 The [paths](../../learn/README.md) page lists every path.
+
+## Usage counts
+
+Usage counts are off unless you turn them on. After the first `labctl init` or
+`labctl start` that succeeds, in a terminal, `labctl` asks once whether to send
+a few anonymous counts to the maintainers. Enter or `n` keeps them off. It
+never asks in a script, in CI or with `DO_NOT_TRACK=1` set.
+
+```bash
+labctl usage show     # the exact JSON that would be sent; sends nothing
+labctl usage on
+labctl usage off      # also deletes anything not yet sent
+```
+
+The fields and what is never sent are in [Usage counts](../reference/usage-counts.md).
 
 ## Scenarios
 
