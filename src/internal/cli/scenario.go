@@ -37,7 +37,7 @@ var cliGetwd = os.Getwd
 
 var scenarioNewCmd = &cobra.Command{
 	Use:   "new <name>",
-	Short: "Scaffold a new scenario (valid + verify-ready)",
+	Short: "Create a new scenario that passes validation",
 	Long: `Create scenarios/<name>/ with a valid v2 scenario.yaml and a passing readiness
 check, so 'labctl scenario verify <name>' is green out of the box. Edit it from
 there. The file carries a $schema modeline for inline editor validation.`,
@@ -56,7 +56,10 @@ there. The file carries a $schema modeline for inline editor validation.`,
 
 var scenarioCmd = &cobra.Command{
 	Use:   "scenario",
-	Short: "Manage lab scenarios",
+	Short: "Build a setup and get graded on it",
+	Long: `A scenario is a setup you build, such as an app behind an autoscaler. Run
+'labctl scenario up <name>' to get the pieces, build the rest yourself, then run
+'labctl scenario verify <name>' to see which checks pass.`,
 }
 
 func scenarioListCmd() *cobra.Command {
@@ -64,7 +67,7 @@ func scenarioListCmd() *cobra.Command {
 	var cf catalogFlags
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List available scenarios",
+		Short: "List scenarios",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			f, err := cf.filter()
 			if err != nil {
@@ -147,7 +150,7 @@ func runScenarioList(ctx context.Context, out, errW io.Writer, output string, f 
 
 var scenarioUpCmd = &cobra.Command{
 	Use:   "up [scenario-name]",
-	Short: "Activate a scenario",
+	Short: "Build a scenario's setup",
 	Long: `Activates a scenario: installs its components so you can build on them and
 get graded with 'labctl scenario verify'.
 
@@ -213,7 +216,7 @@ runs first, and a scenario that will not fit says how much to give Docker.`,
 
 var scenarioDownCmd = &cobra.Command{
 	Use:   "down [scenario-name]",
-	Short: "Deactivate a scenario",
+	Short: "Remove a scenario's setup",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
@@ -236,7 +239,7 @@ var scenarioDownCmd = &cobra.Command{
 
 var scenarioResetCmd = &cobra.Command{
 	Use:   "reset [scenario-name]",
-	Short: "Fast retry: tear the scenario down and re-activate it in one step",
+	Short: "Remove a scenario's setup and build it again",
 	Long: `Resets a scenario for another attempt without a full lab teardown:
 it deactivates the scenario (if active) and re-activates it, both as recorded,
 cancellable runs. Because component installs are idempotent, a retry converges
@@ -249,7 +252,7 @@ in seconds rather than minutes.`,
 
 var scenarioStatusCmd = &cobra.Command{
 	Use:   "status [scenario-name]",
-	Short: "Show scenario status",
+	Short: "Show a scenario's state",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		statuses := scenes.Status()
@@ -311,7 +314,7 @@ var (
 
 var scenarioVerifyCmd = &cobra.Command{
 	Use:   "verify [scenario-name]",
-	Short: "Run a scenario's checks and report pass/fail",
+	Short: "Grade your setup against the scenario's checks",
 	Long: `Runs the machine-verifiable checks declared in the scenario's
 checks block (scenario format v2) and reports each result. Exits non-zero
 if any check fails, so it is safe to use in CI and scripts.
@@ -566,7 +569,7 @@ apply a manifest the scenario leaves to you:
 var scenarioInfoCmd = &cobra.Command{
 	Use:     "info [scenario-name]",
 	Aliases: []string{"show"},
-	Short:   "Show detailed information about a scenario",
+	Short:   "Show what a scenario asks of you",
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		s, err := scenes.Get(args[0])

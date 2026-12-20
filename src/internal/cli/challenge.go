@@ -24,10 +24,10 @@ import (
 func challengeCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "challenge",
-		Short: "Timed, auto-graded skills assessments",
-		Long: `Work through timed challenges that assess your ability to diagnose
-and fix real production problems. Your score reflects speed, correctness,
-and how many hints you needed.`,
+		Short: "A timed incident, scored",
+		Long: `A challenge is an incident with a timer and a score. Your score depends on
+how fast you fix it and how many hints you use. Start one with
+'labctl challenge start <name>'.`,
 	}
 	cmd.AddCommand(challengeListCmd())
 	cmd.AddCommand(challengeInfoCmd())
@@ -68,7 +68,7 @@ func challengeListCmd() *cobra.Command {
 	var cf catalogFlags
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List available challenges",
+		Short: "List challenges",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			f, err := cf.filter()
 			if err != nil {
@@ -110,7 +110,7 @@ func challengeListCmd() *cobra.Command {
 func challengeInfoCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "info <name>",
-		Short: "Show challenge details",
+		Short: "Show what a challenge asks of you",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			eng := challengeEngine()
@@ -137,7 +137,7 @@ func challengeStartCmd() *cobra.Command {
 	var deployPrereqs bool
 	cmd := &cobra.Command{
 		Use:   "start <name>",
-		Short: "Start a challenge (injects/activates + starts timer)",
+		Short: "Start a challenge and its timer",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
@@ -254,7 +254,7 @@ func plural(n int, word string) string {
 func challengeStatusCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
-		Short: "Show the active challenge and elapsed time",
+		Short: "Show the active challenge and the time used",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			eng := challengeEngine()
 			active, err := eng.Active()
@@ -290,7 +290,7 @@ func challengeStatusCmd() *cobra.Command {
 func challengeHintCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "hint",
-		Short: "Get the next hint (costs score)",
+		Short: "Get the next hint (costs points)",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			eng := challengeEngine()
 			active, err := eng.Active()
@@ -319,7 +319,7 @@ func challengeHintCmd() *cobra.Command {
 func challengeSubmitCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "submit",
-		Short: "Run the grading checks and record your score",
+		Short: "Check your fix and record your score",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			sub, err := challengeGrader().Submit(cmd.Context(), "")
 			if errors.Is(err, challenge.ErrNoActive) {
@@ -350,7 +350,7 @@ func challengeSubmitCmd() *cobra.Command {
 func challengeAbortCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "abort",
-		Short: "Abort the active challenge (undoes setup, no score recorded)",
+		Short: "Give up the active challenge and undo its setup",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			eng := challengeEngine()
 			active, err := eng.Active()
@@ -382,7 +382,7 @@ func challengeAbortCmd() *cobra.Command {
 func challengeHistoryCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "history",
-		Short: "Show past challenge results",
+		Short: "Show your past challenge scores",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			eng := challengeEngine()
 			history, err := eng.History()

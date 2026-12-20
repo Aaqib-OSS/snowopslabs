@@ -87,7 +87,7 @@ func runLabOperation(cmd *cobra.Command, verb string, submit func(context.Contex
 func labUpCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "up [runtime]",
-		Short: "Bring the cluster up through the durable run engine",
+		Short: "Create the cluster (use start)",
 		Long: `Provisions the cluster for a runtime (default: the configured profile)
 as a recorded, cancellable run. Follow or cancel it later with 'labctl runs'.`,
 		Args: cobra.MaximumNArgs(1),
@@ -103,7 +103,7 @@ as a recorded, cancellable run. Follow or cancel it later with 'labctl runs'.`,
 func labDownCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "down [runtime]",
-		Short: "Tear the cluster down through the durable run engine",
+		Short: "Delete the cluster (use teardown)",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			rt := labRuntimeArg(args)
@@ -118,7 +118,7 @@ func labStatusCmd() *cobra.Command {
 	var live bool
 	cmd := &cobra.Command{
 		Use:   "status",
-		Short: "Show the lab's state from the run history (fast); --live probes the cluster",
+		Short: "Show the lab's state from its history (--live asks the cluster)",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
 			// Read-only: do not start the engine.

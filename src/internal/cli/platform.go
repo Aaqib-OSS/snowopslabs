@@ -15,7 +15,7 @@ import (
 
 var platformCmd = &cobra.Command{
 	Use:   "platform",
-	Short: "Manage platform components",
+	Short: "Add or remove lab components such as metrics or Kafka",
 }
 
 // providerForCategory returns the configured provider name for a platform
@@ -187,14 +187,14 @@ func platformDownRun(cmd *cobra.Command, args []string) error {
 
 var platformUpCmd = &cobra.Command{
 	Use:   "up [category|category/provider]",
-	Short: "Install all platform components, or one (e.g. mesh, data/kafka)",
+	Short: "Install every component, or one (for example mesh or data/kafka)",
 	Args:  cobra.MaximumNArgs(1),
 	RunE:  platformUpRun,
 }
 
 var platformDownCmd = &cobra.Command{
 	Use:   "down [category|category/provider]",
-	Short: "Uninstall all platform components, or one (e.g. mesh, data/kafka)",
+	Short: "Remove every component, or one (for example mesh or data/kafka)",
 	Args:  cobra.MaximumNArgs(1),
 	RunE:  platformDownRun,
 }
@@ -203,7 +203,7 @@ var platformStatusLive bool
 
 var platformStatusCmd = &cobra.Command{
 	Use:   "status [category|category/provider]",
-	Short: "Show which platform components the cluster holds; --live runs each status.sh",
+	Short: "Show which components the cluster has (--live checks each one)",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// By default, report what the cluster holds with the last run from

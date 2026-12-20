@@ -19,7 +19,7 @@ var labResetYes bool
 
 var labCmd = &cobra.Command{
 	Use:   "lab",
-	Short: "Snapshot, restore, and reset the whole lab",
+	Short: "Save and restore the lab's state",
 	Long: `Lab-level state operations. A snapshot records intent - which
 platform components, apps, and scenarios are active - as a small YAML file
 in ~/.snowops/state/<cluster>/snapshots/. Restore replays the idempotent install paths to
@@ -63,7 +63,7 @@ func orNone(items []string) string {
 
 var labSnapshotCmd = &cobra.Command{
 	Use:   "snapshot [name]",
-	Short: "Record the lab's current state as a named snapshot",
+	Short: "Save the lab's state under a name",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		snap, warnings, err := collectCurrent(args[0])
@@ -107,7 +107,7 @@ var labSnapshotsCmd = &cobra.Command{
 
 var labRestoreCmd = &cobra.Command{
 	Use:   "restore [name]",
-	Short: "Re-converge the lab to a snapshot's state",
+	Short: "Return the lab to a saved snapshot",
 	Long: `Replays the snapshot through the normal install paths: platform
 components (ingress first), then apps, then scenarios. Everything is
 idempotent - restoring over a half-converged lab is safe, and already-active
@@ -148,7 +148,7 @@ var labDeleteCmd = &cobra.Command{
 
 var labResetCmd = &cobra.Command{
 	Use:   "reset",
-	Short: "Tear the lab back to post-init (cluster + ingress only)",
+	Short: "Return the lab to its starting state (use reset)",
 	Long: `Stops traffic, deactivates every scenario, destroys deployed apps,
 and uninstalls platform components (keeping ingress). The cluster itself
 stays up. Tip: take a snapshot first - labctl lab snapshot before-reset.`,

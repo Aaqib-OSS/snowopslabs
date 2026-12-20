@@ -20,11 +20,11 @@ import (
 func resultsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "results",
-		Short: "Export recorded runs, or make a card of one to share",
-		Long: `Every finished incident, challenge, scenario verification, learning module
-and comparison is recorded in the lab's history. 'results export' writes those
-records as JSON or CSV for a spreadsheet or a game-day review; 'results card'
-turns one run into Markdown or an SVG image you can post.`,
+		Short: "List recent results, export them or make a card to share",
+		Long: `Every finished incident, challenge, scenario check and learning module is
+recorded on this machine. 'labctl results' lists the latest. 'results export'
+writes them as JSON or CSV; 'results card' turns one into Markdown or an SVG
+image you can post.`,
 	}
 	cmd.AddCommand(resultsExportCmd())
 	cmd.AddCommand(resultsCardCmd())
@@ -40,7 +40,7 @@ func resultsExportCmd() *cobra.Command {
 	var output, kind, since, until string
 	cmd := &cobra.Command{
 		Use:   "export",
-		Short: "Write recorded runs as JSON or CSV",
+		Short: "Write your results as JSON or CSV",
 		Example: `  labctl results export > results.json
   labctl results export --kind incident --since 2026-11-01 -o csv > game-day.csv
   labctl results export --since 4h -o csv`,
@@ -124,7 +124,7 @@ func resultsCardCmd() *cobra.Command {
 	var output, kind, by string
 	cmd := &cobra.Command{
 		Use:   "card [name]",
-		Short: "Print a shareable card for your latest run, marked self-reported",
+		Short: "Print a card of your latest result to share",
 		Long: `Print a card for the most recent incident, challenge or scenario run, or
 the most recent run of [name], as Markdown or an SVG image. The card is made on
 this machine and nothing is uploaded. It shows the run, the time it took, the

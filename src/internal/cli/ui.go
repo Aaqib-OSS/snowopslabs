@@ -42,7 +42,7 @@ func uiCmd() *cobra.Command {
 	var o uiOptions
 	cmd := &cobra.Command{
 		Use:   "ui",
-		Short: "Launch the web UI dashboard",
+		Short: "Open the lab in your browser",
 		Long: `Serve the web dashboard and the REST API, and open a browser.
 
 For a team server, bind to the network with authentication and HTTPS:

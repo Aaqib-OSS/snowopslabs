@@ -33,7 +33,7 @@ var initLean bool
 
 var initCmd = &cobra.Command{
 	Use:   "init",
-	Short: "Initialize the lab (setup tools + create cluster + install platform)",
+	Short: "Build the full lab (use start --full)",
 	Long: `New to SnowOps Labs? Run labctl start instead: it builds the lab and gives you
 a first incident. init builds the full platform (adds Prometheus and Grafana)
 with no incident.
@@ -282,7 +282,7 @@ func initNextSteps(scenarios []scenarioChoice, lean bool) []nextStep {
 
 var teardownCmd = &cobra.Command{
 	Use:   "teardown",
-	Short: "Tear down the lab (deactivate scenarios/incidents + destroy apps + platform + cluster)",
+	Short: "Delete the cluster and everything in it",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// Deactivate scenarios and incidents before removing the platform and
 		// apps they depend on.
@@ -317,7 +317,7 @@ var teardownCmd = &cobra.Command{
 
 var resetCmd = &cobra.Command{
 	Use:   "reset",
-	Short: "Reset the lab (teardown + init)",
+	Short: "Return the lab to what start builds",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if err := teardownCmd.RunE(cmd, args); err != nil {
 			fmt.Printf("Warning during teardown: %v\n", err)
@@ -328,7 +328,7 @@ var resetCmd = &cobra.Command{
 
 var setupToolsCmd = &cobra.Command{
 	Use:   "setup-tools",
-	Short: "Install the required CLI tools (kubectl, helm, k3d/kind, container runtime)",
+	Short: "Install kubectl, helm, k3d or kind, and a container runtime",
 	Long: `Install the tools SnowOps Labs needs, version-pinned from versions.env, for the
 active PROFILE. This is the same step 'labctl init' runs first; use it on its own
 to prepare a machine without creating a cluster. Equivalent to 'make setup-tools'.`,

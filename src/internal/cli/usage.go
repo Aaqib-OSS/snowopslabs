@@ -84,7 +84,7 @@ func afterInit(cmd *cobra.Command) {
 func usageCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "usage",
-		Short: "Anonymous usage counts: on, off, status, show",
+		Short: "Choose whether to send anonymous usage counts",
 		Long: `Usage counts are off unless you turn them on. When on, labctl sends a few
 counts after a success: a lab that came up, an incident you resolved, a module
 or challenge you passed. Each carries the labctl version, OS, architecture and
@@ -142,7 +142,7 @@ func usageOffCmd() *cobra.Command {
 func usageStatusCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
-		Short: "Show whether usage counts are on, and where the setting lives",
+		Short: "Show whether usage counts are on",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			c, err := usageClient(cmd)
@@ -188,7 +188,7 @@ var usageSamples = map[usage.Event]string{
 func usageShowCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "show",
-		Short: "Print the exact JSON that would be sent for each event; sends nothing",
+		Short: "Print exactly what would be sent (nothing is sent)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			c, err := usageClient(cmd)

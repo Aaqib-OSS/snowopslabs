@@ -21,7 +21,7 @@ const startSteps = 4
 
 var startCmd = &cobra.Command{
 	Use:   "start [fault]",
-	Short: "Start here: build a lab and get your first incident",
+	Short: "Build a lab and get your first incident",
 	Long: `One command, no choices: from nothing to a first broken app to fix.
 
 It builds a small lab if there is none (the cluster and ingress); scenarios add

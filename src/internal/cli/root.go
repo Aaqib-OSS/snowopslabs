@@ -55,7 +55,10 @@ var rootCmd = &cobra.Command{
 	Use:   "labctl",
 	Short: "SnowOps Labs - the platform engineering simulator",
 	Long: `labctl runs SnowOps Labs, the platform engineering simulator: a local lab you
-break and fix, starting with Kubernetes. New here? Run: labctl start`,
+break and fix, starting with Kubernetes. New here? Run: labctl start
+
+An incident breaks the lab and you fix it. A scenario is a setup you build and
+get graded on. A challenge is a timed incident, scored.`,
 	// With no command, labctl prints a short screen with the first command
 	// to run instead of the full help.
 	Args: cobra.NoArgs,
@@ -288,48 +291,73 @@ func skipSharedInit(cmd *cobra.Command) bool {
 	return false
 }
 
+// helpGroup is one heading of `labctl --help` and the commands under it, in
+// the order they are listed.
+type helpGroup struct {
+	id       string
+	title    string
+	commands []string
+}
+
 // Command group IDs, in the order `labctl --help` lists them. cobra prints
 // help, completion and the version flag outside every group.
 const (
 	groupStart    = "start"
 	groupLab      = "lab"
+	groupGameDay  = "gameday"
 	groupAdvanced = "advanced"
 	groupAuthor   = "author"
-	groupTeam     = "team"
 )
 
-// commandGroups assigns every top-level command to its help group. The first
-// group holds what a learner uses day to day; the advanced one, what builds
-// and inspects the lab piece by piece.
-var commandGroups = map[string]string{
-	"start": groupStart, "incident": groupStart, "scenario": groupStart, "learn": groupStart,
-	"challenge": groupStart, "ui": groupStart, "status": groupStart, "doctor": groupStart,
-	"get": groupLab, "init": groupLab, "reset": groupLab, "teardown": groupLab, "results": groupLab,
-	"check": groupLab, "app": groupLab, "traffic": groupLab, "runs": groupLab, "usage": groupLab,
-	"hosts": groupAdvanced, "runtime": groupAdvanced, "platform": groupAdvanced, "service": groupAdvanced,
-	"setup-tools": groupAdvanced, "lab": groupAdvanced, "compare": groupAdvanced, "open-link": groupAdvanced,
-	"validate": groupAuthor,
-	"users":    groupTeam,
+// helpGroups is the first screen of `labctl --help`: what a newcomer needs
+// first, then the lab's day-to-day commands, then the rest.
+var helpGroups = []helpGroup{
+	{groupStart, "Start here:", []string{"start", "incident", "scenario", "learn", "ui", "doctor", "status"}},
+	{groupLab, "Your lab:", []string{"reset", "teardown", "results", "app", "traffic", "get", "usage"}},
+	{groupGameDay, "Game days:", []string{"challenge", "users"}},
+	{groupAdvanced, "Advanced:", []string{"lab", "runtime", "platform", "service", "hosts", "setup-tools", "compare", "runs", "init", "check"}},
+	{groupAuthor, "Author:", []string{"validate"}},
 }
+
+// commandGroups assigns every top-level command to its help group.
+var commandGroups = func() map[string]string {
+	m := map[string]string{}
+	for _, g := range helpGroups {
+		for _, name := range g.commands {
+			m[name] = g.id
+		}
+	}
+	return m
+}()
 
 // hiddenCommands work as usual but are left out of the help: they are run
 // for the user, such as open-link by the snowops:// link handler.
 var hiddenCommands = map[string]bool{"open-link": true}
 
-// groupCommands adds the help groups to root and puts each top-level command in
-// its group. A command missing from commandGroups stays under "Additional
-// Commands", which TestCommandGroups rejects.
+// groupCommands adds the help groups to root, puts each top-level command in
+// its group and lists the commands in the order of helpGroups. A command
+// missing from commandGroups stays under "Additional Commands", which
+// TestCommandGroups rejects.
 func groupCommands(root *cobra.Command) {
 	if !root.ContainsGroup(groupStart) {
-		root.AddGroup(
-			&cobra.Group{ID: groupStart, Title: "Start here:"},
-			&cobra.Group{ID: groupLab, Title: "Lab:"},
-			&cobra.Group{ID: groupAdvanced, Title: "Advanced:"},
-			&cobra.Group{ID: groupAuthor, Title: "Author:"},
-			&cobra.Group{ID: groupTeam, Title: "Team:"},
-		)
+		for _, g := range helpGroups {
+			root.AddGroup(&cobra.Group{ID: g.id, Title: g.title})
+		}
 	}
-	for _, c := range root.Commands() {
+	useHelpFlags(root)
+	// Keep the order the groups are written in, not alphabetical.
+	cobra.EnableCommandSorting = false
+	existing := root.Commands()
+	root.ResetCommands()
+	rank := map[string]int{}
+	for _, g := range helpGroups {
+		for _, name := range g.commands {
+			rank[name] = len(rank) + 1
+		}
+	}
+	slices.SortStableFunc(existing, func(a, b *cobra.Command) int { return rank[a.Name()] - rank[b.Name()] })
+	root.AddCommand(existing...)
+	for _, c := range existing {
 		if id, ok := commandGroups[c.Name()]; ok {
 			c.GroupID = id
 		}
@@ -503,8 +531,9 @@ func withUserBin(path, dir string) string {
 
 func init() {
 	rootCmd.PersistentFlags().StringVar(&projectDir, "project-dir", "", "project root directory (auto-detected if not set)")
+	_ = rootCmd.PersistentFlags().MarkHidden("project-dir") // only fails for a flag that is not defined
 	rootCmd.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, "enable debug-level logging (config load, script exec, API calls)")
-	rootCmd.PersistentFlags().StringVar(&appOverride, "app", "", "application to bind scenarios and faults to for this command (default: APP_NAME)")
+	rootCmd.PersistentFlags().StringVar(&appOverride, "app", "", "the app to run this command against (default: APP_NAME)")
 
 	rootCmd.AddCommand(learnCmd())
 	rootCmd.AddCommand(challengeCmd())

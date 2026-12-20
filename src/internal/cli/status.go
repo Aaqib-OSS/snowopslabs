@@ -18,7 +18,7 @@ import (
 
 var statusCmd = &cobra.Command{
 	Use:   "status",
-	Short: "Show overall lab status",
+	Short: "Show what the lab has and whether it is healthy",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx := context.Background()
 

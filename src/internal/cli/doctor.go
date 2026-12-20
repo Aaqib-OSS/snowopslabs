@@ -25,7 +25,7 @@ import (
 func doctorCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "doctor",
-		Short: "Check that your environment can run SnowOps Labs",
+		Short: "Check that your computer can run the lab",
 		Long: `Verifies every external tool SnowOps Labs depends on: that it is
 installed, that it is new enough, and that the cluster is reachable.
 

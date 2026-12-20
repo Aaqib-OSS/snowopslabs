@@ -8,12 +8,12 @@ import (
 
 var checkCmd = &cobra.Command{
 	Use:   "check",
-	Short: "Run validation checks",
+	Short: "Check the cluster, ingress and tools (use doctor)",
 }
 
 var checkToolsCmd = &cobra.Command{
 	Use:   "tools",
-	Short: "Check that required CLI tools are installed",
+	Short: "Check that the required tools are installed",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return scriptExec.RunScript("src/engine/check.sh", "tools")
 	},
@@ -21,7 +21,7 @@ var checkToolsCmd = &cobra.Command{
 
 var checkClusterCmd = &cobra.Command{
 	Use:   "cluster",
-	Short: "Check cluster connectivity",
+	Short: "Check that the cluster answers",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return scriptExec.RunScript("src/engine/check.sh", "cluster")
 	},
@@ -29,7 +29,7 @@ var checkClusterCmd = &cobra.Command{
 
 var checkIngressCmd = &cobra.Command{
 	Use:   "ingress",
-	Short: "Check ingress controller status",
+	Short: "Check that the ingress controller is running",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return scriptExec.RunScript("src/engine/check.sh", "ingress")
 	},

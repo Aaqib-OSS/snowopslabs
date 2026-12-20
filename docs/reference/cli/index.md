@@ -30,11 +30,14 @@ labctl start`, the six most used commands and `labctl help` for the rest.
 
 | Group | Commands |
 |---|---|
-| Start here | `start` `incident` `scenario` `learn` `challenge` `ui` `status` `doctor` |
-| Lab | `get` `init` `reset` `teardown` `results` `check` `app` `traffic` `runs` `usage` |
-| Advanced | `hosts` `runtime` `platform` `service` `setup-tools` `lab` `compare` |
+| Start here | `start` `incident` `scenario` `learn` `ui` `doctor` `status` |
+| Your lab | `reset` `teardown` `results` `app` `traffic` `get` `usage` |
+| Game days | `challenge` `users` |
+| Advanced | `lab` `runtime` `platform` `service` `hosts` `setup-tools` `compare` `runs` `init` `check` |
 | Author | `validate` |
-| Team | `users` |
+
+An incident breaks the lab and you fix it. A scenario is a setup you build and
+get graded on. A challenge is a timed incident, scored.
 
 `open-link` is left out of the help because the `snowops://` link handler runs
 it for you; it works as before.
@@ -169,9 +172,9 @@ labctl completion powershell | Out-String | Invoke-Expression
 
 | Flag | Default | Description |
 |---|---|---|
-| `--project-dir` | auto-detected | The lab (a snowopslabs clone) to use; see [Install](#install) for how it is found otherwise |
+| `--project-dir` | auto-detected | The lab (a snowopslabs clone) to use; see [Install](#install) for how it is found otherwise. Help does not list it |
 | `-v, --verbose` | `false` | Debug logging: config load, script exec, API calls. Scripts get `LABCTL_VERBOSE=1` and keep the client-go discovery errors they hide by default ([R05](../../runbooks/R05-platform-components.md#helm-truths-this-repo-has-been-bitten-by)) |
-| `--app` | `APP_NAME` | The application scenarios and faults act on for this command. Challenges and learning paths refuse it: they are graded against the default app |
+| `--app` | `APP_NAME` | The application scenarios and faults act on for this command. Help lists it under `scenario`, `incident`, `app`, `traffic` and `compare` only. Challenges and learning paths refuse it: they are graded against the default app |
 | `--version` | - | Print the build version |
 
 ## Exit status and errors

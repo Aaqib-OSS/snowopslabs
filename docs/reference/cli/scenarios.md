@@ -32,7 +32,7 @@ Load warnings go to stderr, so `labctl scenario list -o json | jq` works. The
 default, `-o table`, is the table above; any other value is an error that lists
 the two.
 
-`--track` (`kubernetes`, `cicd` or `iac`) and `--level` (`beginner`,
+`--track` (help lists the tracks that have content: today `kubernetes`) and `--level` (`beginner`,
 `intermediate` or `advanced`) keep only the scenarios that match both, in the
 table and in JSON. An unknown value is an error that lists the valid ones, and a
 filter that matches nothing prints a line such as `No scenarios on the CI/CD

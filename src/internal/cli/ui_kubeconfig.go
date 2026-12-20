@@ -34,7 +34,7 @@ func uiKubeconfigCmd() *cobra.Command {
 	var address string
 	cmd := &cobra.Command{
 		Use:   "kubeconfig",
-		Short: "Write a kubeconfig that reaches the lab's cluster from another machine",
+		Short: "Write a kubeconfig that reaches the lab from another machine",
 		Long: `Write the lab's kubeconfig with its API server set to this machine's address,
 for the participants of a team server. The k3d API certificate does not name a
 LAN address, so the file also sets tls-server-name to "kubernetes", a name the

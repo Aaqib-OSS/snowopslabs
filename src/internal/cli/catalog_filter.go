@@ -15,12 +15,17 @@ import (
 	schema "github.com/snowops-oss/snowopslabs/pkg/scenario"
 )
 
+// contentTracks are the tracks that have content in this release. Help lists
+// these only; a test keeps the list equal to the tracks the shipped catalog
+// uses.
+var contentTracks = []string{"kubernetes"}
+
 // catalogFlags holds the --track and --level values of a catalog list command.
 type catalogFlags struct{ track, level string }
 
 // add registers --track and --level on cmd, naming the valid values in help.
 func (c *catalogFlags) add(cmd *cobra.Command) {
-	cmd.Flags().StringVar(&c.track, "track", "", "only this track: "+strings.Join(schema.Tracks, ", "))
+	cmd.Flags().StringVar(&c.track, "track", "", "only this track: "+strings.Join(contentTracks, ", "))
 	cmd.Flags().StringVar(&c.level, "level", "", "only this level: "+strings.Join(schema.Levels, ", "))
 }
 

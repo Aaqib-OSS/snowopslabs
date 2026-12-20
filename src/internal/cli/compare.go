@@ -93,7 +93,7 @@ func (l *cliLab) TrafficStop(_ context.Context) error {
 
 var compareCmd = &cobra.Command{
 	Use:   "compare",
-	Short: "Measure one scenario against two or more application stacks",
+	Short: "Measure one scenario on two or more apps",
 	Long: `Run the same scenario against different workloads and diff the result.
 
 Every app is measured under identical conditions - same traffic profile, same
@@ -107,7 +107,7 @@ same node contend for CPU, and whichever ran second would look slower.`,
 
 var compareRunCmd = &cobra.Command{
 	Use:   "run <scenario>",
-	Short: "Measure a scenario against several apps and report the difference",
+	Short: "Run a scenario on several apps and show the difference",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		o := compare.Options{
@@ -156,7 +156,7 @@ var compareRunCmd = &cobra.Command{
 
 var compareListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List recorded comparisons, newest first",
+	Short: "List saved comparisons, newest first",
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		sums, err := compareStore().Summaries()
 		if err != nil {
@@ -179,7 +179,7 @@ var compareListCmd = &cobra.Command{
 
 var compareShowCmd = &cobra.Command{
 	Use:   "show <id>",
-	Short: "Show a recorded comparison",
+	Short: "Show a saved comparison",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		rep, err := compareStore().Get(args[0])

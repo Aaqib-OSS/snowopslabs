@@ -92,7 +92,7 @@ func orNoneCaps(caps []workload.Capability) string {
 // appCapabilitiesCmd lists every valid capability name and its meaning.
 var appCapabilitiesCmd = &cobra.Command{
 	Use:   "capabilities",
-	Short: "List the workload capabilities a scenario may require",
+	Short: "List what a scenario can require of an app",
 	RunE: func(_ *cobra.Command, _ []string) error {
 		fmt.Fprintln(os.Stdout, "Workload capabilities:")
 		for _, c := range workload.AllCapabilities() {

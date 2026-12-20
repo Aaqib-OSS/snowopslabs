@@ -4,9 +4,13 @@ package cli
 
 import (
 	"encoding/json"
+	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/snowops-oss/snowopslabs/internal/catalog"
 	"github.com/snowops-oss/snowopslabs/internal/labtest"
 	schema "github.com/snowops-oss/snowopslabs/pkg/scenario"
 )
@@ -274,5 +278,53 @@ func TestCatalogLists_WarnAboutInvalidItems(t *testing.T) {
 		if !strings.Contains(r.stderr, tc.want) {
 			t.Errorf("%v stderr = %q, want it to contain %q", tc.args, r.stderr, tc.want)
 		}
+	}
+}
+
+// Help lists the tracks that have content, and only those.
+func TestCatalogFilters_HelpListsTracksWithContent(t *testing.T) {
+	for _, list := range [][]string{{"scenario", "list"}, {"incident", "list"}, {"challenge", "list"}} {
+		r := newTerminal(t).run(append(append([]string{}, list...), "--help")...)
+		if r.err != nil || !strings.Contains(r.stdout, "only this track: kubernetes\n") {
+			t.Errorf("labctl %v --help should list only kubernetes:\n%s", list, r.stdout)
+		}
+		if strings.Contains(r.stdout, "cicd") || strings.Contains(r.stdout, "iac") {
+			t.Errorf("labctl %v --help lists a track with no content:\n%s", list, r.stdout)
+		}
+	}
+}
+
+// contentTracks is what the shipped catalog uses, so a new track with content
+// shows up in help the day it ships.
+func TestContentTracks_MatchTheShippedCatalog(t *testing.T) {
+	_, thisFile, _, _ := runtime.Caller(0)
+	c, err := catalog.Load(filepath.Clean(filepath.Join(filepath.Dir(thisFile), "..", "..", "..")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	used := map[string]bool{}
+	add := func(m schema.Meta) {
+		m.ApplyDefaults()
+		used[m.Track] = true
+	}
+	for _, s := range c.Scenarios() {
+		add(s.Meta)
+	}
+	for _, i := range c.Incidents() {
+		add(i.Meta)
+	}
+	for _, p := range c.Paths() {
+		add(p.Meta)
+	}
+	for _, ch := range c.Challenges() {
+		add(ch.Meta)
+	}
+	var got []string
+	for track := range used {
+		got = append(got, track)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, contentTracks) {
+		t.Errorf("the catalog uses tracks %v but contentTracks is %v: update contentTracks in catalog_filter.go", got, contentTracks)
 	}
 }
