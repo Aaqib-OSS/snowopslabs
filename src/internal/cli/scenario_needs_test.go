@@ -135,6 +135,7 @@ func TestOfferPrereqs(t *testing.T) {
 		{"y means yes", platform, false, true, "y\n", true, "", true},
 		{"n means no", platform, false, true, "n\n", false, "labctl scenario up dash --yes", true},
 		{"anything else is no", platform, false, true, "later\n", false, "was not started", true},
+		{"end of input is no", platform, false, true, "", false, "was not started", true},
 		{"--yes does not ask", platform, true, true, "", true, "", false},
 		{"--yes without a terminal", platform, true, false, "", true, "", false},
 		{"no terminal leads with the command", platform, false, false, "", false, "needs what this lab does not have yet. Add it and start the scenario with:\n  labctl scenario up dash --yes\n", false},

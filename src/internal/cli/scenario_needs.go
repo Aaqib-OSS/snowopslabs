@@ -3,7 +3,6 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -209,16 +208,21 @@ func describeMissing(out io.Writer, name string, platform, apps []string, f capa
 // scenario needs.
 var errDeclined = errors.New("declined")
 
-// confirmAdd asks whether to add what a scenario needs. An empty answer is
-// yes.
+// declinedError says how to start the scenario later. It matches
+// errDeclined, and reads without a "declined:" prefix.
+type declinedError struct{ name string }
+
+func (e declinedError) Error() string {
+	return fmt.Sprintf("%s was not started. Add what it needs and start it with:\n  labctl scenario up %s --yes", e.name, e.name)
+}
+
+func (e declinedError) Is(target error) bool { return target == errDeclined }
+
+// confirmAdd asks whether to add what a scenario needs: Enter is yes, end of
+// input is no.
 func confirmAdd(in io.Reader, out io.Writer) bool {
 	fmt.Fprint(out, "Add them now? [Y/n] ")
-	line, _ := bufio.NewReader(in).ReadString('\n')
-	switch strings.ToLower(strings.TrimSpace(line)) {
-	case "", "y", "yes":
-		return true
-	}
-	return false
+	return answeredYes(in)
 }
 
 // offerPrereqs decides whether `scenario up` installs what the scenario lacks.
@@ -240,8 +244,7 @@ func offerPrereqs(in io.Reader, out io.Writer, name string, platform, apps []str
 	if confirmAdd(in, out) {
 		return true, nil
 	}
-	return false, fmt.Errorf("%w: %s was not started. Add what it needs and start it with:\n  labctl scenario up %s --yes",
-		errDeclined, name, name)
+	return false, declinedError{name: name}
 }
 
 // missingPrereqsError is the error for a scenario whose prerequisites are
