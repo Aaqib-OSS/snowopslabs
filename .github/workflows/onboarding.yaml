@@ -65,7 +65,7 @@ jobs:
         with:
           distribution: goreleaser
           version: '~> v2'
-          args: release --snapshot --clean --skip=publish
+          args: release --snapshot --clean --skip=publish,sbom,sign
           workdir: src
 
       - name: Serve the snapshot as a local release
@@ -138,7 +138,7 @@ jobs:
         with:
           distribution: goreleaser
           version: '~> v2'
-          args: release --snapshot --clean --skip=publish
+          args: release --snapshot --clean --skip=publish,sbom,sign
           workdir: src
 
       - name: Serve the snapshot as a local release
