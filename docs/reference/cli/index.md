@@ -31,7 +31,7 @@ labctl start`, the six most used commands and `labctl help` for the rest.
 | Group | Commands |
 |---|---|
 | Start here | `start` `incident` `scenario` `learn` `challenge` `ui` `status` `doctor` |
-| Lab | `get` `init` `reset` `teardown` `results` `check` `app` `traffic` `runs` |
+| Lab | `get` `init` `reset` `teardown` `results` `check` `app` `traffic` `runs` `usage` |
 | Advanced | `hosts` `runtime` `platform` `service` `setup-tools` `lab` `compare` |
 | Author | `validate` |
 | Team | `users` |
@@ -52,6 +52,7 @@ it for you; it works as before.
 | [Comparing stacks](compare.md) | `compare` |
 | [Learning & challenges](learning.md) | `learn` `challenge` |
 | [Server, metrics & auth](server.md) | `ui` `users` |
+| [Usage counts](../usage-counts.md) | `usage` |
 
 ## Install
 
