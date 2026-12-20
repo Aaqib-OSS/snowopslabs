@@ -15,6 +15,7 @@ import (
 
 	"github.com/snowops-oss/snowopslabs/internal/challenge"
 	chalsvc "github.com/snowops-oss/snowopslabs/internal/service/challenge"
+	"github.com/snowops-oss/snowopslabs/internal/usage"
 	"github.com/snowops-oss/snowopslabs/pkg/checks"
 	schema "github.com/snowops-oss/snowopslabs/pkg/scenario"
 	"github.com/spf13/cobra"
@@ -340,6 +341,7 @@ func challengeSubmitCmd() *cobra.Command {
 			if sub.CleanupErr != nil {
 				fmt.Fprintf(out, "Warning: cleanup failed: %v\n", sub.CleanupErr)
 			}
+			recordUsage(cmd, usage.ChallengePassed, catalogItem(sub.Challenge.Name, sub.Challenge.Dir()))
 			return nil
 		},
 	}

@@ -49,6 +49,7 @@ That starts faster and uses less memory. Add monitoring later with
 			return err
 		}
 		printPostInitHints(cmd.OutOrStdout(), initLean)
+		afterInit(cmd)
 		return nil
 	},
 }

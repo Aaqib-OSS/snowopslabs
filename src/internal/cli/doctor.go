@@ -71,6 +71,9 @@ func runDoctor(ctx context.Context, out io.Writer, runner toolchain.Runner) erro
 	} else {
 		fmt.Fprintf(out, "\nLab:      %s%s\n", lab, labVersionSuffix(config.LabVersion(lab)))
 	}
+	if line := usageDoctorLine(); line != "" {
+		fmt.Fprintf(out, "%s\n", line)
+	}
 	docker := dockerCapacity(ctx, runner, capacity.Platform{GOOS: runtime.GOOS, WSL: isWSL()})
 	if docker.line != "" {
 		fmt.Fprintf(out, "\nDocker:   %s\n", docker.line)

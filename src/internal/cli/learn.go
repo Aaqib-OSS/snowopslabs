@@ -12,6 +12,7 @@ import (
 
 	"github.com/snowops-oss/snowopslabs/internal/labcheck"
 	"github.com/snowops-oss/snowopslabs/internal/learn"
+	"github.com/snowops-oss/snowopslabs/internal/usage"
 	schema "github.com/snowops-oss/snowopslabs/pkg/scenario"
 	"github.com/spf13/cobra"
 )
@@ -175,6 +176,7 @@ After completing the task, run this again to verify the check and advance.`,
 					fmt.Fprintf(out, "Next: module %d - %s\n",
 						remaining+1, next.DisplayName)
 				}
+				recordUsage(cmd, usage.ModulePassed, catalogItem(m.Name, p.Dir()))
 			} else {
 				fmt.Fprintf(out, "✗ Check not passing yet: %s\n", res.Error)
 				fmt.Fprintf(out,

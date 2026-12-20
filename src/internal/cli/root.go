@@ -277,6 +277,13 @@ func skipSharedInit(cmd *cobra.Command) bool {
 	case "list", "logs", "cancel", "recover":
 		p := cmd.Parent()
 		return p != nil && p.Name() == "runs"
+	case "usage":
+		return true
+	case "on", "off", "status", "show":
+		// The usage counts need only the home directory, so they work
+		// before there is a lab.
+		p := cmd.Parent()
+		return p != nil && p.Name() == "usage"
 	}
 	return false
 }
@@ -298,7 +305,7 @@ var commandGroups = map[string]string{
 	"start": groupStart, "incident": groupStart, "scenario": groupStart, "learn": groupStart,
 	"challenge": groupStart, "ui": groupStart, "status": groupStart, "doctor": groupStart,
 	"get": groupLab, "init": groupLab, "reset": groupLab, "teardown": groupLab, "results": groupLab,
-	"check": groupLab, "app": groupLab, "traffic": groupLab, "runs": groupLab,
+	"check": groupLab, "app": groupLab, "traffic": groupLab, "runs": groupLab, "usage": groupLab,
 	"hosts": groupAdvanced, "runtime": groupAdvanced, "platform": groupAdvanced, "service": groupAdvanced,
 	"setup-tools": groupAdvanced, "lab": groupAdvanced, "compare": groupAdvanced, "open-link": groupAdvanced,
 	"validate": groupAuthor,
