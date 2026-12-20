@@ -46,7 +46,7 @@ UPSTREAM_NOW="$(kubectl -n "$NS" get deploy "$DEPLOY" \
 # Tolerate a missing prometheus operator: the fault still works unpaged.
 MON_NS="${MONITORING_NAMESPACE:-monitoring}"
 render_rule "$SCRIPT_DIR/alerts/rule.yaml" | kubectl apply -n "$MON_NS" -f - >/dev/null 2>&1 ||
-  echo "Note: this lab has no monitoring, so this incident does not page. The brief is your alert."
+  echo "Note: the alert rule could not be installed (a lab without monitoring has none), so this incident does not page. The brief is your alert."
 
 fault_state_save "$FAULT" "policy=$POLICY" "original-upstream=${UPSTREAM_NOW:-none}" \
   "upstream=${UPSTREAM_NOW:-$UPSTREAM}"

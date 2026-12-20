@@ -30,7 +30,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=incidents/_lib/state.sh
 . "$LIB/state.sh"
 render_rule "$SCRIPT_DIR/alerts/rule.yaml" | kubectl apply -n "$MON_NS" -f - 2>/dev/null ||
-  echo "Note: this lab has no monitoring, so this incident does not page. The brief is your alert."
+  echo "Note: the alert rule could not be installed (a lab without monitoring has none), so this incident does not page. The brief is your alert."
 
 # Record the PORT the workload shipped so resolve puts back exactly that; "none"
 # means the app set no PORT of its own and resolve removes the variable again.

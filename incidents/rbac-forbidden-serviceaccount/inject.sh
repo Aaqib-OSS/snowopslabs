@@ -85,7 +85,7 @@ done
 # Arm the paging rule just before the break so the drill measures real
 # detection. Tolerate a missing prometheus operator: the fault still works unpaged.
 render_rule "$SCRIPT_DIR/alerts/rule.yaml" | kubectl apply -n "$MON_NS" -f - >/dev/null 2>&1 ||
-  echo "Note: this lab has no monitoring, so this incident does not page. The brief is your alert."
+  echo "Note: the alert rule could not be installed (a lab without monitoring has none), so this incident does not page. The brief is your alert."
 
 echo "Finishing the pod reporter's setup..."
 kubectl -n "$NS" patch rolebinding "$BINDING" --type=json -p \
