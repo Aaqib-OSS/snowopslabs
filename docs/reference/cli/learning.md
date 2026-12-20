@@ -55,11 +55,17 @@ labctl challenge abort                          # undo setup, score as aborted
 labctl challenge history                        # past runs with MTTR, score, hints
 ```
 
+When the challenge needs platform components or an app the lab does not have,
+`start` lists them with the memory they add and asks `Add them now? [Y/n]`.
+Enter means yes; end of input means no. Without a terminal it stops and prints
+`labctl challenge start <name> --yes`. `--deploy-prereqs` still works as an old
+name for `--yes`.
+
 `start` flags:
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--deploy-prereqs` | off | install the platform components and build and deploy the app the challenge needs |
+| `--yes`, `-y` | off | add the platform components and app the challenge needs without asking |
 | `--force` | off | override an already-active challenge |
 
 **Score formula:** `100 − (hints × penalty) − time_over_par_penalty`, scaled by

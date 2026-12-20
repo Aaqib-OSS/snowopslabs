@@ -205,3 +205,81 @@ func TestSetupSummary(t *testing.T) {
 		})
 	}
 }
+
+// `challenge start` on a lab without what the challenge needs asks first, as
+// `scenario up` does: a yes adds it and starts the timer, a no or no terminal
+// starts nothing, and --yes adds it without asking.
+func TestChallengeStart_AsksBeforeAddingWhatItNeeds(t *testing.T) {
+	tests := []struct {
+		name        string
+		tty         bool
+		answer      string
+		flags       []string
+		wantErr     string
+		wantAsked   bool
+		wantStarted bool
+	}{
+		{"yes on a terminal", true, "y\n", nil, "", true, true},
+		{"enter means yes", true, "\n", nil, "", true, true},
+		{"no on a terminal", true, "n\n", nil, "dash-drill was not started", true, false},
+		{"end of input means no", true, "", nil, "labctl challenge start dash-drill --yes", true, false},
+		{"no terminal", false, "", nil, "labctl challenge start dash-drill --yes", false, false},
+		{"--yes", false, "", []string{"--yes"}, "", false, true},
+		{"--deploy-prereqs still works", false, "", []string{"--deploy-prereqs"}, "", false, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newTerminal(t)
+			l.Write(t, "scenarios/dash/scenario.yaml", dashScenario)
+			l.Write(t, "scenarios/dash/setup.sh", "#!/usr/bin/env bash\necho set up\n")
+			l.Write(t, "challenges/dash-drill/challenge.yaml",
+				"name: dash-drill\ndisplayName: Dash drill\nsetup: {type: scenario, ref: dash}\n"+
+					"grading:\n  checks:\n    - {name: ok, type: script, script: scenarios/dash/setup.sh}\n")
+			l.Write(t, "config/footprints.yaml", "baseline: 1000\nplatform:\n  monitoring/grafana: 150\n")
+			stubInstalled(t, "ingress")
+			stubTerminal(t, tt.tty)
+			l.stdin = tt.answer
+
+			r := l.run(append([]string{"challenge", "start", "dash-drill"}, tt.flags...)...)
+			if tt.wantErr == "" && r.err != nil {
+				t.Fatalf("challenge start failed: %v\n%s\n%s", r.err, r.stdout, r.stderr)
+			}
+			if tt.wantErr != "" && (r.err == nil || !strings.Contains(r.stderr, tt.wantErr)) {
+				t.Fatalf("error = %v, want it to say %q\n%s", r.err, tt.wantErr, r.stderr)
+			}
+			asked := strings.Contains(r.stdout, "Add them now? [Y/n]")
+			if asked != tt.wantAsked {
+				t.Errorf("asked = %v, want %v:\n%s", asked, tt.wantAsked, r.stdout)
+			}
+			if asked && !strings.Contains(r.stdout, "Grafana (monitoring/grafana), about 150 MB") {
+				t.Errorf("the question does not say what is missing and its memory:\n%s", r.stdout)
+			}
+			if started := strings.Contains(r.stdout, "Challenge started"); started != tt.wantStarted {
+				t.Errorf("challenge started = %v, want %v:\n%s", started, tt.wantStarted, r.stdout)
+			}
+			if !tt.wantStarted {
+				if st := l.mustRun("challenge", "status"); !strings.Contains(st.stdout, "No challenge is currently active") {
+					t.Errorf("a refused start left a challenge running:\n%s", st.stdout)
+				}
+			}
+		})
+	}
+}
+
+// With nothing missing, `challenge start` asks nothing.
+func TestChallengeStart_DoesNotAskWhenNothingIsMissing(t *testing.T) {
+	l := newTerminal(t)
+	stubTerminal(t, true)
+	r := l.mustRun("challenge", "start", labtest.Challenge)
+	if strings.Contains(r.stdout, "Add them now?") {
+		t.Errorf("asked although the lab has everything:\n%s", r.stdout)
+	}
+}
+
+// The old flag stays out of the help; --yes is listed.
+func TestChallengeStart_HelpListsYes(t *testing.T) {
+	r := newTerminal(t).mustRun("challenge", "start", "--help")
+	if !strings.Contains(r.stdout, "--yes") || strings.Contains(r.stdout, "--deploy-prereqs") {
+		t.Errorf("help should list --yes and hide --deploy-prereqs:\n%s", r.stdout)
+	}
+}

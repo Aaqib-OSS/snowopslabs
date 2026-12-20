@@ -204,16 +204,35 @@ func describeMissing(out io.Writer, name string, platform, apps []string, f capa
 	}
 }
 
+// needer is something that cannot start until the lab has what it needs: a
+// scenario or a challenge. It names the thing and the command that starts it
+// with the missing pieces added.
+type needer struct {
+	kind  string // "scenario" or "challenge"
+	name  string
+	retry string // the command that adds what is missing and starts it
+}
+
+// scenarioNeeder is the scenario `scenario up` is starting.
+func scenarioNeeder(name string) needer {
+	return needer{kind: "scenario", name: name, retry: "labctl scenario up " + name + " --yes"}
+}
+
+// challengeNeeder is the challenge `challenge start` is starting.
+func challengeNeeder(name string) needer {
+	return needer{kind: "challenge", name: name, retry: "labctl challenge start " + name + " --yes"}
+}
+
 // errDeclined is returned when the learner answers no to adding what a
-// scenario needs.
+// scenario or challenge needs.
 var errDeclined = errors.New("declined")
 
-// declinedError says how to start the scenario later. It matches
-// errDeclined, and reads without a "declined:" prefix.
-type declinedError struct{ name string }
+// declinedError says how to start it later. It matches errDeclined, and reads
+// without a "declined:" prefix.
+type declinedError struct{ n needer }
 
 func (e declinedError) Error() string {
-	return fmt.Sprintf("%s was not started. Add what it needs and start it with:\n  labctl scenario up %s --yes", e.name, e.name)
+	return fmt.Sprintf("%s was not started. Add what it needs and start it with:\n  %s", e.n.name, e.n.retry)
 }
 
 func (e declinedError) Is(target error) bool { return target == errDeclined }
@@ -225,12 +244,13 @@ func confirmAdd(in io.Reader, out io.Writer) bool {
 	return answeredYes(in)
 }
 
-// offerPrereqs decides whether `scenario up` installs what the scenario lacks.
+// offerPrereqs decides whether `scenario up` or `challenge start` installs
+// what n lacks.
 // assumeYes (--yes or --deploy-prereqs) installs without asking; on a terminal
 // it lists what is missing and asks; otherwise it returns an error that leads
 // with the command to run. It returns true when the prerequisites are to be
 // installed.
-func offerPrereqs(in io.Reader, out io.Writer, name string, platform, apps []string, assumeYes, terminal bool) (bool, error) {
+func offerPrereqs(in io.Reader, out io.Writer, n needer, platform, apps []string, assumeYes, terminal bool) (bool, error) {
 	if len(platform) == 0 && len(apps) == 0 {
 		return assumeYes, nil
 	}
@@ -238,22 +258,22 @@ func offerPrereqs(in io.Reader, out io.Writer, name string, platform, apps []str
 		return true, nil
 	}
 	if !terminal {
-		return false, missingPrereqsError(name, platform, apps)
+		return false, missingPrereqsError(n, platform, apps)
 	}
-	describeMissing(out, name, platform, apps, labFootprints())
+	describeMissing(out, n.name, platform, apps, labFootprints())
 	if confirmAdd(in, out) {
 		return true, nil
 	}
-	return false, declinedError{name: name}
+	return false, declinedError{n: n}
 }
 
-// missingPrereqsError is the error for a scenario whose prerequisites are
-// missing when labctl cannot ask: the one command first, then the pieces one
-// at a time.
-func missingPrereqsError(name string, platform, apps []string) error {
+// missingPrereqsError is the error for a scenario or challenge whose
+// prerequisites are missing when labctl cannot ask: the one command first,
+// then the pieces one at a time.
+func missingPrereqsError(n needer, platform, apps []string) error {
 	var b strings.Builder
-	fmt.Fprintf(&b, "scenario %s needs what this lab does not have yet. Add it and start the scenario with:\n", name)
-	fmt.Fprintf(&b, "  labctl scenario up %s --yes\n", name)
+	fmt.Fprintf(&b, "%s %s needs what this lab does not have yet. Add it and start the %s with:\n", n.kind, n.name, n.kind)
+	fmt.Fprintf(&b, "  %s\n", n.retry)
 	if len(platform) > 0 {
 		fmt.Fprintf(&b, "Platform prerequisite(s) not installed: %s. One at a time:\n", strings.Join(platform, ", "))
 		for _, pre := range platform {

@@ -186,7 +186,7 @@ runs first, and a scenario that will not fit says how much to give Docker.`,
 		// Ask before installing what the scenario needs, unless --yes or
 		// --deploy-prereqs already said yes.
 		apps := scenes.ResolvedPrereqApps(s)
-		install, err := offerPrereqs(cmd.InOrStdin(), cmd.OutOrStdout(), name,
+		install, err := offerPrereqs(cmd.InOrStdin(), cmd.OutOrStdout(), scenarioNeeder(name),
 			missingPlatform(cmd.Context(), s.Prerequisites.Platform, nil), missingApps(cmd.Context(), apps),
 			scenarioDeployPrereqs || scenarioUpYes, stdinIsTerminal())
 		if err != nil {

@@ -134,11 +134,15 @@ func challengeInfoCmd() *cobra.Command {
 
 func challengeStartCmd() *cobra.Command {
 	var force bool
-	var deployPrereqs bool
+	var deployPrereqs, yes bool
 	cmd := &cobra.Command{
 		Use:   "start <name>",
 		Short: "Start a challenge and its timer",
-		Args:  cobra.ExactArgs(1),
+		Long: `Sets up the challenge and starts its timer. When the challenge needs
+platform components or apps this lab does not have yet, it lists them with the
+memory they add and asks before installing them. --yes installs them without
+asking. Without a terminal to ask on, it stops and prints the command to run.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
 			eng := challengeEngine()
@@ -154,11 +158,19 @@ func challengeStartCmd() *cobra.Command {
 				return fmt.Errorf("challenge %s cannot start: %w", name, err)
 			}
 			// The setup breaks a running app, so check it and the platform it
-			// needs are there first (or install them with --deploy-prereqs).
-			if err := ensurePlatformPrereqs(cmd.Context(), cmd.OutOrStdout(), challengePlatformPrereqs(c), deployPrereqs); err != nil {
+			// needs are there first. Ask before adding what is missing, as
+			// scenario up does; --yes adds it without asking.
+			platform, apps := challengePlatformPrereqs(c), challengeRequiredApps(c)
+			install, err := offerPrereqs(cmd.InOrStdin(), cmd.OutOrStdout(), challengeNeeder(name),
+				missingPlatform(cmd.Context(), platform, nil), missingApps(cmd.Context(), apps),
+				yes || deployPrereqs, stdinIsTerminal())
+			if err != nil {
 				return err
 			}
-			if err := ensureAppsDeployed(cmd.Context(), challengeRequiredApps(c), deployPrereqs); err != nil {
+			if err := ensurePlatformPrereqs(cmd.Context(), cmd.OutOrStdout(), platform, install); err != nil {
+				return err
+			}
+			if err := ensureAppsDeployed(cmd.Context(), apps, install); err != nil {
 				return err
 			}
 
@@ -187,7 +199,9 @@ func challengeStartCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "Override an already-active challenge")
-	cmd.Flags().BoolVar(&deployPrereqs, "deploy-prereqs", false, "install the platform components and app this challenge needs, if they are not already running")
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "add the platform components and apps the challenge needs without asking")
+	cmd.Flags().BoolVar(&deployPrereqs, "deploy-prereqs", false, "the same as --yes")
+	_ = cmd.Flags().MarkHidden("deploy-prereqs") // only fails for a flag that is not defined
 	return cmd
 }
 

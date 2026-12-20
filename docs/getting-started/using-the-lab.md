@@ -59,9 +59,9 @@ A scenario builds a setup on your lab (the tools, the app, the objectives)
 and grades your work against the live cluster with checks.
 `labctl scenario up <name>` first checks the scenario fits in Docker's memory
 and, if not, tells you which scenario to stop or how to give Docker more.
-Then it lists any platform component the scenario needs that your lab does not
-have, with the command that installs each; `--deploy-prereqs` installs them
-and deploys the app first. `labctl scenario info <name>` shows all of this
+Then it lists any platform component or app the scenario needs that your lab
+does not have, with the memory each adds, and asks before adding them; `--yes`
+adds them without asking. `labctl scenario info <name>` shows all of this
 before you start, and the dashboard's scenario cards show what each one needs.
 
 Three good first scenarios that run in 4 GB:

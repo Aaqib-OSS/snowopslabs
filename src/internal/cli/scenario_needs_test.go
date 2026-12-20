@@ -144,7 +144,7 @@ func TestOfferPrereqs(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var out bytes.Buffer
-			install, err := offerPrereqs(strings.NewReader(tt.answer), &out, "dash", tt.platform, nil, tt.assumeYes, tt.terminal)
+			install, err := offerPrereqs(strings.NewReader(tt.answer), &out, scenarioNeeder("dash"), tt.platform, nil, tt.assumeYes, tt.terminal)
 			if install != tt.wantInstall {
 				t.Errorf("install = %v, want %v", install, tt.wantInstall)
 			}
