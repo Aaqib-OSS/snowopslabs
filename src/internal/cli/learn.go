@@ -223,8 +223,10 @@ func learnProgressCmd() *cobra.Command {
 	}
 }
 
-// resolvePathArg returns a path name from the args slice, or the single
-// available path if there is exactly one and args is empty.
+// resolvePathArg returns the path a command works on: the one named, else the
+// only path there is, else the only path that has been started. With several
+// candidates it asks for a name and lists those started, or every path when
+// none has been.
 func resolvePathArg(eng *learn.Engine, args []string) (string, error) {
 	if len(args) == 1 {
 		return args[0], nil
@@ -236,8 +238,20 @@ func resolvePathArg(eng *learn.Engine, args []string) (string, error) {
 	if len(paths) == 1 {
 		return paths[0].Name, nil
 	}
+	var started []*learn.Path
+	for _, p := range paths {
+		if prog, _ := eng.Progress(p.Name); prog != nil {
+			started = append(started, p)
+		}
+	}
+	switch len(started) {
+	case 1:
+		return started[0].Name, nil
+	case 0:
+		started = paths
+	}
 	return "", fmt.Errorf("multiple paths available - specify one: %s",
-		strings.Join(pathNames(paths), ", "))
+		strings.Join(pathNames(started), ", "))
 }
 
 func pathNames(paths []*learn.Path) []string {

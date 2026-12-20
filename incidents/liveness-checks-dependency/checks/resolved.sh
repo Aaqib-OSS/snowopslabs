@@ -81,7 +81,7 @@ if [ -n "$PROBE_PATH" ]; then
   [ "${SCHEME:-HTTP}" != HTTPS ] || TARGET="https:$TARGET"
   if ! get_raw "/api/v1/namespaces/$NS/pods/$TARGET/proxy$PROBE_PATH" >/dev/null; then
     echo "FAIL: the liveness probe of $NS/$DEPLOY (GET $PROBE_PATH on port $PORT) fails on $POD while the database is down." >&2
-    echo "  A failing liveness probe restarts the container. Stuck? 'labctl incident hint' walks you in." >&2
+    echo "  A failing liveness probe restarts the container. Stuck? '${LAB_HINT_COMMAND:-labctl incident hint}' walks you in.${LAB_HINT_COST:+ Each hint costs ${LAB_HINT_COST}% of the score.}" >&2
     exit 1
   fi
 fi

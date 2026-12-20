@@ -20,7 +20,8 @@ labctl path progress kubernetes-foundations
 `next` shows the next incomplete module's intro, its `why` line when the path
 has one, and its action, then runs its
 completion check. Run it again once you have done the task to verify and
-advance. If only one path exists, the path argument can be omitted.
+advance. The path argument can be omitted when there is only one path, or only
+one has been started. With several started, the error lists just those.
 
 `list` shows each path's track, level and minutes. `--track` and `--level` keep
 only the paths that match both; an unknown value is an error that lists the
@@ -63,11 +64,23 @@ Enter means yes; end of input means no. Without a terminal it stops and prints
 `labctl challenge start <name> --yes`. `--deploy-prereqs` still works as an old
 name for `--yes`.
 
+An active incident, such as the one `labctl start` leaves, would make the
+challenge's setup fail, so `start` checks for it first, before any setup work.
+On a terminal it asks `An incident is active (<name>). Resolve it and start the
+challenge? [Y/n]`; `--yes` resolves it without asking. Without a terminal it
+stops and prints `labctl challenge start <name> --yes`. A challenge that is
+already running is refused the same way, naming `submit`, `abort` and `--force`.
+
+`submit` prints `Outcome: not yet` and exits 1 while a check fails, and the run
+stays open. It exits 0 on a pass, which prints `Outcome: passed`. While a
+challenge runs, a failing check points at `labctl challenge hint` and what each
+hint costs, not at `labctl incident hint`.
+
 `start` flags:
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--yes`, `-y` | off | add the platform components and app the challenge needs without asking |
+| `--yes`, `-y` | off | add the platform components and app the challenge needs, and resolve an active incident, without asking |
 | `--force` | off | override an already-active challenge |
 
 **Score formula:** `100 − (hints × penalty) − time_over_par_penalty`, scaled by

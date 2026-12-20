@@ -71,6 +71,25 @@ serving_checks() {
   done
 }
 
+@test "a failing serving check points at the incident hint on its own" {
+  workload_stub
+  for fault in $(serving_checks); do
+    ROLLED_OUT=no READY="" check "$fault"
+    [[ "$output" == *"'labctl incident hint' walks you in."* ]] || { echo "$fault: $output"; return 1; }
+    [[ "$output" != *"challenge hint"* ]] || false
+  done
+}
+
+@test "during a challenge a failing check points at the challenge hint and what it costs" {
+  workload_stub
+  export LAB_HINT_COMMAND="labctl challenge hint" LAB_HINT_COST=10
+  for fault in $(serving_checks); do
+    ROLLED_OUT=no READY="" check "$fault"
+    [[ "$output" == *"'labctl challenge hint' walks you in. Each hint costs 10% of the score."* ]] || { echo "$fault: $output"; return 1; }
+    [[ "$output" != *"incident hint"* ]] || false
+  done
+}
+
 @test "serving checks fail the wrong fix: scaled to zero" {
   workload_stub
   for fault in $(serving_checks); do

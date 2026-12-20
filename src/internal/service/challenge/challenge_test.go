@@ -86,8 +86,9 @@ checks:
 	"scenarios/demo-scenario/teardown.sh":     script + "rm -f \"$PROJECT_ROOT/BROKEN\"\necho down >>\"$PROJECT_ROOT/CLEANED\"\n",
 	"scenarios/demo-scenario/checks/fixed.sh": script + "[ ! -f \"$PROJECT_ROOT/BROKEN\" ]\n",
 
-	"checks/fixed.sh":  script + "[ ! -f \"$PROJECT_ROOT/BROKEN\" ]\n",
-	"checks/always.sh": script + "exit 0\n",
+	"checks/fixed.sh":    script + "[ ! -f \"$PROJECT_ROOT/BROKEN\" ]\n",
+	"checks/always.sh":   script + "exit 0\n",
+	"checks/hint-env.sh": script + "echo \"hint=${LAB_HINT_COMMAND:-none} cost=${LAB_HINT_COST:-none}\" >&2\nexit 1\n",
 
 	"challenges/by-detection/challenge.yaml": `name: by-detection
 displayName: "Graded by the fault's check"
@@ -103,6 +104,15 @@ grading:
   checks:
     - {name: always, type: script, script: checks/always.sh, timeoutSeconds: 5}
     - {name: fixed, type: script, script: checks/fixed.sh, timeoutSeconds: 5}
+`,
+	"challenges/hinty/challenge.yaml": `name: hinty
+displayName: "Charges ten percent a hint"
+parTime: "10m"
+hintPenalty: 10
+setup: {type: incident, ref: demo-fault}
+grading:
+  checks:
+    - {name: hint-env, type: script, script: checks/hint-env.sh, timeoutSeconds: 5}
 `,
 	"challenges/by-scenario/challenge.yaml": `name: by-scenario
 displayName: "Set up by a scenario"
@@ -529,6 +539,21 @@ func TestGrader_Submit_GivesTheDetectionCheckItsFaultsTarget(t *testing.T) {
 	}
 	if !sub.Passed {
 		t.Errorf("a fixed lab did not pass: %+v", sub.Checks)
+	}
+}
+
+// A check that fails during a challenge is told to point at the challenge's
+// hints and what each one costs, not the incident's.
+func TestGrader_Submit_ChecksPointAtTheChallengeHint(t *testing.T) {
+	l := newLab(t)
+	l.start(t, "hinty")
+	sub, err := l.grader.Submit(t.Context(), "olive")
+	if err != nil {
+		t.Fatalf("Submit() error = %v", err)
+	}
+	got := sub.Checks[0].Error
+	if !strings.Contains(got, "hint=labctl challenge hint cost=10") {
+		t.Errorf("the check was told %q, want the challenge hint command and its 10%% cost", got)
 	}
 }
 

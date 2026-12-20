@@ -21,6 +21,7 @@ import (
 	"github.com/snowops-oss/snowopslabs/internal/incident"
 	incsvc "github.com/snowops-oss/snowopslabs/internal/service/incident"
 	"github.com/snowops-oss/snowopslabs/internal/usage"
+	"github.com/snowops-oss/snowopslabs/internal/workload"
 	schema "github.com/snowops-oss/snowopslabs/pkg/scenario"
 	"github.com/spf13/cobra"
 )
@@ -385,20 +386,38 @@ var incidentResolveCmd = &cobra.Command{
 			}
 			name = active.Fault
 		}
-		f, err := incEng.Get(name)
-		if err != nil {
-			return err
-		}
-		target := incsvc.Target(incEng.ResolvedTarget(f))
-		if err := runIncidentOp(cmd, cmd.OutOrStdout(), "resolve "+name, func(ctx context.Context, svc *incsvc.Service) (string, error) {
-			return svc.Resolve(ctx, name, target)
-		}); err != nil {
-			return err
-		}
-		incEng.RecordScriptResolved(name, "")
-		fmt.Printf("\nIncident %s resolved via its resolve.sh. The lab should be healthy again.\n", f.Name)
-		return nil
+		return resolveIncident(cmd, name)
 	},
+}
+
+// resolveIncident runs a fault's resolve.sh and records the incident as
+// resolved.
+func resolveIncident(cmd *cobra.Command, name string) error {
+	f, err := incEng.Get(name)
+	if err != nil {
+		return err
+	}
+	target := incsvc.Target(incEng.ResolvedTarget(f))
+	if err := runIncidentOp(cmd, cmd.OutOrStdout(), "resolve "+name, func(ctx context.Context, svc *incsvc.Service) (string, error) {
+		return svc.Resolve(ctx, name, target)
+	}); err != nil {
+		return err
+	}
+	incEng.RecordScriptResolved(name, "")
+	fmt.Printf("\nIncident %s resolved via its resolve.sh. The lab should be healthy again.\n", f.Name)
+	return nil
+}
+
+// resolveActiveIncident resolves the active incident for a command that
+// needs the lab free of one, then binds the lab back to the default app.
+func resolveActiveIncident(cmd *cobra.Command, active *incident.Active) error {
+	if err := rebindTo(active.App); err != nil {
+		return err
+	}
+	if err := resolveIncident(cmd, active.Fault); err != nil {
+		return fmt.Errorf("resolving the active incident %s: %w", active.Fault, err)
+	}
+	return rebindTo(workload.DefaultApp)
 }
 
 var incidentHintCmd = &cobra.Command{

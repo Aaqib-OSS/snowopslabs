@@ -141,13 +141,21 @@ func challengeStartCmd() *cobra.Command {
 		Long: `Sets up the challenge and starts its timer. When the challenge needs
 platform components or apps this lab does not have yet, it lists them with the
 memory they add and asks before installing them. --yes installs them without
-asking. Without a terminal to ask on, it stops and prints the command to run.`,
+asking. When an incident is already active, it asks before resolving it, and --yes
+resolves it without asking. Without a terminal to ask on, it stops and prints the
+command to run.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
 			eng := challengeEngine()
 			c, err := eng.Load(name)
 			if err != nil {
+				return err
+			}
+
+			// Ask about a run or an incident already under way before any setup
+			// work, since the setup cannot start with either one in place.
+			if err := clearForChallenge(cmd, eng, name, force, yes || deployPrereqs); err != nil {
 				return err
 			}
 
@@ -199,10 +207,49 @@ asking. Without a terminal to ask on, it stops and prints the command to run.`,
 		},
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "Override an already-active challenge")
-	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "add the platform components and apps the challenge needs without asking")
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "add what the challenge needs and resolve an active incident, without asking")
 	cmd.Flags().BoolVar(&deployPrereqs, "deploy-prereqs", false, "the same as --yes")
 	_ = cmd.Flags().MarkHidden("deploy-prereqs") // only fails for a flag that is not defined
 	return cmd
+}
+
+// clearForChallenge stops `challenge start` early when a challenge is already
+// running, and deals with an active incident, which the challenge's setup
+// would otherwise fail on after its slow part. On a terminal it asks before
+// resolving the incident, with assumeYes it resolves it, and without a
+// terminal it stops and prints the command to run.
+func clearForChallenge(cmd *cobra.Command, eng *challenge.Engine, name string, force, assumeYes bool) error {
+	if !force {
+		running, err := eng.Active()
+		if err != nil {
+			return err
+		}
+		if running != nil {
+			return fmt.Errorf("challenge %s is already active: finish it with `labctl challenge submit`, give it up with `labctl challenge abort`, or use --force to start %s anyway", running.ChallengeName, name)
+		}
+	}
+	active, err := incEng.Active()
+	if err != nil {
+		return err
+	}
+	if active == nil {
+		return nil
+	}
+	named := ""
+	if !active.Silent {
+		named = " (" + active.Fault + ")"
+	}
+	n := challengeNeeder(name)
+	if !assumeYes {
+		if !stdinIsTerminal() {
+			return fmt.Errorf("an incident is active%s, and a challenge cannot start over it. Resolve it and start the challenge with:\n  %s", named, n.retry)
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "An incident is active%s. Resolve it and start the challenge? [Y/n] ", named)
+		if !answeredYes(cmd.InOrStdin()) {
+			return fmt.Errorf("%s was not started. Resolve the incident with `labctl incident resolve`, or resolve it and start the challenge with:\n  %s", name, n.retry)
+		}
+	}
+	return resolveActiveIncident(cmd, active)
 }
 
 // challengeRequiredApps returns the repo apps a challenge's setup depends on,
@@ -334,7 +381,11 @@ func challengeSubmitCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "submit",
 		Short: "Check your fix and record your score",
+		Long: `Runs the challenge's checks and prints your score. When every check passes
+the run ends and is recorded. When one fails, the run stays open and the command
+exits 1, so a script can tell: fix what is listed and submit again.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			cmd.SilenceErrors = false // set below for a report that is its own error line
 			sub, err := challengeGrader().Submit(cmd.Context(), "")
 			if errors.Is(err, challenge.ErrNoActive) {
 				return errNoActiveChallenge
@@ -350,7 +401,10 @@ func challengeSubmitCmd() *cobra.Command {
 			if !sub.Passed {
 				fmt.Fprintln(out, "\nStill running. Fix what is listed above and submit again,")
 				fmt.Fprintln(out, "or give up and clean the lab with:  labctl challenge abort")
-				return nil
+				// The output above is the whole report: exit 1 without an
+				// error line after it.
+				cmd.SilenceErrors = true
+				return errSilent
 			}
 			if sub.CleanupErr != nil {
 				fmt.Fprintf(out, "Warning: cleanup failed: %v\n", sub.CleanupErr)
@@ -441,18 +495,18 @@ func printGradingResults(out io.Writer, c *challenge.Challenge, rec *challenge.R
 	fmt.Fprintf(out, "Time:   %s (par: %s)\n", formatDuration(rec.Elapsed), c.ParTime)
 	fmt.Fprintf(out, "Hints:  %d used\n", rec.HintsUsed)
 	fmt.Fprintf(out, "Score:  %d/100\n", rec.Score)
-	fmt.Fprintf(out, "Outcome: %s\n", rec.Outcome)
+	// A submit that does not pass leaves the run open, so it is not over yet.
+	outcome := rec.Outcome
+	if outcome == "failed" {
+		outcome = "not yet"
+	}
+	fmt.Fprintf(out, "Outcome: %s\n", outcome)
 	if rec.Outcome == "passed" {
 		printSignupNudge(out)
 	}
 }
 
-func hintPenaltyValue(c *challenge.Challenge) int {
-	if c.HintPenalty == 0 {
-		return 5
-	}
-	return c.HintPenalty
-}
+func hintPenaltyValue(c *challenge.Challenge) int { return c.HintCost() }
 
 func formatDuration(d time.Duration) string {
 	d = d.Round(time.Second)

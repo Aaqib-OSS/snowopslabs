@@ -34,11 +34,18 @@ func TestChallenge_Journey(t *testing.T) {
 	}
 	step("challenge", "status")
 
-	failed := step("challenge", "submit")
-	for _, want := range []string{"✗ marker-gone", "Checks: 0/1 passed", "Score:  0/100", "Outcome: failed", "Still running"} {
+	failed := l.run("challenge", "submit")
+	steps = append(steps, failed)
+	for _, want := range []string{"✗ marker-gone", "Checks: 0/1 passed", "Score:  0/100", "Outcome: not yet", "Still running"} {
 		if !strings.Contains(failed.stdout, want) {
 			t.Errorf("a submit on the broken lab does not print %q:\n%s", want, failed.stdout)
 		}
+	}
+	if strings.Contains(failed.stdout, "Outcome: failed") {
+		t.Errorf("a submit that leaves the run open calls it failed:\n%s", failed.stdout)
+	}
+	if failed.exitCode() != 1 || failed.stderr != "" {
+		t.Errorf("a submit on the broken lab = exit %d, stderr %q; want exit 1 and nothing more on stderr", failed.exitCode(), failed.stderr)
 	}
 	if r := step("challenge", "history"); !strings.Contains(r.stdout, "No challenge history yet") {
 		t.Errorf("a failed submit was recorded in history:\n%s", r.stdout)
@@ -281,5 +288,82 @@ func TestChallengeStart_HelpListsYes(t *testing.T) {
 	r := newTerminal(t).mustRun("challenge", "start", "--help")
 	if !strings.Contains(r.stdout, "--yes") || strings.Contains(r.stdout, "--deploy-prereqs") {
 		t.Errorf("help should list --yes and hide --deploy-prereqs:\n%s", r.stdout)
+	}
+}
+
+// A challenge cannot start over an incident that is already active. The
+// question comes before any setup work: it is asked on a terminal, --yes
+// answers it, and without a terminal the command stops with what to run.
+func TestChallengeStart_ActiveIncident(t *testing.T) {
+	tests := []struct {
+		name         string
+		tty          bool
+		answer       string
+		flags        []string
+		wantErr      string
+		wantAsked    bool
+		wantStarted  bool
+		wantResolved bool
+	}{
+		{"yes on a terminal", true, "y\n", nil, "", true, true, true},
+		{"enter means yes", true, "\n", nil, "", true, true, true},
+		{"no on a terminal", true, "n\n", nil, "labctl challenge start " + labtest.Challenge + " --yes", true, false, false},
+		{"--yes asks nothing", false, "", []string{"--yes"}, "", false, true, true},
+		{"no terminal", false, "", nil, "an incident is active (" + labtest.Fault + ")", false, false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newTerminal(t)
+			l.mustRun("incident", "inject", labtest.Fault)
+			if !tt.wantStarted {
+				// With the app gone, any setup work reaches its own error first.
+				l.undeploy("go-api")
+			}
+			stubTerminal(t, tt.tty)
+			l.stdin = tt.answer
+
+			r := l.run(append([]string{"challenge", "start", labtest.Challenge}, tt.flags...)...)
+			if tt.wantErr == "" && r.err != nil {
+				t.Fatalf("challenge start failed: %v\n%s\n%s", r.err, r.stdout, r.stderr)
+			}
+			if tt.wantErr != "" && (r.err == nil || !strings.Contains(r.stderr, tt.wantErr)) {
+				t.Fatalf("error = %v, want it to say %q\n%s", r.err, tt.wantErr, r.stderr)
+			}
+			if tt.wantErr != "" && strings.Contains(r.stderr, "app deploy") {
+				t.Errorf("setup work ran before the active incident was dealt with:\n%s", r.stderr)
+			}
+			question := "An incident is active (" + labtest.Fault + "). Resolve it and start the challenge? [Y/n]"
+			if asked := strings.Contains(r.stdout, question); asked != tt.wantAsked {
+				t.Errorf("asked = %v, want %v:\n%s", asked, tt.wantAsked, r.stdout)
+			}
+			if started := strings.Contains(r.stdout, "Challenge started"); started != tt.wantStarted {
+				t.Errorf("challenge started = %v, want %v:\n%s", started, tt.wantStarted, r.stdout)
+			}
+			if resolved := strings.Contains(r.stdout, "resolved via its resolve.sh"); resolved != tt.wantResolved {
+				t.Errorf("incident resolved = %v, want %v:\n%s", resolved, tt.wantResolved, r.stdout)
+			}
+			if !tt.wantStarted {
+				if st := l.mustRun("incident", "status"); !strings.Contains(st.stdout, labtest.Fault) {
+					t.Errorf("a refused start resolved the incident:\n%s", st.stdout)
+				}
+			}
+		})
+	}
+}
+
+// A challenge already running is refused before any setup work, with how to
+// finish or give it up.
+func TestChallengeStart_ActiveChallengeIsRefusedFirst(t *testing.T) {
+	l := newTerminal(t)
+	l.mustRun("challenge", "start", labtest.Challenge)
+	l.undeploy("go-api")
+	r := l.run("challenge", "start", labtest.Challenge)
+	for _, want := range []string{"already active", "labctl challenge submit", "labctl challenge abort", "--force"} {
+		if r.err == nil || !strings.Contains(r.stderr, want) {
+			t.Errorf("a second start does not say %q:\n%s", want, r.stderr)
+		}
+	}
+	if strings.Contains(r.stderr, "app deploy") {
+		t.Errorf("setup work ran before the running challenge was noticed:\n%s", r.stderr)
 	}
 }

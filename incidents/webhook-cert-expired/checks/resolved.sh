@@ -40,7 +40,7 @@ try_pod() {
 if ! OUT="$(try_pod "$LABELS")"; then
   echo "FAIL: a new pod of $NS/$DEPLOY is still refused:" >&2
   printf '%s\n' "$OUT" | head -3 | sed 's/^/  /' >&2
-  echo "  Stuck? 'labctl incident hint' walks you in." >&2
+  echo "  Stuck? '${LAB_HINT_COMMAND:-labctl incident hint}' walks you in.${LAB_HINT_COST:+ Each hint costs ${LAB_HINT_COST}% of the score.}" >&2
   exit 1
 fi
 

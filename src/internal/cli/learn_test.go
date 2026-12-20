@@ -116,7 +116,8 @@ func TestLearn_StartAgainRestartsThePath(t *testing.T) {
 	}
 }
 
-// With one path in the lab, `learn next` needs no name; with two it asks.
+// With one path in the lab, `path next` needs no name. With several it picks
+// the one that has been started, and only asks when none or more than one has.
 func TestLearn_NextWithoutAName(t *testing.T) {
 	l := newTerminal(t)
 	l.mustRun("path", "start", labtest.Path)
@@ -125,9 +126,40 @@ func TestLearn_NextWithoutAName(t *testing.T) {
 	}
 
 	writeCourse(t, l)
+	if r := l.mustRun("path", "next"); !strings.Contains(r.stdout, `Path "demo-path" finished`) {
+		t.Errorf("next with one of two paths started did not pick the started one:\n%s", r.stdout)
+	}
+
+	l.mustRun("path", "start", "course")
 	r := l.run("path", "next")
 	if r.exitCode() != 1 || !strings.Contains(r.stderr, "multiple paths available - specify one: course, demo-path") {
-		t.Errorf("next with two paths = exit %d, stderr %q; want it to list both", r.exitCode(), r.stderr)
+		t.Errorf("next with both started = exit %d, stderr %q; want it to list both", r.exitCode(), r.stderr)
+	}
+}
+
+// With several paths and none started, `path next` lists them all; with
+// several started it lists only those.
+func TestLearn_NextListsOnlyStartedPaths(t *testing.T) {
+	l := newTerminal(t)
+	writeCourse(t, l)
+	l.Write(t, "learn/third/path.yaml", `name: third
+displayName: "Third"
+modules:
+  - name: only
+    action: {type: command, ref: "true"}
+    check: {name: always, type: script, script: checks/always.sh, timeoutSeconds: 5}
+`)
+	l.Write(t, "learn/third/checks/always.sh", "#!/usr/bin/env bash\nexit 0\n")
+
+	r := l.run("path", "next")
+	if !strings.Contains(r.stderr, "specify one: course, demo-path, third") {
+		t.Errorf("nothing started: stderr %q, want every path listed", r.stderr)
+	}
+	l.mustRun("path", "start", "course")
+	l.mustRun("path", "start", "third")
+	r = l.run("path", "next")
+	if !strings.Contains(r.stderr, "specify one: course, third") || strings.Contains(r.stderr, "demo-path") {
+		t.Errorf("two started: stderr %q, want only the started ones listed", r.stderr)
 	}
 }
 

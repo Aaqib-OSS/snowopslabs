@@ -49,10 +49,11 @@ Checks: 0/1 passed
 Time:   <dur> (par: 10m)
 Hints:  0 used
 Score:  0/100
-Outcome: failed
+Outcome: not yet
 
 Still running. Fix what is listed above and submit again,
 or give up and clean the lab with:  labctl challenge abort
+[exit 1]
 
 $ labctl challenge history
 No challenge history yet.

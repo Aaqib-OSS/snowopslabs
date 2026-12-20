@@ -94,7 +94,8 @@ free.
 
 **Submitting is not one-shot.** A submit that does not pass every check prints
 what is still failing and leaves the run open, so you can fix and submit again;
-the clock keeps running, which is the pressure. Ending the run takes either a
+the clock keeps running, which is the pressure. It prints `Outcome: not yet` and
+exits 1, so a script can tell a pass from a miss. Ending the run takes either a
 passing submit or `challenge abort`. A passing submit also tears down the setup
 it injected, the same way `abort` does, so the lab is clean and the next
 challenge can start.
