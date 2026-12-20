@@ -1,5 +1,5 @@
 name: kubernetes-on-call
-displayName: "Kubernetes on-call"
+displayName: "Kubernetes Troubleshooting"
 description: >
   The failures that page an on-call engineer most, from a pod that keeps
   restarting to DNS that stopped answering. Each step is a real incident on a

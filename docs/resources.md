@@ -17,7 +17,7 @@ you never need to work these numbers out yourself.
 
 ## What each scenario needs on its own
 
-Docker memory a fresh lab needs to run the scenario alone, with the app it runs
+Docker memory a fresh full lab (`labctl init`) needs to run the scenario alone, with the app it runs
 against:
 
 | Scenario | Docker memory | Notes |
@@ -39,12 +39,18 @@ against:
 | observability-sre | 3.3 GB | Loki, Tempo, two Alloy releases (logs, traces) |
 | event-driven-arch | 3.6 GB | Kafka |
 
-The lab itself (server node, one agent, Traefik, Prometheus, Grafana) is about
-1.9 GB of that.
+Measured on a lab built by `labctl start` (or `labctl init --lean`):
 
-`labctl init --lean` leaves out the monitoring stack (Prometheus and Grafana),
-so the lab is lighter than that. Run `scripts/measure-footprints.sh` to measure
-it on your machine. A scenario that needs metrics asks you to add them first.
+| Piece | Memory |
+|---|---|
+| The lab: server node, one agent, Traefik | about 850 MB |
+| Metrics: Prometheus, Alertmanager, exporters | about 650 MB more |
+| Grafana | about 600 MB more |
+
+A full `labctl init` installs all three, about 2.1 GB. A lean lab leaves out
+metrics and Grafana; a scenario that needs them asks before it adds them and
+says how much memory they take. Run `scripts/measure-footprints.sh` to measure
+on your own machine.
 
 ## Running several at once
 

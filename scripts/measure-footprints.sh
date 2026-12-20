@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Measure the memory each scenario adds to a running lab and print the values
 # for config/footprints.yaml. Run it from the repository root against a lab
-# built with `labctl init` and nothing else active; it activates each scenario
+# built with `labctl init --lean` and nothing else active; it activates each scenario
 # in turn, samples memory once it settles, and deactivates it again.
 #
 # Usage: scripts/measure-footprints.sh [scenario...]   (default: every scenario)

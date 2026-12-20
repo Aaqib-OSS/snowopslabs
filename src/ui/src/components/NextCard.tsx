@@ -69,7 +69,7 @@ export function NextCard({ notify, installed, nodeCount }: NextCardProps) {
       ) : fixedOne ? (
         <>
           <div className="card-header">
-            <span className="card-title card-title-accent">Keep going: the Kubernetes on-call path</span>
+            <span className="card-title card-title-accent">Keep going: the Kubernetes Troubleshooting path</span>
           </div>
           <div className="stack-3">
             <div className="hint-inline">
