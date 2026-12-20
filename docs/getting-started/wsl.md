@@ -2,6 +2,8 @@
 
 The lab runs inside WSL2, as it would on Linux. Run every command in your WSL
 distro's terminal (Ubuntu is recommended), never in PowerShell.
+Windows support is early: if something breaks,
+[tell us in an issue](https://github.com/snowops-oss/snowopslabs/issues).
 
 Open Ubuntu from the Start menu (no WSL yet? See
 [What you need](#what-you-need)), then run:
@@ -52,7 +54,9 @@ labctl start
 `labctl start` is the one command to run first. It builds a lean lab with
 `labctl init --lean` (the cluster and ingress, no metrics or Grafana), deploys the
 app, breaks it and tells you where to begin. It is safe to re-run. For the full
-lab with Grafana, run `labctl init` instead.
+lab with Grafana, run `labctl init` instead. After your first fix, take the
+next incidents in order with `labctl learn start kubernetes-on-call`
+([Using the lab](using-the-lab.md#after-your-first-fix)).
 
 What `init` tells you, and what to do:
 

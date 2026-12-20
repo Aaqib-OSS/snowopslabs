@@ -22,6 +22,10 @@ needs. Narrow the list with `labctl scenario list --level beginner` or
 Docker memory is what a fresh lab needs to run the scenario on its own
 ([Resources](resources.md) explains running several at once).
 
+The URLs on this page assume the ingress is on port 80. With rootless Docker it
+is on 8080, and on WSL or in Codespaces a browser may need more:
+[Lab URLs](getting-started/using-the-lab.md#lab-urls).
+
 | Scenario | Area | Level | Time | What you practise | Docker memory |
 |---|---|---|---|---|---|
 | `observability-sre` | Observability | advanced | 45m | Wire traces through a collector, follow one request across logs, metrics and traces, and fire an SLO alert | 3.3 GB |

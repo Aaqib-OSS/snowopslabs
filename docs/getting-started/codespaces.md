@@ -40,12 +40,19 @@ The dashboard opens in a browser tab with the same incident and its guide.
 Fix it with `kubectl`, as you would at work.
 
 To get the brief again, run `labctl start`: it keeps the lab and does not
-break the app a second time. When you have fixed it, try a scenario, as in the
-[README](../../README.md#your-first-lab):
+break the app a second time. When you have fixed it, the next step is the
+`kubernetes-on-call` path, the next incidents in order:
 
 ```bash
-labctl scenario up observability-sre --deploy-prereqs
-labctl scenario verify observability-sre
+labctl learn start kubernetes-on-call
+```
+
+Or try a scenario ([Scenarios](using-the-lab.md#scenarios) has three good
+first ones):
+
+```bash
+labctl scenario up env-promotion   # asks before adding what it needs
+labctl scenario verify env-promotion
 ```
 
 ## Open the dashboard

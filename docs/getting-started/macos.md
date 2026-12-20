@@ -34,14 +34,16 @@ If `~/.local/bin` is not on your `PATH`, the installer prints one command that
 adds it to `~/.zshrc` (or `~/.bash_profile` on bash), creating that file for
 you if it is missing - paste it as it is, then open a new terminal.
 It also builds `~/Applications/SnowOps Lab Link.app`, so a
-`snowops://start/<fault>` link on a web page opens that fault in your lab, in a
+`snowops://start/<incident>` link on a web page opens that incident in your lab, in a
 new Terminal window, after you press Enter. See
 [`open-link`](../reference/cli/lifecycle.md#open-link) to skip or remove it.
 
 `labctl start` is the one command to run first. It builds a lean lab with
 `labctl init --lean` (the cluster and ingress, no metrics or Grafana), deploys the
 app, breaks it and tells you where to begin. It is safe to re-run. For the full
-lab with Grafana, run `labctl init` instead.
+lab with Grafana, run `labctl init` instead. After your first fix, take the
+next incidents in order with `labctl learn start kubernetes-on-call`
+([Using the lab](using-the-lab.md#after-your-first-fix)).
 
 What `init` does: it installs `kubectl`, `helm`, `k3d`, `colima`, `docker` and
 `docker-buildx` with Homebrew (a tool you already have at a new enough version

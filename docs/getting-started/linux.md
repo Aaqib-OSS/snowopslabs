@@ -30,10 +30,12 @@ records it, so `labctl` works from any directory. It needs no sudo.
 `labctl start` is the one command to run first. It builds a lean lab with
 `labctl init --lean` (the cluster and ingress, no metrics or Grafana), deploys the
 app, breaks it and tells you where to begin. It is safe to re-run. For the full
-lab with Grafana, run `labctl init` instead.
+lab with Grafana, run `labctl init` instead. After your first fix, take the
+next incidents in order with `labctl learn start kubernetes-on-call`
+([Using the lab](using-the-lab.md#after-your-first-fix)).
 
 On a desktop the installer also registers `labctl` for
-`snowops://start/<fault>` links, so a link on a web page opens that fault in
+`snowops://start/<incident>` links, so a link on a web page opens that incident in
 your lab, in your terminal, after you press Enter. See
 [`open-link`](../reference/cli/lifecycle.md#open-link) to skip or remove it.
 

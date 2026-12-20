@@ -496,3 +496,28 @@ describe('Scenarios view - Run this for traffic commands', () => {
     expect(screen.getAllByRole('button', { name: 'Copy' })).toHaveLength(3)
   })
 })
+
+describe('Scenarios view - what a scenario needs', () => {
+  it('shows the platform a scenario needs, and which of it the lab does not have yet', async () => {
+    // The contract lab has traefik and prometheus installed, and not Grafana.
+    serveScenarios([
+      { ...gitops, name: 'obs', displayName: 'Observability', prerequisites: { platform: ['ingress', 'monitoring/metrics', 'monitoring/grafana'] } },
+      gitops,
+    ])
+    renderScenarios()
+    const obs = (await screen.findByText('Observability')).closest('.scenario-row') as HTMLElement
+    expect(await within(obs).findByText(/Needs ingress, metrics, grafana/)).toHaveTextContent('Needs ingress, metrics, grafana · adds grafana')
+    const repo = screen.getByText('GitOps & CI/CD').closest('.scenario-row') as HTMLElement
+    expect(await within(repo).findByText('Needs ingress')).toBeInTheDocument()
+    expect(within(repo).queryByText(/adds/)).not.toBeInTheDocument()
+  })
+
+  it('badges requirements that only the scenario\'s own answer carries', async () => {
+    // The catalog row has no requirements; the scenario's detail does.
+    server.override('GET', '/scenarios', 200, page([{ ...gitops, requirements: undefined }]))
+    server.override('GET', `/scenarios/${gitops.name}`, 200, { ...gitops, requirements: { agents: 2, exclusive: true } })
+    renderScenarios()
+    expect(await screen.findByText('Needs 2 agent nodes')).toBeInTheDocument()
+    expect(screen.getByText('Runs alone')).toBeInTheDocument()
+  })
+})

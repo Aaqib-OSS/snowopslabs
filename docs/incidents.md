@@ -1,6 +1,6 @@
-# Fault library
+# Incident library
 
-Faults are reversible production failures that labctl injects into your lab
+Incidents are reversible production failures that labctl injects into your lab
 while traffic flows. Each one starts the way a page does: with a symptom, not
 a cause. You diagnose it with the usual tools (`kubectl`, Grafana, logs and
 traces), fix it the way you would in production, and its detection check
@@ -8,33 +8,33 @@ tells you whether the fix holds. Time to resolve and hints used are recorded.
 
 - **Running one?** The commands and flags are in the
   [CLI reference](reference/cli/incidents.md).
-- **Writing one?** The file contract and the rules for fault authors are in
+- **Writing one?** The file contract and the rules for incident authors are in
   [incidents/README.md](../incidents/README.md).
 
-## Run a fault
+## Run an incident
 
 ```bash
-labctl incident list                                         # every fault, by category and severity
+labctl incident list                                         # every incident, by category and severity
 labctl incident inject crashloop-bad-config --deploy-prereqs # break the lab
 labctl incident status                                       # resolved yet?
 labctl incident hint                                         # the next hint, one at a time
 labctl incident resolve                                      # the escape hatch: put the lab back
 ```
 
-For a game day, inject a fault without naming it:
+For a game day, inject an incident without naming it:
 
 ```bash
-labctl incident inject --random --silent                           # a surprise fault, name hidden
+labctl incident inject --random --silent                           # a surprise incident, name hidden
 labctl incident inject --random --seed 42                          # the same pick for everyone on the team
-labctl incident inject --random --not-since 1h                     # skip faults from the last hour
-labctl incident inject --random --exclude oom-kill,cpu-throttling  # skip named faults
-labctl incident inject --random --from oom-kill,cpu-throttling     # pick only from these faults
+labctl incident inject --random --not-since 1h                     # skip incidents from the last hour
+labctl incident inject --random --exclude oom-kill,cpu-throttling  # skip named incidents
+labctl incident inject --random --from oom-kill,cpu-throttling     # pick only from these incidents
 ```
 
 [Running a game day](game-day.md) covers a whole team session on one shared
 lab: roles, the day before, rounds, rescuing a round and the review.
 
-## The faults
+## The incidents
 
 What you see when you start. The cause is what you have to find, so it is not
 listed here; `labctl incident solution <name>` has the full walkthrough when
@@ -42,7 +42,7 @@ you want it.
 
 ### Workload
 
-| Fault | Severity | What you walk into |
+| Incident | Severity | What you walk into |
 |---|---|---|
 | `crashloop-bad-config` | high | The app went down minutes after a config change. Every pod starts, dies within a second and starts again, and no old pod is left to serve. |
 | `bad-deploy-rollout` | medium | A release is stuck. New pods never start while the old version keeps serving. |
@@ -53,7 +53,7 @@ you want it.
 
 ### Network
 
-| Fault | Severity | What you walk into |
+| Incident | Severity | What you walk into |
 |---|---|---|
 | `network-blackhole` | high | Requests from other pods, and through the ingress where there is one, fail or time out, yet the pods are Running and Ready, the logs are quiet and nothing was deployed. |
 | `stray-pod-behind-service` | high | A steady fraction of requests fails, not all of them. Every pod is Ready and the app's own error panel is flat. |
@@ -65,7 +65,7 @@ you want it.
 
 ### Resources
 
-| Fault | Severity | What you walk into |
+| Incident | Severity | What you walk into |
 |---|---|---|
 | `oom-kill` | high | The app came up clean, served for a minute, then the restart count started climbing. Nothing was deployed. |
 | `cpu-throttling` | medium | p99 latency is in seconds while the median looks fine. No restarts, no errors, and the node is nearly idle. |
@@ -75,7 +75,7 @@ you want it.
 
 ### Config
 
-| Fault | Severity | What you walk into |
+| Incident | Severity | What you walk into |
 |---|---|---|
 | `service-selector-broken` | medium | The Service has no ready endpoints and every request to it is a 503, but every pod is Running and Ready. |
 | `missing-secret-key` | high | After a credential rotation and a node rotation, no pod has started. There are no logs and no restarts. |
@@ -86,7 +86,7 @@ you want it.
 
 ## Challenges built on them
 
-A [challenge](../challenges/README.md) injects one or more of these faults,
+A [challenge](../challenges/README.md) injects one or more of these incidents,
 starts a clock and grades your fix. The score starts at 100, loses points for
 hints and for time over par, and scales with the checks you pass.
 
@@ -95,7 +95,7 @@ hints and for time over par, and scales with the checks you pass.
 | `restore-broken-deploy` | 6m | `bad-deploy-rollout` |
 | `make-the-slo-green` | 6m | `stray-pod-behind-service` |
 | `find-the-memory-leak` | 8m | `oom-kill` |
-| `on-call-shift` | 12m | Two faults at once, unnamed: `missing-secret-key` and `liveness-probe-kill` |
+| `on-call-shift` | 12m | Two incidents at once, unnamed: `missing-secret-key` and `liveness-probe-kill` |
 
 ```bash
 labctl challenge list
@@ -103,6 +103,8 @@ labctl challenge start restore-broken-deploy
 labctl challenge submit
 ```
 
-The [kubernetes-foundations](../learn/README.md) learning path ends with a
-fault you diagnose and fix by hand, after building the lab, deploying an app
-and turning on observability.
+Two [learning paths](../learn/README.md) use them. `kubernetes-foundations`
+ends with an incident you diagnose and fix by hand, after building the lab,
+deploying an app and turning on observability. `kubernetes-on-call` takes nine
+of them in order, beginner first, then the `on-call-shift` challenge:
+`labctl learn start kubernetes-on-call`.
