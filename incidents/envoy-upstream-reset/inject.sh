@@ -31,7 +31,7 @@ ORIGINAL_PORTS="$(kubectl -n "$NS" get svc "$SVC" -o 'jsonpath={.spec.ports}' 2>
 # Tolerate a missing prometheus operator: the fault still works unpaged.
 MON_NS="${MONITORING_NAMESPACE:-monitoring}"
 render_rule "$SCRIPT_DIR/alerts/rule.yaml" | kubectl apply -n "$MON_NS" -f - >/dev/null 2>&1 ||
-  echo "Note: alert rule not installed (monitoring stack missing?) - continuing without paging."
+  echo "Note: this lab has no monitoring, so this incident does not page. The brief is your alert."
 
 echo "Applying a configuration change to $NS/$SVC..."
 fault_state_save "$FAULT" "original-ports=${ORIGINAL_PORTS:-none}"

@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -277,11 +278,16 @@ var incidentStatusCmd = &cobra.Command{
 			time.Since(res.Active.InjectedAt).Round(time.Second))
 
 		if res.Alert != nil {
-			printIncidentAlertStatus(cmd.OutOrStdout(), res.Alert, res.Active.Silent && !res.Resolved)
+			if res.Alert.Error != "" && !labHasMonitoring(cmd.Context()) {
+				fmt.Println("Alert:     none on this lab: it has no monitoring, so the brief is your page")
+			} else {
+				printIncidentAlertStatus(cmd.OutOrStdout(), res.Alert, res.Active.Silent && !res.Resolved)
+			}
 		}
 
 		if res.Resolved {
-			fmt.Printf("\nRESOLVED - detection check %q passes. Nice work.\n", res.Check.Name)
+			fmt.Printf("\nRESOLVED - detection check %q passes. Fixed in %s. Nice work.\n",
+				res.Check.Name, time.Since(res.Active.InjectedAt).Round(time.Second))
 			fmt.Printf("It was: %s - %s\n", res.Fault.Name, res.Fault.DisplayName)
 			printSignupNudge(os.Stdout)
 			printFeedbackNudge(os.Stdout, stdoutIsTerminal())
@@ -324,20 +330,30 @@ func printIncidentAlertStatus(w io.Writer, alert *incident.AlertStatus, hidden b
 	}
 }
 
+// labHasMonitoring reports whether the lab has the metrics stack that
+// incident alerts are routed through. A lab without one has no pages to show.
+func labHasMonitoring(ctx context.Context) bool {
+	installed, known := prereqInstalled(ctx, "monitoring/metrics")
+	return installed || !known
+}
+
 // tidyAfterFix runs a fault's resolve.sh once a hand fix passes, removing the armed
 // alert rule and fault record; resolve.sh leaves what is already fixed alone.
 // The run is recorded as a tidy-up, hidden for a silent incident.
 func tidyAfterFix(cmd *cobra.Command, name string, target incsvc.Target, silent bool) {
 	out := cmd.OutOrStdout()
-	fmt.Fprintf(out, "\nTidying up: running %s's resolve.sh to remove its alert rule and bookkeeping.\n", name)
 	tidy := (*incsvc.Service).Tidy
 	if silent {
 		tidy = (*incsvc.Service).TidySilently
 	}
-	err := runIncidentOp(cmd, out, "tidy up "+name, func(ctx context.Context, svc *incsvc.Service) (string, error) {
+	// The tidy-up's own output only matters when it fails, so it is kept back
+	// and shown then; a passing fix ends on the result, not on a script's log.
+	var log bytes.Buffer
+	err := runIncidentOp(cmd, &log, "tidy up "+name, func(ctx context.Context, svc *incsvc.Service) (string, error) {
 		return tidy(svc, ctx, name, target)
 	})
 	if err != nil {
+		_, _ = out.Write(log.Bytes())
 		fmt.Fprintf(out, "The tidy-up did not finish (%v). Your fix still counts; run 'labctl incident resolve %s' to finish it.\n", err, name)
 	}
 }

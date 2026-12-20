@@ -80,7 +80,7 @@ fi
 # Tolerate a missing prometheus operator: the fault still works unpaged.
 MON_NS="${MONITORING_NAMESPACE:-monitoring}"
 render_rule "$SCRIPT_DIR/alerts/rule.yaml" | kubectl apply -n "$MON_NS" -f - >/dev/null 2>&1 ||
-  echo "Note: alert rule not installed (monitoring stack missing?) - continuing without paging."
+  echo "Note: this lab has no monitoring, so this incident does not page. The brief is your alert."
 
 ORIG_REQUEST="$(deploy_get .spec.template.spec.containers[0].resources.requests.cpu)"
 ORIG_LIMIT="$(deploy_get .spec.template.spec.containers[0].resources.limits.cpu)"

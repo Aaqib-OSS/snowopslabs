@@ -106,7 +106,7 @@ MON_NS="${MONITORING_NAMESPACE:-monitoring}"
 # shellcheck source=incidents/_lib/render.sh
 . "$LIB/render.sh"
 render_rule "$SCRIPT_DIR/alerts/rule.yaml" | kubectl apply -n "$MON_NS" -f - 2>/dev/null ||
-  echo "Note: alert rule not installed (monitoring stack missing?) - continuing without paging."
+  echo "Note: this lab has no monitoring, so this incident does not page. The brief is your alert."
 
 # A literal "0" means the same as unset here, and it is a state an older resolve
 # could leave behind. Recording it verbatim would tell the next resolve to put
