@@ -89,7 +89,7 @@ export function NextCard({ notify, installed, nodeCount }: NextCardProps) {
               <strong>{suggestion.displayName || suggestion.name}</strong>
             </div>
             <div className="hint-inline">{addsLine(missingPrereqs(suggestion, installed))}</div>
-            <Command text={`labctl scenario up ${suggestion.name} --deploy-prereqs`} />
+            <Command text={`labctl scenario up ${suggestion.name}`} />
           </div>
         </div>
       )}

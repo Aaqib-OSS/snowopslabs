@@ -91,7 +91,7 @@ const mod = (type: string, ref: string): LearnModule => ({ name: ref, displayNam
 describe('moduleCommand', () => {
   it.each([
     { type: 'incident', ref: 'oom-kill', want: 'labctl incident inject oom-kill --deploy-prereqs' },
-    { type: 'scenario', ref: 'observability-sre', want: 'labctl scenario up observability-sre --deploy-prereqs' },
+    { type: 'scenario', ref: 'observability-sre', want: 'labctl scenario up observability-sre' },
     { type: 'command', ref: 'labctl challenge start on-call-shift', want: 'labctl challenge start on-call-shift' },
   ])('$type', ({ type, ref, want }) => {
     expect(moduleCommand(mod(type, ref))).toBe(want)

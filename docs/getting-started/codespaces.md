@@ -51,7 +51,7 @@ Or try a scenario ([Scenarios](using-the-lab.md#scenarios) has three good
 first ones):
 
 ```bash
-labctl scenario up env-promotion --deploy-prereqs
+labctl scenario up env-promotion   # asks before adding what it needs
 labctl scenario verify env-promotion
 ```
 

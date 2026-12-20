@@ -55,7 +55,7 @@ Three good first scenarios that run in 4 GB:
 - `autoscaling-under-load`: watch KEDA scale an app on request rate through a spike and back.
 
 ```bash
-labctl scenario up env-promotion --deploy-prereqs
+labctl scenario up env-promotion   # asks before adding what it needs
 labctl scenario verify env-promotion       # how you're doing
 labctl scenario down env-promotion         # when you're done
 ```

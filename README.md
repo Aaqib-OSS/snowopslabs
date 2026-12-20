@@ -262,17 +262,17 @@ labctl learn next kubernetes-on-call         # check the current step and move o
 A scenario builds a setup on your lab (the tools, the app, the objectives)
 and grades your work against the live cluster. `labctl scenario up <name>`
 first checks the scenario fits in Docker's memory and, if not, tells you what
-to stop or how to resize. Then it lists any platform component it needs that
-your lab does not have; `--deploy-prereqs` installs those and deploys the app
-first. Three good first scenarios that run in 4 GB:
+to stop or how to resize. Then it lists what the scenario needs that your lab
+does not have yet, with the memory it takes, and asks before adding it
+(`--yes` answers for you in a script). Three good first scenarios that run in 4 GB:
 
 - `env-promotion`: build versioned images and promote one from dev to staging to prod.
 - `cost-right-sizing`: read reserved against used in OpenCost and size requests to the measured peak.
 - `autoscaling-under-load`: watch KEDA scale an app on request rate through a spike and back.
 
 ```bash
-labctl scenario info env-promotion           # what it installs, its objectives and checks
-labctl scenario up env-promotion --deploy-prereqs
+labctl scenario show env-promotion           # what it needs, its objectives and checks
+labctl scenario up env-promotion             # asks before adding what it needs
 labctl scenario verify env-promotion         # how you're doing
 labctl scenario down env-promotion           # when you're done
 ```

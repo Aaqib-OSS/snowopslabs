@@ -105,7 +105,7 @@ describe('NextCard', () => {
     renderCard()
     expect(await screen.findByText('The gitops scenario')).toBeInTheDocument()
     expect(screen.getByText('Adds argocd first.')).toBeInTheDocument()
-    expect(screen.getByText('labctl scenario up gitops --deploy-prereqs')).toBeInTheDocument()
+    expect(screen.getByText('labctl scenario up gitops')).toBeInTheDocument()
     expect(screen.queryByText('The observability scenario')).not.toBeInTheDocument()
   })
 })

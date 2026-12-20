@@ -80,7 +80,7 @@ export function labContents(installed: PlatformProviderEntry[]): LabContents {
 /** The command that does a path module's work. */
 export function moduleCommand(m: LearnModule): string {
   switch (m.action.type) {
-    case 'scenario': return `labctl scenario up ${m.action.ref} --deploy-prereqs`
+    case 'scenario': return `labctl scenario up ${m.action.ref}`
     case 'incident': return `labctl incident inject ${m.action.ref} --deploy-prereqs`
     default: return m.action.ref
   }
