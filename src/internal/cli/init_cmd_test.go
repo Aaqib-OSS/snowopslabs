@@ -312,7 +312,7 @@ func TestTeardown(t *testing.T) {
 	l.mustRun("scenario", "up", labtest.Scenario)
 	l.mustRun("incident", "inject", labtest.Fault)
 
-	r := l.mustRun("teardown")
+	r := l.mustRun("teardown", "--yes")
 	want := []string{
 		"Deactivated scenarios: demo-scenario", "Deactivated incident: demo-fault",
 		"deploy destroy demo-app", "removing grafana", "removing traefik", "cluster down",
@@ -336,7 +336,7 @@ func TestTeardown(t *testing.T) {
 func TestTeardown_KeepsGoingWhenAnUninstallFails(t *testing.T) {
 	l := newTerminal(t)
 	l.Write(t, "platform/monitoring/grafana/uninstall.sh", "#!/usr/bin/env bash\nexit 3\n")
-	r := l.mustRun("teardown")
+	r := l.mustRun("teardown", "--yes")
 	if !strings.Contains(r.stdout, "Warning: the platform was not fully uninstalled") || !strings.Contains(r.stdout, "cluster down") {
 		t.Errorf("teardown does not warn about the failed uninstall and still destroy the cluster:\n%s", r.stdout)
 	}

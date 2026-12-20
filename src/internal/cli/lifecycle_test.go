@@ -233,7 +233,7 @@ func TestReset_Rebuild(t *testing.T) {
 			if tt.full {
 				helmReleasesDeployed(t, l)
 			}
-			r := l.mustRun("reset", "--rebuild")
+			r := l.mustRun("reset", "--rebuild", "--yes")
 			down, up := strings.Index(r.stdout, "cluster down"), strings.Index(r.stdout, "cluster up")
 			if down < 0 || up < down || !strings.Contains(r.stdout, "=== Lab is up ===") {
 				t.Errorf("reset --rebuild does not tear down, then build, then report the lab up:\n%s", r.stdout)

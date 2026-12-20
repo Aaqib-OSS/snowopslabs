@@ -5,7 +5,7 @@ drill           Drill           kubernetes   intermediate   -     reliability   
 
 NEEDS lists what this lab does not have yet; 'labctl scenario up <name>' asks before adding it.
 See what a scenario installs, its objectives and checks:
-  labctl scenario show <name>
+  labctl scenario info <name>
 
 $ labctl scenario list --output json
 [
@@ -94,7 +94,7 @@ drill           Drill           kubernetes   intermediate   -     reliability   
 
 NEEDS lists what this lab does not have yet; 'labctl scenario up <name>' asks before adding it.
 See what a scenario installs, its objectives and checks:
-  labctl scenario show <name>
+  labctl scenario info <name>
 
 $ labctl scenario list -o json
 [

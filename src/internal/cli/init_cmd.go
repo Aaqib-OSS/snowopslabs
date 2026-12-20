@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -286,40 +287,89 @@ func initNextSteps(scenarios []scenarioChoice, lean bool) []nextStep {
 var teardownCmd = &cobra.Command{
 	Use:   "teardown",
 	Short: "Delete the cluster and everything in it",
+	Long: `Deletes the lab's cluster and everything in it: apps, platform components,
+the active incident and scenarios. It asks first; --yes skips the question,
+which a script without a terminal must pass. 'labctl reset' keeps the cluster.`,
+	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		// Deactivate scenarios and incidents before removing the platform and
-		// apps they depend on.
-		fmt.Println("=== Deactivating scenarios and incidents ===")
-		if cleared := scenes.DeactivateAll(); len(cleared) > 0 {
-			fmt.Printf("Deactivated scenarios: %s\n", strings.Join(cleared, ", "))
+		ok, err := confirmDelete(cmd.InOrStdin(), cmd.OutOrStdout(), "labctl teardown --yes", teardownYes, stdinIsTerminal())
+		if !ok {
+			return err
 		}
-		if incEng != nil {
-			if fault := incEng.ClearActiveState(); fault != "" {
-				fmt.Printf("Deactivated incident: %s\n", fault)
-			}
-		}
-
-		fmt.Println("\n=== Destroying all apps ===")
-		apps, _ := config.ListApps(cfg.ProjectRoot)
-		for _, app := range apps {
-			fmt.Printf("Destroying %s...\n", app)
-			_ = scriptExec.RunScript("src/engine/deploy.sh", "destroy", app)
-		}
-
-		// A failed uninstall does not stop the teardown: destroying the
-		// cluster next removes whatever is left.
-		fmt.Println("\n=== Removing platform ===")
-		if err := platformDownRun(cmd, args); err != nil {
-			fmt.Printf("Warning: %v\n", err)
-		}
-
-		fmt.Println("\n=== Destroying runtime ===")
-		return scriptExec.RunScript(fmt.Sprintf("runtimes/%s/down.sh", cfg.Profile))
+		return runTeardown(cmd, args)
 	},
+}
+
+// runTeardown removes everything and deletes the cluster, without asking.
+func runTeardown(cmd *cobra.Command, args []string) error {
+	// Deactivate scenarios and incidents before removing the platform and
+	// apps they depend on.
+	fmt.Println("=== Deactivating scenarios and incidents ===")
+	if cleared := scenes.DeactivateAll(); len(cleared) > 0 {
+		fmt.Printf("Deactivated scenarios: %s\n", strings.Join(cleared, ", "))
+	}
+	if incEng != nil {
+		if fault := incEng.ClearActiveState(); fault != "" {
+			fmt.Printf("Deactivated incident: %s\n", fault)
+		}
+	}
+
+	fmt.Println("\n=== Destroying all apps ===")
+	apps, _ := config.ListApps(cfg.ProjectRoot)
+	for _, app := range apps {
+		fmt.Printf("Destroying %s...\n", app)
+		_ = scriptExec.RunScript("src/engine/deploy.sh", "destroy", app)
+	}
+
+	// A failed uninstall does not stop the teardown: destroying the
+	// cluster next removes whatever is left.
+	fmt.Println("\n=== Removing platform ===")
+	if err := platformDownRun(cmd, args); err != nil {
+		fmt.Printf("Warning: %v\n", err)
+	}
+
+	fmt.Println("\n=== Destroying runtime ===")
+	return scriptExec.RunScript(fmt.Sprintf("runtimes/%s/down.sh", cfg.Profile))
+}
+
+// errNotConfirmed is matched by the error a delete returns when it was not
+// confirmed.
+var errNotConfirmed = errors.New("not confirmed")
+
+// notConfirmedError says how to confirm. It matches errNotConfirmed and reads
+// without a "not confirmed" suffix.
+type notConfirmedError struct{ confirmed string }
+
+func (e notConfirmedError) Error() string {
+	return "this deletes the cluster and everything in it; to confirm, run: " + e.confirmed
+}
+
+func (e notConfirmedError) Is(target error) bool { return target == errNotConfirmed }
+
+// confirmDelete asks before the cluster is deleted. yes skips the question; on
+// a terminal only "yes" goes ahead; without a terminal it fails with the
+// command that confirms, so a script never hangs or deletes by accident.
+func confirmDelete(in io.Reader, out io.Writer, confirmed string, yes, terminal bool) (bool, error) {
+	if yes {
+		return true, nil
+	}
+	if !terminal {
+		return false, notConfirmedError{confirmed}
+	}
+	fmt.Fprint(out, "This deletes the cluster and everything in it. Type 'yes' to continue: ")
+	line, _ := bufio.NewReader(in).ReadString('\n')
+	if strings.TrimSpace(line) != "yes" {
+		fmt.Fprintln(out, "Aborted. Nothing was deleted.")
+		return false, nil
+	}
+	return true, nil
 }
 
 // resetRebuild and resetYes are the flags of `labctl reset`.
 var resetRebuild, resetYes bool
+
+// teardownYes is the --yes flag of `labctl teardown`.
+var teardownYes bool
 
 var resetCmd = &cobra.Command{
 	Use:   "reset",
@@ -345,8 +395,12 @@ lab that had metrics and Grafana gets them back.`,
 // runResetRebuild deletes the cluster and builds it again as start does: the
 // cluster and ingress, plus metrics and Grafana when the lab had them.
 func runResetRebuild(cmd *cobra.Command, args []string) error {
+	ok, err := confirmDelete(cmd.InOrStdin(), cmd.OutOrStdout(), "labctl reset --rebuild --yes", resetYes, stdinIsTerminal())
+	if !ok {
+		return err
+	}
 	_, full := baselineDeployed(cmd.Context(), baselineComponents(false))
-	if err := teardownCmd.RunE(cmd, args); err != nil {
+	if err := runTeardown(cmd, args); err != nil {
 		fmt.Printf("Warning during teardown: %v\n", err)
 	}
 	if err := runInit(cmd, nil, !full); err != nil {
@@ -372,6 +426,7 @@ func init() {
 	initCmd.Flags().BoolVar(&initLean, "lean", false, "cluster and ingress only: no metrics, no Grafana (lighter, faster)")
 	resetCmd.Flags().BoolVar(&resetRebuild, "rebuild", false, "delete the cluster and build it again")
 	resetCmd.Flags().BoolVarP(&resetYes, "yes", "y", false, "skip the confirmation question")
+	teardownCmd.Flags().BoolVarP(&teardownYes, "yes", "y", false, "delete without asking")
 	rootCmd.AddCommand(initCmd)
 	rootCmd.AddCommand(teardownCmd)
 	rootCmd.AddCommand(resetCmd)

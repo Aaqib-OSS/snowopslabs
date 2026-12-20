@@ -144,7 +144,7 @@ func runScenarioList(ctx context.Context, out, errW io.Writer, output string, f 
 		fmt.Fprintln(out, "\nThe cluster is not answering, so NEEDS lists everything each scenario needs.")
 	}
 	fmt.Fprintln(out, "See what a scenario installs, its objectives and checks:")
-	fmt.Fprintln(out, "  labctl scenario show <name>")
+	fmt.Fprintln(out, "  labctl scenario info <name>")
 	return nil
 }
 
