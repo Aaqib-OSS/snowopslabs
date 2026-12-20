@@ -5,11 +5,13 @@ package cli
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 
+	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 
 	"github.com/snowops-oss/snowopslabs/internal/config"
@@ -28,10 +30,8 @@ var (
 	// local one.
 	labRepoURL = labget.RepoURL
 	// stdinIsTerminal reports whether labctl can ask the user a question.
-	stdinIsTerminal = func() bool {
-		info, err := os.Stdin.Stat()
-		return err == nil && info.Mode()&os.ModeCharDevice != 0
-	}
+	// A character-device check is not enough: /dev/null is one too.
+	stdinIsTerminal = func() bool { return isatty.IsTerminal(os.Stdin.Fd()) }
 )
 
 var getCmd = &cobra.Command{
@@ -89,14 +89,25 @@ func offerLab(cmd *cobra.Command) error {
 			return config.ErrNoLab
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "No lab found on this machine. Download it to %s now? [Y/n] ", homeRelative(dir))
-		line, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
-		switch strings.ToLower(strings.TrimSpace(line)) {
-		case "", "y", "yes":
-		default:
+		if !answeredYes(cmd.InOrStdin()) {
 			return config.ErrNoLab
 		}
 	}
 	return getLab(cmd, dir)
+}
+
+// answeredYes reads one answer to a [Y/n] question. Enter alone is yes; end
+// of input, with no answer at all, is no.
+func answeredYes(in io.Reader) bool {
+	line, err := bufio.NewReader(in).ReadString('\n')
+	if err != nil && line == "" {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(line)) {
+	case "", "y", "yes":
+		return true
+	}
+	return false
 }
 
 // homeRelative shows a path under the home directory as ~/<rest>.

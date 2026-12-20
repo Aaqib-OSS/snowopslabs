@@ -182,3 +182,22 @@ func TestHomeRelative(t *testing.T) {
 		}
 	}
 }
+
+func TestAnsweredYes_EnterIsYesAndEndOfInputIsNo(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want bool
+	}{
+		{"\n", true},
+		{"y\n", true},
+		{"YES\n", true},
+		{"n\n", false},
+		{"later\n", false},
+		{"", false}, // end of input with no answer, as from </dev/null
+		{"y", true}, // an answer without a newline still counts
+	} {
+		if got := answeredYes(strings.NewReader(tc.in)); got != tc.want {
+			t.Errorf("answeredYes(%q) = %v, want %v", tc.in, got, tc.want)
+		}
+	}
+}
