@@ -91,7 +91,7 @@ type Setting struct {
 }
 
 // itemRe is the shape of a catalog name. Anything else is sent as external.
-var itemRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+var itemRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
 // Client is one labctl process's view of usage counts. Every field but Home
 // has a working default from New; tests replace them.

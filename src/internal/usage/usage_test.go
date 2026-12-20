@@ -392,6 +392,10 @@ func TestItem(t *testing.T) {
 		{"My Secret Fault", true, External},
 		{"../../etc/passwd", true, External},
 		{"", true, External},
+		// The receiver takes lowercase letters, digits and dashes only, and
+		// rejects a whole batch over one bad item.
+		{"fault.v2", true, External},
+		{"my_fault", true, External},
 	}
 	for _, tt := range tests {
 		if got := Item(tt.name, tt.builtin); got != tt.want {
