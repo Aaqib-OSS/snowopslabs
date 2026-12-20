@@ -24,7 +24,7 @@ kubectl config current-context             # a live lab; none means stop and say
 ./bin/labctl incident status               # "No incident is active"
 ```
 
-With no live lab, say so and stop. Do not build one unless asked: `labctl init`
+With no live lab, say so and stop. Do not build one unless asked: `labctl start`
 on a fresh machine takes 10+ minutes and belongs to R14 onboarding.
 
 ## 2. Plan the change walk
@@ -42,7 +42,7 @@ line per check, naming the command or page and the expected result. A commit
 that says it fixes something gets a check that reproduces the original
 symptom where it can (the Grafana repair was proven by removing
 `GF_PLUGINS_PREINSTALL_DISABLED` from the live Deployment and running
-`labctl init`).
+`labctl start`).
 
 ## 3. Run the regression journey
 

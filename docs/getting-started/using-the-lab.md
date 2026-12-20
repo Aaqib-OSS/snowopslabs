@@ -11,11 +11,11 @@ the guide for your OS.
 |---|---|
 | Go from nothing to a first broken app to fix | `labctl start [incident]`: builds a lean lab if there is none, deploys the app, starts the incident (default `crashloop-bad-config`) and prints how to begin. Safe to re-run |
 | Take the next incidents in order, after your first fix | `labctl learn start kubernetes-on-call`, then `labctl learn next kubernetes-on-call` after each step ([After your first fix](#after-your-first-fix)) |
-| Bring the lab back after a reboot | `labctl init`: it starts Docker, restarts the cluster and waits for it, keeping your apps and scenarios |
-| Build a lighter lab: the cluster and ingress, no metrics or Grafana | `labctl init --lean`; add monitoring later with `labctl platform up monitoring/metrics/prometheus` and `labctl platform up monitoring/grafana` |
+| Bring the lab back after a reboot | `labctl start`: it starts Docker, restarts the cluster and waits for it, keeping your apps and scenarios |
+| Build the full lab, with metrics and Grafana | `labctl start --full`; or add monitoring to a lean lab later with `labctl platform up monitoring/metrics/prometheus` and `labctl platform up monitoring/grafana` |
 | See what is running and whether it is healthy | `labctl status` (or the dashboard) |
 | Run several scenarios at once | Start them one after another; labctl stops you, with the fix, if Docker has no room left |
-| Start again from a clean cluster | `labctl reset` |
+| Clear the lab and start again | `labctl reset` keeps the cluster and removes the rest; `labctl reset --rebuild` deletes the cluster and builds it again |
 | Upgrade | See [Upgrade](#upgrade) below |
 | Check your machine | `labctl doctor` |
 | Turn anonymous usage counts on or off | `labctl usage on`, `labctl usage off` ([Usage counts](#usage-counts)) |
@@ -40,8 +40,7 @@ The [paths](../../learn/README.md) page lists every path.
 
 ## Usage counts
 
-Usage counts are off unless you turn them on. After the first `labctl init` or
-`labctl start` that succeeds, in a terminal, `labctl` asks once whether to send
+Usage counts are off unless you turn them on. After the first `labctl start` that succeeds, in a terminal, `labctl` asks once whether to send
 a few anonymous counts to the maintainers. Enter or `n` keeps them off. It
 never asks in a script, in CI or with `DO_NOT_TRACK=1` set.
 
@@ -114,7 +113,7 @@ git switch -c my-experiments
 | Try a change on the live cluster | `kubectl edit` / `kubectl apply`; `labctl scenario down` then `up` puts the scenario back |
 | Change how something is built | Edit its manifest or values file, then `labctl platform up <component>` or `labctl scenario up <name>` |
 | See what you changed | `git diff` |
-| Undo it | `git restore .`, then `labctl reset` if the cluster needs rebuilding |
+| Undo it | `git restore .`, then `labctl reset --rebuild` if the cluster needs rebuilding |
 | Keep it | `git commit` |
 | Check your edits are valid | `labctl validate` |
 

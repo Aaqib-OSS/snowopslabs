@@ -89,7 +89,7 @@ checked against a live cluster each night. What comes next is on the
 
 | Loop | What you do | Command |
 |---|---|---|
-| **Build** | Stand up a cluster and install a real platform stack from swappable providers | `labctl init` |
+| **Build** | Stand up a cluster and install a real platform stack from swappable providers | `labctl start --full` |
 | **Simulate** | Activate a scenario with objectives and checks that grade your work | `labctl scenario up <name>` |
 | **Break** | Inject a reversible incident while traffic flows and alerts fire | `labctl incident inject <name>` |
 | **Measure** | Grade the outcome: checks passed, time to resolve, hints used | `labctl scenario verify <name>` |
@@ -157,7 +157,7 @@ More of the dashboard (click a thumbnail for full size):
 
 | Incident library | Platform components | Operate hub |
 |---|---|---|
-| [<img src="docs/assets/ui-incidents.png" alt="Incident library - reversible incidents with severity and verified badges">](docs/assets/ui-incidents.png) | [<img src="docs/assets/ui-platform.png" alt="Platform components grouped by category, each installable with one click">](docs/assets/ui-platform.png) | [<img src="docs/assets/ui-dashboard.png" alt="Dashboard: cluster status, platform components, and app controls (shown before labctl init, so the cluster reads Disconnected)">](docs/assets/ui-dashboard.png) |
+| [<img src="docs/assets/ui-incidents.png" alt="Incident library - reversible incidents with severity and verified badges">](docs/assets/ui-incidents.png) | [<img src="docs/assets/ui-platform.png" alt="Platform components grouped by category, each installable with one click">](docs/assets/ui-platform.png) | [<img src="docs/assets/ui-dashboard.png" alt="Dashboard: cluster status, platform components, and app controls (shown before labctl start, so the cluster reads Disconnected)">](docs/assets/ui-dashboard.png) |
 
 **Watch the setup.** A [video walkthrough on YouTube](https://www.youtube.com/watch?v=XtItNiMiQy8)
 explains what the lab is and sets it up on a Mac, following the same steps
@@ -286,10 +286,10 @@ Windows browser does not resolve them, use nip.io
 In Codespaces, forward a port ([Codespaces](docs/getting-started/codespaces.md#reach-grafana-and-other-web-uis)).
 
 For the full lab, with Prometheus and Grafana from the start, run
-`labctl init` instead of `labctl start`. It checks your machine, installs what
-is missing, starts Docker at the right size, creates the cluster and installs
-Traefik, Prometheus and Grafana. The first run downloads a few hundred MB and
-takes about five to ten minutes. If anything is wrong (Docker too small, a
+`labctl start --full`. It checks your machine, installs what is missing,
+starts Docker at the right size, creates the cluster, installs Traefik,
+Prometheus and Grafana, then gives you your first incident. The first run
+downloads a few hundred MB and takes about five to ten minutes. If anything is wrong (Docker too small, a
 stalled download, a pod that won't start), it stops and says how to fix it.
 
 Next: [Using the lab](docs/getting-started/using-the-lab.md) covers changing
@@ -302,8 +302,8 @@ The errors say what to do. The most common:
 
 | You see | Do this |
 |---|---|
-| `docker is too small for the lab` | Resize Docker with the command printed, then `labctl init`. |
-| The dashboard or `labctl status` says the cluster is unreachable | Docker or colima is stopped, usually after a reboot. Run `labctl init`. |
+| `docker is too small for the lab` | Resize Docker with the command printed, then `labctl start`. |
+| The dashboard or `labctl status` says the cluster is unreachable | Docker or colima is stopped, usually after a reboot. Run `labctl start`. |
 | `Not enough memory for <scenario>` | Run the commands it prints to free memory, or resize Docker as printed. |
 | `No lab found on this machine` or `could not find your lab` | Run `labctl get` to download it, or `./install.sh` in your own clone. |
 

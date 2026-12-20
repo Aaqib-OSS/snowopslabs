@@ -89,7 +89,7 @@ labctl incident inject --random --from oom-kill,cpu-throttling     # pick only f
 - One active incident at a time; `--force` overrides.
 - Injection is gated on the fault's prerequisite apps being present.
 - `inject` first checks that the cluster answers. When it does not, it says so
-  and names the command that starts Docker, `labctl status` and `labctl init`; it never reports the app as "not
+  and names the command that starts Docker, `labctl status` and `labctl start`; it never reports the app as "not
   deployed" because the cluster could not be asked.
 - `resolve.sh` always restores the lab, regardless of partial manual fixes.
 - The first `incident status` call timestamps *time-to-check*, the detection
@@ -122,6 +122,8 @@ The file's own format is internal; `labctl results export` is the supported
 way to read it.
 
 ```bash
+labctl results                                             # the 20 latest, newest first
+labctl results --all                                       # every result
 labctl results export > results.json                       # every run, as JSON
 labctl results export --kind incident --since 2026-11-01 -o csv > game-day.csv
 labctl results export --since 4h -o csv                    # runs that started in the last 4 hours
@@ -138,6 +140,14 @@ hatch counts in neither `incidentsResolved` nor `avgMttrSeconds`. `since`, an
 RFC 3339 time, keeps the runs that started then or later; any other value
 answers `400 invalid_input`. The web UI's Leaderboard offers All time, Today
 and Last 4 hours.
+
+### `labctl results`
+
+With no subcommand, lists the latest results of every kind (the same records
+`results export` writes) as a table: when it started, kind, name, time taken,
+hints used, score and outcome. It shows 20, and says how many older ones it left
+out. `--all` lists every one. An empty history says how to get a first result.
+`incident history` and `challenge history` list one kind each.
 
 ### `labctl results export`
 

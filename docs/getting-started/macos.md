@@ -11,13 +11,13 @@ The rest of this page says what you need and what these two commands do.
 
 ## What you need
 
-- **Homebrew.** If you don't have it, `labctl init` installs it; that is the one
+- **Homebrew.** If you don't have it, `labctl start` installs it; that is the one
   step that asks for your password.
 - **2 CPUs and 4 GB of memory for Docker**, more to run several scenarios at
   once ([Resources](../resources.md)).
 - **About 10 GB of free disk.**
 
-You don't need Docker Desktop. `labctl init` installs
+You don't need Docker Desktop. `labctl start` installs
 [colima](https://github.com/abiosoft/colima), a lightweight Docker VM, with
 Homebrew and starts it at 2 CPU / 4 GB. If you already use Docker Desktop, the
 lab uses it instead; give it at least 2 CPUs and 4 GB under Settings →
@@ -38,14 +38,14 @@ It also builds `~/Applications/SnowOps Lab Link.app`, so a
 new Terminal window, after you press Enter. See
 [`open-link`](../reference/cli/lifecycle.md#open-link) to skip or remove it.
 
-`labctl start` is the one command to run first. It builds a lean lab with
-`labctl init --lean` (the cluster and ingress, no metrics or Grafana), deploys the
-app, breaks it and tells you where to begin. It is safe to re-run. For the full
-lab with Grafana, run `labctl init` instead. After your first fix, take the
+`labctl start` is the one command to run first. It builds a lean lab (the
+cluster and ingress, no metrics or Grafana), deploys the app, breaks it and
+tells you where to begin. It is safe to re-run. For the full lab with Grafana,
+run `labctl start --full` instead. After your first fix, take the
 next incidents in order with `labctl learn start kubernetes-on-call`
 ([Using the lab](using-the-lab.md#after-your-first-fix)).
 
-What `init` does: it installs `kubectl`, `helm`, `k3d`, `colima`, `docker` and
+What `labctl start` does first: it installs `kubectl`, `helm`, `k3d`, `colima`, `docker` and
 `docker-buildx` with Homebrew (a tool you already have at a new enough version
 is left alone), starts colima, creates the cluster and installs the platform.
 It finishes with the lab's URLs. Then:
@@ -68,7 +68,7 @@ labctl start
 
 ## Giving colima more memory
 
-Set the size in `.env` in your clone; `labctl init` starts a *stopped* colima
+Set the size in `.env` in your clone; `labctl start` starts a *stopped* colima
 at that size, and never shrinks it:
 
 ```bash
@@ -81,12 +81,12 @@ it stops your other containers. Resize it yourself, then bring the lab back:
 
 ```bash
 colima stop && colima start --cpu 4 --memory 8
-labctl init
+labctl start
 ```
 
 ## After a reboot
 
-colima does not start on its own. Run `labctl init`: it starts colima at the
+colima does not start on its own. Run `labctl start`: it starts colima at the
 lab's size, restarts the cluster and waits until everything is Ready, keeping
 your apps and scenarios. It also checks that Grafana can query Prometheus and
 repairs Grafana if not, so the dashboards have data when it says the lab is up.

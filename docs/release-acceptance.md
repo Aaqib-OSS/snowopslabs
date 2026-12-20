@@ -2,7 +2,7 @@
 
 Before a branch merges to `main` for a release, walk the lab as a learner on
 the machine you develop on. The hermetic suites (`make test`, `make lint`)
-prove the code; this proves the product: that `labctl init` brings a lab up,
+prove the code; this proves the product: that `labctl start` brings a lab up,
 its URLs and dashboards work, the UI answers, scenarios grade, and a fault can
 be injected and resolved. It has two halves.
 
@@ -19,9 +19,9 @@ filed as a [GitHub issue](https://github.com/snowops-oss/snowopslabs/issues).
 
 - A live lab on this machine (`kubectl config current-context` names it). The
   journey never creates, resets or tears down a lab; it converges the one you
-  have with `labctl init`, as a learner does after an upgrade. A lab that
-  `labctl init` has just built is enough: `leaks` counts only namespaces
-  created after `init`.
+  have with `labctl start`, as a learner does after an upgrade. A lab that
+  `labctl start` has just built is enough: `leaks` counts only namespaces
+  created after `labctl start`.
 - An app deployed for `apps` and `incident` to test anything
   (`labctl app build go-api && labctl app deploy go-api` for the default
   `RA_INCIDENT`). Without one, both steps skip and say so.
@@ -49,7 +49,7 @@ after one fails, and the run exits non-zero if any failed.
 | `gates` | `make test`, `make lint` and `make docs-check` pass. |
 | `content` | `labctl validate` finds every scenario, incident, challenge and path valid. |
 | `doctor` | `labctl doctor` says the machine is ready. |
-| `init` | `labctl init` ends with "Lab is up", which now includes its own ingress and Grafana → Prometheus checks. |
+| `init` | `labctl start` ends with "Lab is up", which now includes its own ingress and Grafana → Prometheus checks. |
 | `status` | `labctl status` reports nothing unreachable or not running. |
 | `urls` | Grafana's `/api/health` and Prometheus's `/-/ready` answer on the lab's own URLs. |
 | `datasources` | Every Grafana datasource passes its health check. |
@@ -59,7 +59,7 @@ after one fails, and the run exits non-zero if any failed.
 | `scenarios` | `labctl scenario verify` grades every active scenario (a pending objective is fine; a crash is not). With `RA_SCENARIO`, that scenario is cycled `up --deploy-prereqs` → verify → down, and the apps and platform components the cycle added are removed again. |
 | `incident` | `RA_INCIDENT` (default `crashloop-bad-config`) is injected, its detection check fires, `labctl incident resolve` clears it, and every app is ready again. The resolve always runs. Skips, injecting nothing, when the fault needs an app or platform component the lab lacks. |
 | `learning` | `labctl learn list`, `challenge list` and `challenge info` answer. |
-| `leaks` | No namespace exists that did not exist before the run, or after `init` when the run includes it. |
+| `leaks` | No namespace exists that did not exist before the run, or after `labctl start` when the run includes it. |
 
 A failing step is a finding, not a flaky test: open its log, reproduce it with
 `--only <step>`, and fix the cause.
@@ -75,7 +75,7 @@ a learner meets it:
 | `src/internal/cli/` (a command) | Run the command, its `--help`, and each error path its docs name. |
 | `src/internal/httpapi/`, `src/ui/` | Open `labctl ui` in a browser; use the changed page; the console has no errors. |
 | `platform/<category>/<component>/` | `labctl platform up <target>` on the live lab converges; the component's URL or status works. |
-| `runtimes/` | The runtime's lifecycle: `labctl init` on an existing lab, and after `colima stop` (or a node container restart). |
+| `runtimes/` | The runtime's lifecycle: `labctl start` on an existing lab, and after `colima stop` (or a node container restart). |
 | `scenarios/<name>/` | The [scenario review](authoring/scenario-review.md) P2 walk: up, the objectives, verify, down. |
 | `incidents/<name>/` | Inject, confirm detection, resolve; a false fix does not pass. |
 | `docs/` | The commands the changed page shows run as written. |

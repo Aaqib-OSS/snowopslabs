@@ -9,7 +9,7 @@ The design and the reasons for it are in
 
 ## Turning them on and off
 
-After the first `labctl init` or `labctl start` that succeeds, in a terminal,
+After the first `labctl start` that succeeds, in a terminal,
 `labctl` asks once:
 
 ```text
@@ -63,7 +63,7 @@ root (`SNOWOPS_CONTENT_PATH`) is sent as `external`.
 
 | Event | Sent when |
 |---|---|
-| `init_succeeded` | `labctl init` or `labctl start` finishes with a healthy cluster. |
+| `init_succeeded` | `labctl start` finishes with a healthy cluster. |
 | `fault_resolved` | `labctl incident status` reports the incident resolved. |
 | `module_passed` | `labctl learn next` passes a module's check. |
 | `challenge_passed` | `labctl challenge submit` grades a pass. |
@@ -81,7 +81,7 @@ machine with marker files named `usage-first-<event>` in `$SNOWOPS_HOME`.
   contents or anything read from the cluster.
 - Anything from an external content root, including the names of incidents or
   modules defined there. They are sent as `external`.
-- Error messages or logs. A failed `init` sends nothing.
+- Error messages or logs. A failed `labctl start` sends nothing.
 - Your IP address. The receiver does not store it, or any request header other
   than the content type. `labctl` sends no user agent.
 

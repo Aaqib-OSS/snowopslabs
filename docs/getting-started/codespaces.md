@@ -97,7 +97,7 @@ GitHub stops a codespace after it has been idle for a while (30 minutes by
 default) and keeps its disk. When you reopen it, run:
 
 ```bash
-labctl init
+labctl start
 ```
 
 It restarts the cluster and waits until it is healthy, keeping your apps and
@@ -120,7 +120,7 @@ git merge origin/stable
 | You see | Do this |
 |---|---|
 | `labctl: command not found` after the creation log has finished | Setup failed before installing labctl. Open the creation log (**Codespaces: View Creation Log** in the command palette), fix what it names, then run `sh .devcontainer/setup.sh`. |
-| `the Docker daemon is not running` | Docker was still starting when setup ran. Run `labctl init` again. |
+| `the Docker daemon is not running` | Docker was still starting when setup ran. Run `labctl start` again. |
 | A dashboard link to `*.snowops.localhost` does not open | Expected in a codespace. Forward the service with `kubectl port-forward`, as above. |
 | `labctl` is not found in a terminal opened before setup finished | Open a new terminal. |
 

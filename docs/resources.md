@@ -11,13 +11,13 @@ Docker more.
 | **4 CPU / 6 GB** | Two scenarios together, such as observability plus autoscaling, or Kafka plus anything light. |
 | **4 CPU / 8 GB** | Several scenarios at once, or the heavy ones together. |
 
-`labctl init` refuses to build the lab on less than 2 CPU / 4 GB. Before any
+`labctl start` refuses to build the lab on less than 2 CPU / 4 GB. Before any
 scenario or fault starts, labctl checks the lab has room for it (see below), so
 you never need to work these numbers out yourself.
 
 ## What each scenario needs on its own
 
-Docker memory a fresh full lab (`labctl init`) needs to run the scenario alone, with the app it runs
+Docker memory a fresh full lab (`labctl start`) needs to run the scenario alone, with the app it runs
 against:
 
 | Scenario | Docker memory | Notes |
@@ -39,7 +39,7 @@ against:
 | observability-sre | 3.3 GB | Loki, Tempo, two Alloy releases (logs, traces) |
 | event-driven-arch | 3.6 GB | Kafka |
 
-Measured on a lab built by `labctl start` (or `labctl init --lean`):
+Measured on a lab built by `labctl start`:
 
 | Piece | Memory |
 |---|---|
@@ -47,7 +47,7 @@ Measured on a lab built by `labctl start` (or `labctl init --lean`):
 | Metrics: Prometheus, Alertmanager, exporters | about 650 MB more |
 | Grafana | about 600 MB more |
 
-A full `labctl init` installs all three, about 2.1 GB. A lean lab leaves out
+A full `labctl start` installs all three, about 2.1 GB. A lean lab leaves out
 metrics and Grafana; a scenario that needs them asks before it adds them and
 says how much memory they take. Run `scripts/measure-footprints.sh` to measure
 on your own machine.
@@ -101,7 +101,7 @@ how much of the memory the lab may use is taken.
 ## How the nodes share memory
 
 The k3d nodes are containers on one Docker engine, and each node's kubelet sees
-all of the engine's memory. `labctl init` therefore has each node hold the rest
+all of the engine's memory. `labctl start` therefore has each node hold the rest
 back (`system-reserved`), so on an 8 GB Docker with the default server and one
 agent, each node offers the scheduler about 4 GB and the two add up to what
 Docker has. A drill's extra agent gets one share of Docker's memory split over
@@ -109,14 +109,14 @@ the server and every agent. Without this, every node would offer the whole VM,
 and the scheduler would keep placing pods until the VM ran out of memory.
 
 A cluster built before this change keeps offering the whole VM on every node
-until it is rebuilt with `labctl reset`. On any cluster, `labctl doctor` warns
+until it is rebuilt with `labctl reset --rebuild`. On any cluster, `labctl doctor` warns
 when the memory the pods request passes 85% of Docker's memory.
 
 ## Giving Docker more
 
 | Setup | How |
 |---|---|
-| colima (macOS) | `colima stop && colima start --cpu 4 --memory 8`, then `labctl init`. To have `init` start it at that size next time, set `LAB_CPUS` and `LAB_MEMORY` in `.env` in your clone. |
+| colima (macOS) | `colima stop && colima start --cpu 4 --memory 8`, then `labctl start`. To have `labctl start` start it at that size next time, set `LAB_CPUS` and `LAB_MEMORY` in `.env` in your clone. |
 | Docker Desktop (macOS) | Settings → Resources → CPUs and Memory → Apply & Restart. |
 | WSL2 (Docker Desktop or Docker Engine) | In `%UserProfile%\.wslconfig` set `memory=` and `processors=` under `[wsl2]`, then `wsl --shutdown` in PowerShell. |
 | Linux | Docker uses the machine's own memory; close memory-hungry programs. |

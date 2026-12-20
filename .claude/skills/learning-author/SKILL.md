@@ -63,7 +63,7 @@ modules:
     intro: intros/01-init-cluster.md      # optional, but write one
     action:
       type: command                       # command | scenario | incident
-      ref: "labctl runtime up"
+      ref: "labctl start"
     check:
       name: cluster-reachable
       type: script                        # http | script | promql

@@ -47,7 +47,7 @@ and clone the branch under test instead of `stable` in step 1
 
 In PowerShell: `wsl --install -d Ubuntu-24.04 --name snowops-test`, then open
 it. Run the runbook twice: once with Docker Desktop's WSL Integration off (so
-`init` installs Docker Engine), once with it on.
+`labctl start` installs Docker Engine), once with it on.
 
 ---
 
@@ -81,7 +81,7 @@ $ labctl doctor ; echo "exit=$?"
 
 **Expect:** kubectl/helm/k3d marked missing, and a `Docker:` line.
 
-- macOS with colima installed but never started: a note that `labctl init`
+- macOS with colima installed but never started: a note that `labctl start`
   starts colima at 2 CPU / 4 GB.
 - Linux/WSL with no Docker: Docker `MISSING`.
 
@@ -90,14 +90,14 @@ $ labctl doctor ; echo "exit=$?"
 ## 3. Build the lab ⚠️
 
 ```bash
-$ time labctl init
+$ time labctl start
 ```
 
 **Expect:**
 
 - Tools installed without sudo (Homebrew on macOS, `~/.local/bin` on Linux).
   On Linux/WSL the Docker Engine install asks for sudo, then stops and asks you
-  to log out and back in (WSL: `wsl --shutdown`); run `labctl init` again.
+  to log out and back in (WSL: `wsl --shutdown`); run `labctl start` again.
 - colima started at 2 CPU / 4 GB (macOS).
 - `Docker has … (minimum 2 CPU / 4 GB)`.
 - Cluster images downloaded with visible progress.
@@ -105,7 +105,7 @@ $ time labctl init
   and Prometheus URLs.
 - Under 15 minutes on a first run.
 
-**Failure signatures:** `TLS handshake timeout` (Docker too small - `init` should
+**Failure signatures:** `TLS handshake timeout` (Docker too small - `labctl start` should
 have refused first; that is a finding); a silent pause longer than 10 minutes (a
 stalled download that was not reported).
 
@@ -140,11 +140,11 @@ Stop Docker the way a reboot would (`colima stop`; WSL: `wsl --shutdown`), then:
 
 ```bash
 $ labctl status
-$ labctl init
+$ labctl start
 ```
 
 **Expect:** `status` and the dashboard say **unreachable** and point at
-`labctl init`; `init` brings the lab back within about three minutes with the
+`labctl start`; `labctl start` brings the lab back within about three minutes with the
 same apps and active scenarios (`kubectl get ns go-api` keeps its creation
 time).
 

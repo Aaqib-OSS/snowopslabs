@@ -13,7 +13,7 @@ read.
 
 ## Preconditions
 
-- Docker/Colima running with ≥2 CPU / 4 GB (`labctl init` starts colima at that size).
+- Docker/Colima running with ≥2 CPU / 4 GB (`labctl start` starts colima at that size).
 - `bin/labctl` built (`make cli-build`).
 - A cluster with the monitoring stack: `make init` then
   `labctl platform up monitoring/metrics monitoring/grafana`.
@@ -318,7 +318,7 @@ In **Grafana → Explore → Tempo**, search `service.name=go-api`.
 > on the chart's read-only root filesystem and leaves none of them loaded. `platform/monitoring/grafana/values.yaml` sets
 > `GF_PLUGINS_PREINSTALL_DISABLED` to skip that install; check it is still set,
 > and look for `Failed to install plugin` in
-> `kubectl -n monitoring logs deploy/grafana -c grafana`. `labctl init` runs
+> `kubectl -n monitoring logs deploy/grafana -c grafana`. `labctl start` runs
 > that health check and re-applies Grafana when it fails, since an existing lab
 > keeps the values its Grafana was first installed with.
 
@@ -526,7 +526,7 @@ kubectl -n env-staging rollout status deployment/go-api
 ```bash
 labctl traffic stop
 labctl scenario down observability-sre
-labctl lab down
+labctl teardown
 ```
 
 `scenario down` must run `disable-tracing.sh`: confirm with

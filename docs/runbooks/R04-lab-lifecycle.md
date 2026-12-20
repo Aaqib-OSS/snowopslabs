@@ -17,6 +17,11 @@ are also enforced hermetically in CI (`test/shell/platform_uninstall.bats`,
 > and porting `labctl platform` onto a platform service (W3-T03). Steps 1–5
 > continue to exercise the legacy `make` path, which remains the default entry
 > point (`make init`/`teardown`) until it is switched over.
+>
+> `labctl init`, `labctl lab up|down` and `labctl runtime up|down` are hidden
+> now and print the command that replaces them (`labctl start`, `labctl
+> teardown`); they run exactly as before, which is what this runbook checks. See
+> [RFC 0004](../rfcs/0004-one-lifecycle.md).
 
 ---
 
@@ -226,7 +231,7 @@ unreachable too. `serverlb_repair` (`runtimes/_lib/k3d-serverlb.sh`) replaces
 every name of a missing container with the live nodes of the same role and
 restarts the load balancer. `roll-node.sh` and `runtimes/k3d/remove-agents.sh`
 run it after deleting a node, and `labctl init` runs it on an existing cluster
-(section 9), so a lab already in that state comes back without `labctl reset`.
+(section 9), so a lab already in that state comes back without `labctl reset --rebuild`.
 
 Also note that `k3d node create <name>` does not produce a node called `<name>`:
 k3d prefixes `k3d-` and appends its own index, so the created node must be
@@ -287,7 +292,7 @@ recovery:
    for a while needs one look. A node that is still unhealthy has its address
    checked again and is restarted, at most twice.
 4. It **never deletes the cluster**. If it still cannot be brought back it stops
-   and points at `labctl reset`, which rebuilds from scratch on purpose.
+   and points at `labctl reset --rebuild`, which rebuilds from scratch on purpose.
 
 `labctl init` then skips platform installs that are already deployed and waits
 for their pods to be Ready. Because a skipped install never picks up changed

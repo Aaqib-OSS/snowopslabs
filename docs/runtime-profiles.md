@@ -32,16 +32,16 @@ Each profile is a directory `runtimes/<name>/` containing exactly:
 | `down.sh` | yes | Tear the cluster down. **Idempotent no-op** when the cluster is already absent (exit 0, delete nothing). Removes the kubeconfig and the outputs file with it. |
 | `status.sh` | yes | Report whether the cluster is ready: exit 0 when it is, otherwise exit non-zero with one line on stderr that says why. Changes nothing. labctl runs it for the runtime list in the UI and for `labctl lab status --live`. |
 | `runtime.env` | yes | Profile-specific defaults, `KEY=value` lines, read by `labctl` and the platform scripts. |
-| `add-agents.sh` | no | Grow the running cluster to `<total>` agent nodes, ready to run the lab's app images. labctl calls it when a scenario's `requirements.agents` exceeds the cluster's agents. Only k3d has one; without it such a scenario asks for `AGENTS=<n>` and `labctl reset`. |
+| `add-agents.sh` | no | Grow the running cluster to `<total>` agent nodes, ready to run the lab's app images. labctl calls it when a scenario's `requirements.agents` exceeds the cluster's agents. Only k3d has one; without it such a scenario asks for `AGENTS=<n>` and `labctl reset --rebuild`. |
 | `remove-agents.sh` | no | Shrink the running cluster towards `<total>` agent nodes, removing only the agents `add-agents.sh` created. A node holding a local volume, or whose pods cannot be drained, stays. labctl calls it after `scenario down`, with the most agents any active scenario still needs and never fewer than `AGENTS`. |
-| `move-ingress.sh` | no | Add free host ports to the running cluster's ingress and record them in `~/.snowops/clusters/<name>.env`. `labctl init` calls it when the lab's Grafana does not answer through the recorded port from this machine. Only k3d has one (`k3d cluster edit --port-add`); kind cannot add ports to a running cluster. |
+| `move-ingress.sh` | no | Add free host ports to the running cluster's ingress and record them in `~/.snowops/clusters/<name>.env`. `labctl start` calls it when the lab's Grafana does not answer through the recorded port from this machine. Only k3d has one (`k3d cluster edit --port-add`); kind cannot add ports to a running cluster. |
 
 Scripts every local profile shares live in `runtimes/_lib/`: `docker.sh` (sourced
 helpers for the Docker engine and the cluster record), `kubeconfig.sh` (the
 lab's own kubeconfig), `outputs.sh` (the outputs file), `mirrors.sh` (sourced
 helpers for [registry mirrors](#registry-mirrors)) and `move-domain.sh`
 (`<cluster> <old> <new>`: rewrite the lab's hostnames to a new suffix in place,
-which `labctl init` runs for a lab on a legacy default suffix).
+which `labctl start` runs for a lab on a legacy default suffix).
 
 `internal/runtime` discovers a profile by the presence of `up.sh`; a directory
 without it is not a runtime. `up.sh`/`down.sh` are run through the executor from
@@ -61,7 +61,7 @@ the project root and receive configuration through the environment (golden rule
   for every node to stay Ready, and restarts a node that does not
   ([R04 §9](runbooks/R04-lab-lifecycle.md#9-the-lab-after-the-host-restarts)).
 - `up.sh` **never deletes** an existing cluster. If it still cannot be reached
-  it exits non-zero and points at `labctl reset`, which rebuilds on purpose.
+  it exits non-zero and points at `labctl reset --rebuild`, which rebuilds on purpose.
 - `up.sh` **records the ingress ports it bound** in
   `$SNOWOPS_HOME/clusters/<name>.env` (default `~/.snowops`). When 80/443 are
   busy it falls back to free ports (8080/8443 and up), and labctl reads this
@@ -73,7 +73,7 @@ the project root and receive configuration through the environment (golden rule
   binds `hostPort` 80/443 on that node
   ([R05](runbooks/R05-platform-components.md#helm-truths-this-repo-has-been-bitten-by)).
 - The record also holds the lab's **domain suffix**, which it keeps across
-  restarts. `labctl init` moves a lab whose record differs from a
+  restarts. `labctl start` moves a lab whose record differs from a
   `DOMAIN_SUFFIX` set in the environment or `.env` to that suffix, and a lab
   still on a legacy default (`k3d.local`, `kind.local`) with none set to
   `<cluster>.localhost`: `runtimes/_lib/move-domain.sh` rewrites the hosts of
@@ -100,7 +100,7 @@ Scripts need no `--context` and do not change.
 - A lab created before the file existed gets it on the first labctl command,
   cut from the context labctl expects: `k3d-<cluster>`, `kind-<cluster>`, or
   `KUBECONFIG_CONTEXT` for another profile. If your kubeconfig has no such
-  context, labctl says to run `labctl init`. A profile of your own, whose
+  context, labctl says to run `labctl start`. A profile of your own, whose
   `up.sh` does not write the file, has it cut again from your kubeconfig on
   every command, so rotated credentials reach the lab; a bind-all server
   address (`0.0.0.0`) becomes `127.0.0.1`.
@@ -133,7 +133,7 @@ record described above, and `move-ingress.sh` and `move-domain.sh` rewrite the
 file when they change it. `internal/target` loads and validates it, and
 `runtime.Manager` combines it with `status.sh` instead of reading kubectl's
 current context. Every run's `KUBECONFIG` comes from the file when it is valid.
-A lab from before this file existed has none until `labctl init` runs again;
+A lab from before this file existed has none until `labctl start` runs again;
 the runtime list and run environment then use the context the profile is
 expected to create (`k3d-<cluster>`, `kind-<cluster>`). A profile without a
 `status.sh` is listed as active when the context named by `KUBECONFIG_CONTEXT`
@@ -174,7 +174,7 @@ REGISTRY_MIRRORS=docker.io=docker-mirror.example.com,ghcr.io=ghcr-mirror.example
 - A malformed entry stops `up.sh` before it creates a cluster, with the format
   to use.
 - It applies when the cluster is created, and an existing cluster keeps the
-  mirrors it was built with. After changing it, run `labctl reset`.
+  mirrors it was built with. After changing it, run `labctl reset --rebuild`.
 - It covers the pulls the cluster's containerd makes: platform charts, apps
   and scenarios. Docker pulls the node images itself (`rancher/k3s`,
   `kindest/node`, k3d's helper images), so set the Docker daemon's own
