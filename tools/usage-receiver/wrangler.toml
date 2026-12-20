@@ -1,0 +1,14 @@
+name = "snowopslabs-usage"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "snowopslabs-usage"
+# Replace with the id printed by `wrangler d1 create snowopslabs-usage`.
+database_id = "REPLACE-WITH-D1-DATABASE-ID"
+migrations_dir = "migrations"
+
+[triggers]
+# Daily at 03:17 UTC: fold raw rows older than 13 months into monthly totals.
+crons = ["17 3 * * *"]

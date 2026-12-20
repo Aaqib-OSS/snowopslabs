@@ -254,6 +254,28 @@ jobs:
         run: npm run build
         working-directory: src/ui
 
+  usage-receiver:
+    name: Usage receiver (types, tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: tools/usage-receiver/package-lock.json
+
+      - run: npm ci
+        working-directory: tools/usage-receiver
+
+      - name: Typecheck
+        run: npm run typecheck
+        working-directory: tools/usage-receiver
+
+      - name: Tests
+        run: npm test
+        working-directory: tools/usage-receiver
+
   e2e:
     name: UI journeys (playwright)
     runs-on: ubuntu-latest
