@@ -48,7 +48,7 @@ The tests run offline against a small in-memory stand-in for the D1 calls.
 
 ## Deploy
 
-You need a Cloudflare account and `wrangler` (installed by `npm ci`).
+You need a Cloudflare account and Node (the `npx wrangler` commands below fetch `wrangler` on first use).
 
 1. Create the database and copy the `database_id` it prints:
 
