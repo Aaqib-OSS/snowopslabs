@@ -38,7 +38,7 @@ esac
 # Tolerate a missing prometheus operator - the fault still works unpaged.
 MON_NS="${MONITORING_NAMESPACE:-monitoring}"
 render_rule "$SCRIPT_DIR/alerts/rule.yaml" | kubectl apply -n "$MON_NS" -f - >/dev/null 2>&1 ||
-  echo "Note: alert rule not installed (monitoring stack missing?) - continuing without paging."
+  echo "Note: the alert rule could not be installed (a lab without monitoring has none), so this incident does not page. The brief is your alert."
 
 # Nothing printed here names the fault: the brief is fault.yaml's description
 # and the page this armed.

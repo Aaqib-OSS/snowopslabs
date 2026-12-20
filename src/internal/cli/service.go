@@ -12,12 +12,12 @@ import (
 
 var serviceCmd = &cobra.Command{
 	Use:   "service",
-	Short: "Manage shared services (redis, postgres, etc.)",
+	Short: "Add or remove shared services such as Redis or Postgres",
 }
 
 var serviceListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List available shared services",
+	Short: "List the shared services you can add",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		svcs := svcReg.List()
 		if len(svcs) == 0 {
@@ -37,7 +37,7 @@ var serviceListCmd = &cobra.Command{
 
 var serviceUpCmd = &cobra.Command{
 	Use:   "up <name>",
-	Short: "Install a shared service",
+	Short: "Add a shared service",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
@@ -52,7 +52,7 @@ var serviceUpCmd = &cobra.Command{
 
 var serviceDownCmd = &cobra.Command{
 	Use:   "down <name>",
-	Short: "Uninstall a shared service",
+	Short: "Remove a shared service",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
@@ -67,7 +67,7 @@ var serviceDownCmd = &cobra.Command{
 
 var serviceStatusCmd = &cobra.Command{
 	Use:   "status [name]",
-	Short: "Show service status",
+	Short: "Show a shared service's state",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if len(args) == 1 {

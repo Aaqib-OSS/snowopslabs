@@ -1,6 +1,6 @@
 ---
 name: learning-author
-description: "Write, edit, debug or review a SnowOps Labs learning path or challenge: path.yaml, modules, intros, completion checks, challenge.yaml, par times and grading. Use whenever a task involves anything under learn/ or challenges/, or `labctl learn|challenge`."
+description: "Write, edit, debug or review a SnowOps Labs learning path or challenge: path.yaml, modules, intros, completion checks, challenge.yaml, par times and grading. Use whenever a task involves anything under learn/ or challenges/, or `labctl path|challenge`."
 user-invocable: true
 ---
 
@@ -63,7 +63,7 @@ modules:
     intro: intros/01-init-cluster.md      # optional, but write one
     action:
       type: command                       # command | scenario | incident
-      ref: "labctl runtime up"
+      ref: "labctl start"
     check:
       name: cluster-reachable
       type: script                        # http | script | promql
@@ -83,7 +83,7 @@ modules:
   the most common defect here.
 
 Order modules so each one leaves the lab in the state the next one assumes.
-`labctl learn next` walks them in declaration order and will not skip ahead.
+`labctl path next` walks them in declaration order and will not skip ahead.
 
 ## Challenges
 
@@ -115,11 +115,11 @@ final = (100 − hints×penalty − min(20, (elapsed−par)/par × 20)) × check
 
 ```bash
 labctl validate                          # schema and cross-references
-labctl learn start my-path
-labctl learn next my-path                # must NOT pass before you do the work
+labctl path start my-path
+labctl path next my-path                # must NOT pass before you do the work
 # ...do the module...
-labctl learn next my-path                # must pass and advance
-labctl learn progress my-path
+labctl path next my-path                # must pass and advance
+labctl path progress my-path
 ```
 
 ```bash

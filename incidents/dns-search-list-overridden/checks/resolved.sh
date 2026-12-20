@@ -51,7 +51,7 @@ i=0
 while [ "$i" -lt "$REQUESTS" ]; do
   if ! BODY="$(kubectl get --raw "/api/v1/namespaces/$NS/services/$DEPLOY:$SVC_PORT/proxy/" 2>/dev/null)"; then
     echo "FAIL: a request to / through Service $NS/$DEPLOY still fails." >&2
-    echo "  Stuck? 'labctl incident hint' walks you in." >&2
+    echo "  Stuck? '${LAB_HINT_COMMAND:-labctl incident hint}' walks you in.${LAB_HINT_COST:+ Each hint costs ${LAB_HINT_COST}% of the score.}" >&2
     exit 1
   fi
   # A 200 counts only if the call to the upstream happened.

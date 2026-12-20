@@ -13,7 +13,10 @@ import (
 
 var appCmd = &cobra.Command{
 	Use:   "app",
-	Short: "Manage applications",
+	Short: "Build and deploy the apps the lab runs",
+	Long: `Apps are the workloads incidents and scenarios break and check. The lab
+deploys one when you run 'labctl start'; use these commands to build or deploy
+another.`,
 }
 
 // requireApp fails, naming the apps that exist, when apps/<name>/app.env does
@@ -26,7 +29,7 @@ func requireApp(name string) error {
 
 var appBuildCmd = &cobra.Command{
 	Use:   "build [app-name]",
-	Short: "Build an application",
+	Short: "Build an app's image",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		appName := args[0]
@@ -40,7 +43,7 @@ var appBuildCmd = &cobra.Command{
 
 var appDeployCmd = &cobra.Command{
 	Use:   "deploy [app-name]",
-	Short: "Deploy an application",
+	Short: "Deploy an app to the cluster",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		appName := args[0]
@@ -58,7 +61,7 @@ var appDeployCmd = &cobra.Command{
 
 var appDestroyCmd = &cobra.Command{
 	Use:   "destroy [app-name]",
-	Short: "Destroy an application",
+	Short: "Remove an app from the cluster",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		appName := args[0]
@@ -72,7 +75,7 @@ var appDestroyCmd = &cobra.Command{
 
 var appListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List all applications",
+	Short: "List the apps you can deploy",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		apps, err := config.ListApps(cfg.ProjectRoot)
 		if err != nil {

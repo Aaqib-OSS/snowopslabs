@@ -507,3 +507,21 @@ func TestChallenges_ReportsWhyAChallengeWasLeftOut(t *testing.T) {
 		t.Errorf("easy error = %v, want the level and the accepted values", got)
 	}
 }
+
+func TestChallenge_HintCost(t *testing.T) {
+	tests := []struct {
+		name    string
+		penalty int
+		want    int
+	}{
+		{"none set means five", 0, 5},
+		{"the challenge's own", 10, 10},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := (&Challenge{HintPenalty: tt.penalty}).HintCost(); got != tt.want {
+				t.Errorf("HintCost() = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}

@@ -12,7 +12,7 @@ existing one. Smaller known problems are tracked as
 
 ## Works today
 
-- **The lab.** One command (`labctl init`) builds a local k3d or kind cluster
+- **The lab.** One command (`labctl start`) builds a local k3d or kind cluster
   with a real platform stack, on macOS, Linux and WSL2. It checks Docker has
   room before a scenario or fault starts, and keeps state outside your clone.
 - **Scenarios.** Thirteen scenarios across observability, autoscaling, delivery,

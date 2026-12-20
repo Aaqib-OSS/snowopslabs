@@ -45,7 +45,7 @@ DENYING="$(printf '%s\n' "$POLICIES" |
 if [ -n "$DENYING" ]; then
   echo "FAIL: a NetworkPolicy in ${NS} admits no ingress traffic at all:" >&2
   printf '%s\n' "$DENYING" >&2
-  echo "  Stuck? 'labctl incident hint' walks you in." >&2
+  echo "  Stuck? '${LAB_HINT_COMMAND:-labctl incident hint}' walks you in.${LAB_HINT_COST:+ Each hint costs ${LAB_HINT_COST}% of the score.}" >&2
   exit 1
 fi
 

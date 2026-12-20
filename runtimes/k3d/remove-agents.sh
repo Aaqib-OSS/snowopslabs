@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Shrink a k3d cluster towards TOTAL agent nodes by removing the agents
-# add-agents.sh created. The agents `labctl init` created stay, and so does a
+# add-agents.sh created. The agents `labctl start` created stay, and so does a
 # node that holds a local volume, because its data is deleted with the node.
 # Usage: remove-agents.sh <total-agents>
 #
@@ -59,6 +59,6 @@ done
 # removed here. k3d keeps an agent's name in the load balancer after deleting it.
 if [ -n "${removed:-}" ] && ! serverlb_repair "$CLUSTER_NAME"; then
   echo "WARN: could not check the load balancer's config; if the lab becomes" >&2
-  echo "      unreachable after a restart, run 'labctl init'." >&2
+  echo "      unreachable after a restart, run 'labctl start'." >&2
 fi
 echo "Cluster '$CLUSTER_NAME' has $current agent node(s)."

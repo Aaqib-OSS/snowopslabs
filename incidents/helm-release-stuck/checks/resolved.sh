@@ -37,7 +37,7 @@ fi
 LATEST="$(printf '%s\n' "$ROWS" | sort -n | tail -1)"
 if [ "${LATEST#* }" != deployed ]; then
   echo "FAIL: the latest revision of release $REL is ${LATEST%% *}, with status ${LATEST#* }, not deployed." >&2
-  echo "  Stuck? 'labctl incident hint' walks you in." >&2
+  echo "  Stuck? '${LAB_HINT_COMMAND:-labctl incident hint}' walks you in.${LAB_HINT_COST:+ Each hint costs ${LAB_HINT_COST}% of the score.}" >&2
   exit 1
 fi
 

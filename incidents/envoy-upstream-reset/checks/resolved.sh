@@ -15,7 +15,7 @@ REQUESTS="${CHECK_REQUESTS:-10}"
 
 if ! kubectl -n "$NS" get svc "$SVC" >/dev/null 2>&1; then
   echo "FAIL: Service $NS/$SVC not found, so the load client has nothing to call." >&2
-  echo "  Stuck? 'labctl incident hint' walks you in." >&2
+  echo "  Stuck? '${LAB_HINT_COMMAND:-labctl incident hint}' walks you in.${LAB_HINT_COST:+ Each hint costs ${LAB_HINT_COST}% of the score.}" >&2
   exit 1
 fi
 
@@ -85,7 +85,7 @@ done
 
 if [ "$FAILED" -gt 0 ]; then
   echo "FAIL: $FAILED of $REQUESTS requests from $CLIENT to $URL did not return 200 (last: $LAST)." >&2
-  echo "  The pods are Ready, so look at what the mesh does with the request. Stuck? 'labctl incident hint' walks you in." >&2
+  echo "  The pods are Ready, so look at what the mesh does with the request. Stuck? '${LAB_HINT_COMMAND:-labctl incident hint}' walks you in.${LAB_HINT_COST:+ Each hint costs ${LAB_HINT_COST}% of the score.}" >&2
   exit 1
 fi
 

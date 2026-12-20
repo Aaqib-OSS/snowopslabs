@@ -4,11 +4,12 @@ import { api } from '../api/client'
 import { parseTrafficCommand, trafficPath } from '../lib/trafficLink'
 import { qk } from '../lib/queryClient'
 import { useApiQuery } from '../hooks/useApiQuery'
-import type { Scenario, ScenarioParameter, ScenarioCheck, ScenarioVerifyResult, NotifyFn } from '../types'
+import type { Scenario, ScenarioParameter, ScenarioCheck, ScenarioVerifyResult, NotifyFn, PlatformProviderEntry } from '../types'
 import { Badge } from '../components/Badge'
 import { CatalogFilters, MetaBadges, NoMatches } from '../components/CatalogMeta'
 import { NO_FILTER, matchesMeta, metaFilterActive, type CatalogFilter } from '../lib/catalog'
 import { requirementLabels } from '../lib/requirements'
+import { loadScenarioDetails, missingPrereqs, prereqLabel } from '../lib/nextStep'
 import { ErrorState } from '../components/ErrorState'
 import { Icon } from '../components/Icon'
 import { Tabs, type TabItem } from '../components/Tabs'
@@ -48,6 +49,12 @@ function sourceLabel(root: string) {
 
 export function Scenarios({ notify, requestConfirm }: ScenariosProps) {
   const { data: scenarios = [], loading, loaded, loadError, refreshing, reload: load } = useApiQuery(qk.scenarios, api.listScenarios)
+  // The catalog rows carry no prerequisites or requirements; each scenario's
+  // own answer does, and the platform read says which the lab already has.
+  const detailsQ = useApiQuery(qk.scenarioDetails, loadScenarioDetails)
+  const platformQ = useApiQuery(qk.platform, api.getPlatform)
+  const details = new Map((detailsQ.data ?? []).map(d => [d.name, d]))
+  const installedPlatform = platformQ.data ? Object.values(platformQ.data).flat().filter(e => e.installed) : null
   const [filter, setFilter] = useState('')
   const [meta, setMeta] = useState<CatalogFilter>(NO_FILTER)
   const [detail, setDetail] = useState<Scenario | null>(null)
@@ -276,11 +283,12 @@ export function Scenarios({ notify, requestConfirm }: ScenariosProps) {
                       {(s.runtimes || []).map(r => (
                         <Badge key={r} variant="runtime">{r}</Badge>
                       ))}
-                      {requirementLabels(s.requirements).map(label => (
+                      {requirementLabels(details.get(s.name)?.requirements ?? s.requirements).map(label => (
                         <Badge key={label} variant="pending">{label}</Badge>
                       ))}
                       {s.source && <Badge variant="pending">External: {sourceLabel(s.source)}</Badge>}
                     </div>
+                    <ScenarioNeeds scenario={details.get(s.name)} installed={installedPlatform} />
                   </div>
                   <Badge variant={s.active ? 'running' : 'stopped'}>{s.active ? 'Active' : 'Inactive'}</Badge>
                   <div className="scenario-actions">
@@ -712,6 +720,20 @@ function CheckResults({ result }: { result: ScenarioVerifyResult }) {
           </tbody>
         </table>
       </div>
+    </div>
+  )
+}
+
+/** One line under a scenario card: the platform it needs, and which of that
+ *  the lab does not have yet, so activating it adds no surprise. */
+function ScenarioNeeds({ scenario, installed }: { scenario?: Scenario; installed: PlatformProviderEntry[] | null }) {
+  const needs = scenario?.prerequisites?.platform ?? []
+  if (!scenario || needs.length === 0) return null
+  const missing = installed ? missingPrereqs(scenario, installed) : []
+  return (
+    <div className="hint-inline scenario-needs">
+      Needs {needs.map(prereqLabel).join(', ')}
+      {missing.length > 0 && <> · adds {missing.map(prereqLabel).join(', ')}</>}
     </div>
   )
 }

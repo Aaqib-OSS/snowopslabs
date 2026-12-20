@@ -12,6 +12,8 @@ $ labctl status
   Ingress:  traefik  [no workloads]
   Metrics:  prometheus  [no workloads]
 
+This lab has: cluster, ingress, metrics, Grafana.
+
 === Apps ===
   demo-app             replicas=2 ready=2
   go-api               replicas=2 ready=2

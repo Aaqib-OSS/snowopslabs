@@ -5,7 +5,7 @@ engineers. This project thrives on community-contributed **scenarios, platform
 modules, documentation, and code**. This guide explains how to contribute and
 what to expect.
 
-> New here? The highest-leverage place to start is **content** - a new scenario
+> New here? The best place to start is **content**: a new scenario
 > or incident. Start with
 > [Your First Scenario](docs/authoring/first-scenario.md) and look for issues
 > labelled **good first issue**.
@@ -14,19 +14,20 @@ what to expect.
 
 By participating you agree to our [Code of Conduct](CODE_OF_CONDUCT.md).
 
-## Sign-off (DCO)
+## Before your first PR
 
-SnowOps Labs uses the [Developer Certificate of Origin](DCO.md) - a lightweight,
-no-paperwork way to certify you wrote (or have the right to submit) your
-contribution. Just add a `Signed-off-by` line to each commit by committing with
-`-s`:
-
-```bash
-git commit -s -m "your message"
-```
-
-The DCO check in CI verifies every commit in a PR is signed off. That's the only
-agreement required, no CLA, no bot account, no click-through.
+> - **Sign off every commit (DCO).** Commit with `git commit -s`. That adds a
+>   `Signed-off-by` line, which certifies you wrote the change or have the right
+>   to submit it ([DCO.md](DCO.md)). The DCO check fails a pull request with a
+>   commit whose sign-off does not match its author's name and email.
+>   Missed one? Fix the last commit with `git commit --amend -s --no-edit`, or
+>   every commit on your branch with `git rebase --signoff main`, then
+>   `git push --force-with-lease`.
+> - **No CLA.** The sign-off is the only agreement: no bot, no click-through.
+> - **First pull request:** a maintainer approves the CI run for first-time
+>   contributors, so the checks wait until then.
+> - **Claim an issue before you start.** Comment on it to say you are taking
+>   it; a maintainer assigns it to you within two working days.
 
 ## What you can contribute
 
@@ -77,7 +78,7 @@ make lint          # gofmt, golangci-lint, gosec, govulncheck, shellcheck,
 
 # 3. Bring up a local cluster + platform to test changes end to end. Use the CLI
 #    you just built - it drives the same loop end users run:
-bin/labctl init                    # setup-tools + create cluster + install platform
+bin/labctl start                    # setup-tools + create cluster + install platform
 bin/labctl scenario up observability-sre
 ```
 
@@ -92,8 +93,8 @@ make fmt           # gofmt the tree
 
 `labctl` finds the lab in this order: `--project-dir`; the clone around the
 working directory (it walks up to the directory with `scenarios/` and
-`runtimes/`); `SNOWOPS_LAB_DIR`; and the clone `install.sh` or `make cli-install` last
-recorded in `~/.snowops/lab-dir`. Inside your checkout your edits take effect without
+`runtimes/`); `SNOWOPS_LAB_DIR`; and the clone `install.sh`, `labctl get` or `make cli-install`
+last recorded in `~/.snowops/lab-dir`. Inside your checkout your edits take effect without
 reinstalling. Lab state (active scenarios, history, progress, snapshots) lives
 in `~/.snowops/state/<cluster>/`, outside every clone, so all of them see the
 same cluster. `main` carries a `-dev` `LAB_VERSION`, and a release `labctl`
@@ -124,7 +125,7 @@ src/engine/ src/services/ app build/deploy scripts and shared services (shipped)
 src/test/shell/           bats suites with kubectl/helm stubbed
 ```
 
-### Scenario and fault footprints
+### Scenario and incident footprints
 
 `config/footprints.yaml` holds the measured memory of the baseline lab, each
 Helm release scenarios install, platform components and apps; a scenario's own
@@ -133,7 +134,7 @@ whether a scenario fits is built on them, so re-measure when you add or change
 a scenario:
 
 ```bash
-labctl init                               # a fresh lab, nothing active
+labctl start                               # a fresh lab, nothing active
 scripts/measure-footprints.sh <scenario>  # prints what the scenario adds
 ```
 
@@ -171,7 +172,7 @@ is written for AI agents, but it is the fastest orientation for a human too.
    `make lint-shell` enforces this automatically.
 2. **Go orchestrates, scripts do the work.** Don't move shell/helm/kubectl logic
    into Go.
-3. **Declarative content.** Scenarios, faults, learning paths and checks are
+3. **Declarative content.** Scenarios, incidents, learning paths and checks are
    YAML + scripts, never hardcoded in Go.
 4. **Idempotent everything.** `helm upgrade --install`, `kubectl apply`, safe
    re-activation. Interrupting an operation and re-running it must converge.
@@ -200,8 +201,8 @@ checklist.
 ## Pull-request workflow
 
 ```
-fork → branch → make your change → run lint + tests → commit with -s (DCO) →
-open a PR → CI green → CODEOWNERS review → maintainer merge
+claim the issue → fork → branch → make your change → run lint + tests →
+commit with -s (DCO) → open a PR → CI green → CODEOWNERS review → maintainer merge
 ```
 
 - Keep PRs focused and small where possible.

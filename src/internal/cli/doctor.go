@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"runtime"
 	"strconv"
+	"strings"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
@@ -25,13 +27,16 @@ import (
 func doctorCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "doctor",
-		Short: "Check that your environment can run SnowOps Labs",
-		Long: `Verifies every external tool SnowOps Labs depends on: that it is
-installed, that it is new enough, and that the cluster is reachable.
+		Short: "Check that your computer can run the lab",
+		Long: `Checks every tool SnowOps Labs needs (installed and new enough), that
+Docker has enough memory, and, when there is a lab, whether its cluster answers
+and its ingress controller runs.
 
-Each problem is reported with the reason it matters and how to fix it. Exits
-non-zero if anything required is missing or out of date, so it is safe to use
-as a gate in a script.`,
+Each problem is reported with the reason it matters and how to fix it. A missing
+tool is fixed with 'labctl setup-tools'. A cluster that is not running is a
+note, not a problem: 'labctl start' builds one. Exits non-zero if a tool is
+missing or out of date or Docker is too small, so it is safe to use as a gate in
+a script.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runDoctor(cmd.Context(), cmd.OutOrStdout(), toolchain.NewExec())
 		},
@@ -71,6 +76,9 @@ func runDoctor(ctx context.Context, out io.Writer, runner toolchain.Runner) erro
 	} else {
 		fmt.Fprintf(out, "\nLab:      %s%s\n", lab, labVersionSuffix(config.LabVersion(lab)))
 	}
+	if line := usageDoctorLine(); line != "" {
+		fmt.Fprintf(out, "%s\n", line)
+	}
 	docker := dockerCapacity(ctx, runner, capacity.Platform{GOOS: runtime.GOOS, WSL: isWSL()})
 	if docker.line != "" {
 		fmt.Fprintf(out, "\nDocker:   %s\n", docker.line)
@@ -92,6 +100,11 @@ func runDoctor(ctx context.Context, out io.Writer, runner toolchain.Runner) erro
 	if labErr == nil {
 		if labCfg, err := config.Load(lab); err == nil {
 			printTarget(ctx, out, runner, labCfg)
+			clusterLines, clusterNotes := clusterReport(ctx, runner, labCfg)
+			for _, l := range clusterLines {
+				fmt.Fprintf(out, "%s\n", l)
+			}
+			notes = append(notes, clusterNotes...)
 		}
 	}
 	suffix, local := labDomain(lab, labErr)
@@ -110,6 +123,9 @@ func runDoctor(ctx context.Context, out io.Writer, runner toolchain.Runner) erro
 	}
 	if len(problems) > 0 {
 		printBullets(out, "Problems to fix:", "✗", problems)
+		if missingTool(results) {
+			fmt.Fprintln(out, "\nInstall the missing tools with: labctl setup-tools")
+		}
 		fmt.Fprintln(out)
 		return fmt.Errorf("%d problem(s) to fix before SnowOps Labs can run", len(problems))
 	}
@@ -120,6 +136,64 @@ func runDoctor(ctx context.Context, out io.Writer, runner toolchain.Runner) erro
 		fmt.Fprintln(out, "\n✓ Ready to run SnowOps Labs.")
 	}
 	return nil
+}
+
+// missingTool reports whether a required tool is missing or out of date, so
+// doctor can name the command that installs it.
+func missingTool(results []toolchain.CheckResult) bool {
+	for _, r := range results {
+		if !r.OK() {
+			return true
+		}
+	}
+	return false
+}
+
+// ingressSelectors are the pod labels of an ingress controller, by provider.
+func ingressSelectors(provider string) []string {
+	switch provider {
+	case "traefik":
+		return []string{"app.kubernetes.io/name=traefik", "app=traefik"}
+	case "nginx":
+		return []string{"app.kubernetes.io/name=ingress-nginx", "app.kubernetes.io/component=controller"}
+	}
+	return []string{"app.kubernetes.io/name=" + provider, "app=" + provider}
+}
+
+// clusterReport says whether the lab's cluster answers and whether its ingress
+// controller runs, as two report lines. A cluster that is not up is a note
+// with the command that builds it, not a problem: doctor is also run before
+// the first start.
+func clusterReport(ctx context.Context, runner toolchain.Runner, lab *config.Config) (lines, notes []string) {
+	kubectl, err := runner.LookPath("kubectl")
+	if err != nil {
+		return nil, nil // the tool table already reports it
+	}
+	env := map[string]string{}
+	if lab.Kubeconfig != "" {
+		env["KUBECONFIG"] = lab.Kubeconfig
+	}
+	ask := func(args ...string) (string, bool) {
+		var buf bytes.Buffer
+		res, err := runner.Run(ctx, toolchain.Command{Path: kubectl, Args: args, Env: env, Stdout: &buf})
+		return buf.String(), err == nil && res.ExitCode == 0
+	}
+	if _, ok := ask("cluster-info", "--request-timeout=5s"); !ok {
+		return []string{"\nCluster:  not running"},
+			[]string{"No lab cluster is running. Build one with: labctl start"}
+	}
+	lines = []string{"\nCluster:  answers"}
+	provider := lab.IngressProvider
+	if provider == "" {
+		provider = "traefik"
+	}
+	for _, sel := range ingressSelectors(provider) {
+		if pods, ok := ask("get", "pods", "--all-namespaces", "-l", sel, "--no-headers"); ok && strings.Contains(pods, "Running") {
+			return append(lines, "Ingress:  "+provider+" is running"), nil
+		}
+	}
+	lines = append(lines, "Ingress:  "+provider+" is not running")
+	return lines, []string{"The ingress controller (" + provider + ") is not running. Install it with: labctl platform up ingress/" + provider}
 }
 
 // toolFindings splits the tool checks into blocking problems and notes about
@@ -220,7 +294,7 @@ func dockerCapacity(ctx context.Context, runner toolchain.Runner, p capacity.Pla
 		return dockerReport{line: "not usable", problem: fmt.Sprintf("%v. Fix:\n    %s", err, host.AccessHint(err))}
 	case errors.Is(err, capacity.ErrDaemonDown) && host.Engine == capacity.EngineColima:
 		return dockerReport{line: "not running", note: fmt.Sprintf(
-			"colima is not running. 'labctl init' starts it for you at %s, or run:\n    %s",
+			"colima is not running. 'labctl start' starts it for you at %s, or run:\n    %s",
 			capacity.Floor, host.StartHint(capacity.Floor))}
 	case errors.Is(err, capacity.ErrDaemonDown):
 		return dockerReport{line: "not running", problem: fmt.Sprintf(
@@ -276,13 +350,13 @@ func inotifyNote(ctx context.Context, runner toolchain.Runner, lab string) strin
 	limit, err := capacity.DockerVMInotifyLimit(ctx, runner)
 	if err != nil {
 		return fmt.Sprintf("Could not inspect Docker VM's fs.inotify.max_user_instances before the first build: %v. "+
-			"'labctl init' checks and raises it before creating the k3d cluster.", err)
+			"'labctl start' checks and raises it before creating the k3d cluster.", err)
 	}
 	if limit >= capacity.InotifyInstances {
 		return ""
 	}
 	return fmt.Sprintf("Docker VM's fs.inotify.max_user_instances is %d; the k3d lab needs %d. "+
-		"'labctl init' raises it before creating the cluster.", limit, capacity.InotifyInstances)
+		"'labctl start' raises it before creating the cluster.", limit, capacity.InotifyInstances)
 }
 
 // formatMiB formats MiB as GB with one decimal, the way doctor shows Docker's

@@ -43,7 +43,7 @@ case "$PROFILE" in
   k3d | kind) ;;
   *)
     echo "ERROR: this fault loads a locally built image into the cluster, which the $PROFILE runtime cannot do." >&2
-    echo "  Use a lab on k3d or kind: labctl init --profile k3d" >&2
+    echo "  Use a lab on k3d or kind: labctl start --profile k3d" >&2
     exit 1
     ;;
 esac
@@ -93,7 +93,7 @@ REPLICAS="$(kubectl -n "$NS" get deploy "$DEPLOY" -o 'jsonpath={.spec.replicas}'
 # Arm the paging rule first so the on-call drill measures real detection.
 # Tolerate a missing prometheus operator - the fault still works unpaged.
 render_rule "$SCRIPT_DIR/alerts/rule.yaml" | kubectl apply -n "$MON_NS" -f - 2>/dev/null ||
-  echo "Note: alert rule not installed (monitoring stack missing?) - continuing without paging."
+  echo "Note: the alert rule could not be installed (a lab without monitoring has none), so this incident does not page. The brief is your alert."
 
 # Record what resolve puts back, before anything changes.
 fault_state_save "$FAULT" "original-image=$CURRENT_IMAGE" "replicas=${REPLICAS:-1}" "faulty-image=$NEW_IMAGE"

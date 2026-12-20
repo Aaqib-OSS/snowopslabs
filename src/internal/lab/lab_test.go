@@ -185,6 +185,31 @@ func TestResetPlan_TearsDownInReverseAndKeepsIngress(t *testing.T) {
 	}
 }
 
+func TestResetPlanKeeping_LeavesTheKeptAppsDeployed(t *testing.T) {
+	tests := []struct {
+		name string
+		keep []string
+		want []string
+	}{
+		{"keeps the named app", []string{"go-api"}, []string{"traffic-stop", "scenario-down dash", "app-destroy demo-app", "platform-uninstall monitoring/grafana"}},
+		{"keeps nothing", nil, []string{"traffic-stop", "scenario-down dash", "app-destroy demo-app", "app-destroy go-api", "platform-uninstall monitoring/grafana"}},
+		{"a kept app that is not deployed adds nothing", []string{"ghost"}, []string{"traffic-stop", "scenario-down dash", "app-destroy demo-app", "app-destroy go-api", "platform-uninstall monitoring/grafana"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			plan := ResetPlanKeeping([]string{"ingress/traefik", "monitoring/grafana"},
+				[]string{"demo-app", "go-api"}, []string{"dash"}, tt.keep)
+			var steps []string
+			for _, a := range plan {
+				steps = append(steps, a.String())
+			}
+			if !reflect.DeepEqual(steps, tt.want) {
+				t.Fatalf("plan:\n got %v\nwant %v", steps, tt.want)
+			}
+		})
+	}
+}
+
 func TestResetPlan_EmptyLabStillStopsTraffic(t *testing.T) {
 	plan := ResetPlan(nil, nil, nil)
 	if len(plan) != 1 || plan[0].Kind != "traffic-stop" {

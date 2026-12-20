@@ -58,7 +58,7 @@ func TestContentPath_ExtraRootReachesEveryLoader(t *testing.T) {
 		{[]string{"scenario", "info", "ext-scenario"}, []string{"Demo scenario"}},
 		{[]string{"incident", "list"}, []string{"ext-fault", labtest.Fault}},
 		{[]string{"challenge", "list"}, []string{"ext-challenge", labtest.Challenge}},
-		{[]string{"learn", "list"}, []string{"ext-path", labtest.Path}},
+		{[]string{"path", "list"}, []string{"ext-path", labtest.Path}},
 		{[]string{"validate"}, []string{"2 challenges, 2 incidents, 2 paths, 2 scenarios"}},
 	}
 	for _, c := range checks {
@@ -125,7 +125,7 @@ func TestContentPath_CollisionIsReported(t *testing.T) {
 		{[]string{"scenario", "list"}, "scenarios"},
 		{[]string{"incident", "list"}, "incidents"},
 		{[]string{"challenge", "list"}, "challenges"},
-		{[]string{"learn", "list"}, "learn"},
+		{[]string{"path", "list"}, "learn"},
 	} {
 		r := l.mustRun(c.args...)
 		skipped := filepath.Join(extra, c.dir)

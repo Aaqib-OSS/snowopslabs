@@ -20,7 +20,7 @@ echo -e "${YELLOW}Shutting down k3d cluster '${CLUSTER_NAME}'...${NC}"
 # cluster_containers lists the cluster's containers by the label k3d gives
 # them. After an unclean stop (a sleeping laptop, WSL shutting down) k3d can
 # fail to read a cluster whose containers still exist; asking k3d alone would
-# call it "not found" and leave them to collide with the next `labctl init`.
+# call it "not found" and leave them to collide with the next `labctl start`.
 cluster_containers() {
   docker ps -aq --filter "label=k3d.cluster=${CLUSTER_NAME}" 2>/dev/null || true
 }

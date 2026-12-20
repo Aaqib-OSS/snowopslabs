@@ -22,6 +22,10 @@ needs. Narrow the list with `labctl scenario list --level beginner` or
 Docker memory is what a fresh lab needs to run the scenario on its own
 ([Resources](resources.md) explains running several at once).
 
+The URLs on this page assume the ingress is on port 80. With rootless Docker it
+is on 8080, and on WSL or in Codespaces a browser may need more:
+[Lab URLs](getting-started/using-the-lab.md#lab-urls).
+
 | Scenario | Area | Level | Time | What you practise | Docker memory |
 |---|---|---|---|---|---|
 | `observability-sre` | Observability | advanced | 45m | Wire traces through a collector, follow one request across logs, metrics and traces, and fire an SLO alert | 3.3 GB |
@@ -872,7 +876,7 @@ the drain for you - draining is the transferable skill.
 - Apps: the bound workload
 - Two agent nodes. The default lab has one; on k3d, `scenario up` adds the
   second for the run and `scenario down` removes it. kind cannot add nodes to a
-  running cluster: set `AGENTS=2` in `.env` and `labctl reset` first.
+  running cluster: set `AGENTS=2` in `.env` and `labctl reset --rebuild` first.
 
 **Checks (8):** workload ≥2 ready (guard) · PDB present · exactly one PDB selects
 the workload · PDB tracks ≥2 healthy pods · traffic is flowing · a node that held
@@ -964,7 +968,7 @@ actually flowing (promql), **success rate >= 99%** across the upgrade window
 > 2026-09-09 after a Docker restart. k3d updates the list for servers only, so
 > any deleted agent stays in it. `roll-node.sh` and `remove-agents.sh` now
 > replace every name of a missing container with the live nodes of the same
-> role and restart the load balancer, and `labctl init` does the same for a lab
+> role and restart the load balancer, and `labctl start` does the same for a lab
 > already in that state instead of stopping at "API server is not answering"
 > (seen again on 2026-10-21). See [R04 §8](runbooks/R04-lab-lifecycle.md).
 

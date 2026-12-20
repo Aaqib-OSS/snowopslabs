@@ -62,7 +62,7 @@ func TestLab_Require(t *testing.T) {
 			fake: func() *toolchain.Fake {
 				return toolchain.NewFake().WhenArgsContainStderr("status.sh", "", "the API server is not answering\n", 1)
 			},
-			wantErr:   []string{"target k8s is not ready: the API server is not answering", "labctl init"},
+			wantErr:   []string{"target k8s is not ready: the API server is not answering", "labctl start"},
 			wantCalls: 1,
 		},
 		{
@@ -150,12 +150,12 @@ func TestLab_Require_AProviderThatTimesOutSaysSo(t *testing.T) {
 }
 
 func TestUpAdvice(t *testing.T) {
-	if got := upAdvice(DefaultName, ProviderK3d); !strings.Contains(got, "labctl init") {
-		t.Errorf("k8s advice = %q, want labctl init", got)
+	if got := upAdvice(DefaultName, ProviderK3d); !strings.Contains(got, "labctl start") {
+		t.Errorf("k8s advice = %q, want labctl start", got)
 	}
 	got := upAdvice(DefaultName, ProviderIncluster)
-	if strings.Contains(got, "labctl init") || !strings.Contains(got, "ServiceAccount") || !strings.Contains(got, "API server") {
-		t.Errorf("incluster advice = %q, want the API server and ServiceAccount, not labctl init", got)
+	if strings.Contains(got, "labctl start") || !strings.Contains(got, "ServiceAccount") || !strings.Contains(got, "API server") {
+		t.Errorf("incluster advice = %q, want the API server and ServiceAccount, not labctl start", got)
 	}
 	if got := upAdvice("git-forge", "gitea"); !strings.Contains(got, "runtimes/gitea/up.sh") {
 		t.Errorf("other advice = %q, want the provider's up.sh", got)

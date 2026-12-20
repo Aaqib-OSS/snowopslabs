@@ -274,7 +274,7 @@ k3d_images() {
 create_cluster() {
   if name_used_by kind "$CLUSTER_NAME"; then
     echo "ERROR: a kind cluster named '$CLUSTER_NAME' already exists on this machine." >&2
-    echo "  Lab names are unique per machine. Set CLUSTER_NAME to another name in .env, then 'labctl init'." >&2
+    echo "  Lab names are unique per machine. Set CLUSTER_NAME to another name in .env, then 'labctl start'." >&2
     exit 1
   fi
   # Fall back to free host ports when the defaults are already bound (e.g. another
@@ -350,7 +350,7 @@ create_cluster() {
 # An existing cluster is brought back rather than replaced: its kubeconfig
 # entry is refreshed, an unhealthy cluster is restarted in order, and every
 # node must stay Ready before creation is skipped. If it still cannot be
-# reached, the script stops and points at `labctl reset`.
+# reached, the script stops and points at `labctl reset --rebuild`.
 # lab_healthy is the quick look: API answering, k3s in every node container,
 # and every node Ready.
 lab_healthy() {
@@ -397,15 +397,15 @@ if k3d cluster list "$CLUSTER_NAME" &>/dev/null; then
   fi
   if ! correct_addresses "$REACHABLE_WAIT" || ! wait_until_reachable "$REACHABLE_WAIT"; then
     # The cluster holds the user's apps, scenarios and dashboards, so it is
-    # left in place; `labctl reset` rebuilds it.
+    # left in place; `labctl reset --rebuild` rebuilds it.
     echo "ERROR: cluster '$CLUSTER_NAME' exists but its API server is not answering." >&2
     echo "  Check Docker's memory with 'labctl doctor' and the nodes with 'docker ps'." >&2
-    echo "  To rebuild the lab from scratch (this loses its apps and scenarios): labctl reset" >&2
+    echo "  To rebuild the lab from scratch (this loses its apps and scenarios): labctl reset --rebuild" >&2
     exit 1
   fi
   if ! ensure_nodes_ready; then
     echo "ERROR: some nodes of '$CLUSTER_NAME' stay NotReady: $(kubectl get nodes --no-headers 2>/dev/null | awk '$2 !~ /^Ready/ {printf "%s ", $1}')" >&2
-    echo "  Check Docker's memory with 'labctl doctor'. To rebuild the lab from scratch (loses its state): labctl reset" >&2
+    echo "  Check Docker's memory with 'labctl doctor'. To rebuild the lab from scratch (loses its state): labctl reset --rebuild" >&2
     exit 1
   fi
   if [ ! -s "$(lab_kubeconfig_file "$CLUSTER_NAME")" ]; then

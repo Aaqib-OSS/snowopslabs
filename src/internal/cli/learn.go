@@ -12,16 +12,18 @@ import (
 
 	"github.com/snowops-oss/snowopslabs/internal/labcheck"
 	"github.com/snowops-oss/snowopslabs/internal/learn"
+	"github.com/snowops-oss/snowopslabs/internal/usage"
 	schema "github.com/snowops-oss/snowopslabs/pkg/scenario"
 	"github.com/spf13/cobra"
 )
 
 func learnCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "learn",
-		Short: "Guided learning paths",
-		Long: `Work through step-by-step learning paths that combine lab setup,
-scenarios, and incidents into structured modules with verifiable completion checks.`,
+		Use:     "path",
+		Aliases: []string{"learn"},
+		Short:   "Follow a learning path: a guided set of incidents with checks",
+		Long: `Work through a learning path: incidents and challenges in order, each with a
+check that confirms you fixed it before the path moves on.`,
 	}
 	cmd.AddCommand(learnListCmd())
 	cmd.AddCommand(learnStartCmd())
@@ -100,7 +102,7 @@ func learnStartCmd() *cobra.Command {
 			fmt.Fprintf(cmd.OutOrStdout(), "Started: %s  (%d modules)\n",
 				p.DisplayName, len(p.Modules))
 			fmt.Fprintf(cmd.OutOrStdout(),
-				"Run `labctl learn next %s` to begin.\n", args[0])
+				"Run `labctl path next %s` to begin.\n", args[0])
 			_ = prog
 			return nil
 		},
@@ -130,7 +132,7 @@ After completing the task, run this again to verify the check and advance.`,
 				return err
 			}
 			if prog == nil {
-				return fmt.Errorf("path %q not started - run `labctl learn start %s` first", name, name)
+				return fmt.Errorf("path %q not started - run `labctl path start %s` first", name, name)
 			}
 
 			idx := learn.NextModuleIdx(p, prog)
@@ -151,6 +153,9 @@ After completing the task, run this again to verify the check and advance.`,
 			}
 
 			fmt.Fprintf(out, "Module %d/%d: %s\n", idx+1, len(p.Modules), m.DisplayName)
+			if m.Why != "" {
+				fmt.Fprintf(out, "Why: %s\n", m.Why)
+			}
 			fmt.Fprintf(out, "Action (%s): %s\n\n", m.Action.Type, m.Action.Ref)
 
 			if skipCheck {
@@ -175,10 +180,11 @@ After completing the task, run this again to verify the check and advance.`,
 					fmt.Fprintf(out, "Next: module %d - %s\n",
 						remaining+1, next.DisplayName)
 				}
+				recordUsage(cmd, usage.ModulePassed, catalogItem(m.Name, p.Dir()))
 			} else {
 				fmt.Fprintf(out, "✗ Check not passing yet: %s\n", res.Error)
 				fmt.Fprintf(out,
-					"Complete the task above, then run `labctl learn next %s` again.\n", name)
+					"Complete the task above, then run `labctl path next %s` again.\n", name)
 			}
 			return nil
 		},
@@ -217,8 +223,10 @@ func learnProgressCmd() *cobra.Command {
 	}
 }
 
-// resolvePathArg returns a path name from the args slice, or the single
-// available path if there is exactly one and args is empty.
+// resolvePathArg returns the path a command works on: the one named, else the
+// only path there is, else the only path that has been started. With several
+// candidates it asks for a name and lists those started, or every path when
+// none has been.
 func resolvePathArg(eng *learn.Engine, args []string) (string, error) {
 	if len(args) == 1 {
 		return args[0], nil
@@ -230,8 +238,20 @@ func resolvePathArg(eng *learn.Engine, args []string) (string, error) {
 	if len(paths) == 1 {
 		return paths[0].Name, nil
 	}
+	var started []*learn.Path
+	for _, p := range paths {
+		if prog, _ := eng.Progress(p.Name); prog != nil {
+			started = append(started, p)
+		}
+	}
+	switch len(started) {
+	case 1:
+		return started[0].Name, nil
+	case 0:
+		started = paths
+	}
 	return "", fmt.Errorf("multiple paths available - specify one: %s",
-		strings.Join(pathNames(paths), ", "))
+		strings.Join(pathNames(started), ", "))
 }
 
 func pathNames(paths []*learn.Path) []string {
@@ -255,7 +275,7 @@ func printPathProgress(eng *learn.Engine, name string, out io.Writer) error {
 	total := len(p.Modules)
 	fmt.Fprintf(out, "%s  %d/%d modules\n", p.DisplayName, done, total)
 	if prog == nil {
-		fmt.Fprintf(out, "  Not started. Run `labctl learn start %s`.\n", name)
+		fmt.Fprintf(out, "  Not started. Run `labctl path start %s`.\n", name)
 		return nil
 	}
 	completed := map[int]bool{}

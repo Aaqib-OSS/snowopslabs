@@ -78,7 +78,7 @@ done
 if [ -n "$BAD" ]; then
   echo "FAIL: requests to / fail on:$BAD" >&2
   echo "  Other pods of $NS/$DEPLOY answer them, so every one has to be fixed, not only replaced." >&2
-  echo "  Stuck? 'labctl incident hint' walks you in." >&2
+  echo "  Stuck? '${LAB_HINT_COMMAND:-labctl incident hint}' walks you in.${LAB_HINT_COST:+ Each hint costs ${LAB_HINT_COST}% of the score.}" >&2
   exit 1
 fi
 

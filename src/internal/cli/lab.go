@@ -19,12 +19,10 @@ var labResetYes bool
 
 var labCmd = &cobra.Command{
 	Use:   "lab",
-	Short: "Snapshot, restore, and reset the whole lab",
-	Long: `Lab-level state operations. A snapshot records intent - which
-platform components, apps, and scenarios are active - as a small YAML file
-in ~/.snowops/state/<cluster>/snapshots/. Restore replays the idempotent install paths to
-converge back to it; reset tears everything down to post-init (cluster +
-ingress only).`,
+	Short: "Save and restore the lab's state",
+	Long: `A snapshot records which platform components, apps and scenarios are
+active, as a small YAML file in ~/.snowops/state/<cluster>/snapshots/. Restore
+installs them again to get back to it. To clear the lab, use 'labctl reset'.`,
 }
 
 func labDeps(continueOnError bool) lab.Deps {
@@ -63,7 +61,7 @@ func orNone(items []string) string {
 
 var labSnapshotCmd = &cobra.Command{
 	Use:   "snapshot [name]",
-	Short: "Record the lab's current state as a named snapshot",
+	Short: "Save the lab's state under a name",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		snap, warnings, err := collectCurrent(args[0])
@@ -107,7 +105,7 @@ var labSnapshotsCmd = &cobra.Command{
 
 var labRestoreCmd = &cobra.Command{
 	Use:   "restore [name]",
-	Short: "Re-converge the lab to a snapshot's state",
+	Short: "Return the lab to a saved snapshot",
 	Long: `Replays the snapshot through the normal install paths: platform
 components (ingress first), then apps, then scenarios. Everything is
 idempotent - restoring over a half-converged lab is safe, and already-active
@@ -147,53 +145,84 @@ var labDeleteCmd = &cobra.Command{
 }
 
 var labResetCmd = &cobra.Command{
-	Use:   "reset",
-	Short: "Tear the lab back to post-init (cluster + ingress only)",
+	Use:    "reset",
+	Hidden: true,
+	Short:  "Return the lab to its starting state (use reset)",
 	Long: `Stops traffic, deactivates every scenario, destroys deployed apps,
 and uninstalls platform components (keeping ingress). The cluster itself
 stays up. Tip: take a snapshot first - labctl lab snapshot before-reset.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		current, warnings, err := collectCurrent("current")
-		if err != nil {
-			return err
-		}
-		for _, w := range warnings {
-			fmt.Fprintf(os.Stderr, "Warning: %s\n", w)
-		}
-		plan := lab.ResetPlan(current.Platform, current.Apps, current.Scenarios)
+		printMoved(cmd, "labctl reset")
+		return runLabReset(cmd, labResetOptions{
+			yes:  labResetYes,
+			done: "\nLab reset to post-init state.",
+		})
+	},
+}
 
+// labResetOptions shapes a lab reset: `lab reset` removes every app, `reset`
+// keeps the apps that `labctl start` builds and says what it keeps first.
+type labResetOptions struct {
+	yes      bool
+	keepApps []string
+	// intro prints what the reset keeps and removes, before the plan.
+	intro func(plan []lab.Action)
+	// prepare runs after the confirmation and before the plan, for work that
+	// needs the apps and platform still in place.
+	prepare func()
+	done    string
+}
+
+// runLabReset removes what the lab holds beyond the ingress (and the kept
+// apps) after the user confirms, then clears scenario and incident state.
+func runLabReset(cmd *cobra.Command, o labResetOptions) error {
+	current, warnings, err := collectCurrent("current")
+	if err != nil {
+		return err
+	}
+	for _, w := range warnings {
+		fmt.Fprintf(os.Stderr, "Warning: %s\n", w)
+	}
+	plan := lab.ResetPlanKeeping(current.Platform, current.Apps, current.Scenarios, o.keepApps)
+
+	if o.intro != nil {
+		o.intro(plan)
+	} else {
 		fmt.Println("Reset will run:")
 		for _, a := range plan {
 			fmt.Printf("  - %s\n", a)
 		}
-		if !labResetYes {
-			fmt.Print("\nThis tears down the lab (the cluster stays). Type 'yes' to continue: ")
-			line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
-			if strings.TrimSpace(line) != "yes" {
-				fmt.Println("Aborted.")
-				return nil
-			}
+	}
+	if !o.yes {
+		fmt.Print("\nThis tears down the lab (the cluster stays). Type 'yes' to continue: ")
+		line, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+		if strings.TrimSpace(line) != "yes" {
+			fmt.Println("Aborted.")
+			return nil
 		}
+	}
+	if o.prepare != nil {
+		o.prepare()
+	}
 
-		// Keep going after a failure; remove as much as possible.
-		execErr := lab.Execute(plan, labDeps(true))
+	// Keep going after a failure; remove as much as possible.
+	execErr := lab.Execute(plan, labDeps(true))
 
-		// Clear scenario and incident state even if their teardown failed.
-		if cleared := scenes.DeactivateAll(); len(cleared) > 0 {
-			fmt.Printf("Deactivated scenarios: %s\n", strings.Join(cleared, ", "))
+	// Clear scenario and incident state even if their teardown failed.
+	if cleared := scenes.DeactivateAll(); len(cleared) > 0 {
+		fmt.Printf("Deactivated scenarios: %s\n", strings.Join(cleared, ", "))
+	}
+	if incEng != nil {
+		if fault := incEng.ClearActiveState(); fault != "" {
+			fmt.Printf("Deactivated incident: %s\n", fault)
 		}
-		if incEng != nil {
-			if fault := incEng.ClearActiveState(); fault != "" {
-				fmt.Printf("Deactivated incident: %s\n", fault)
-			}
-		}
+	}
 
-		if execErr != nil {
-			return execErr
-		}
-		fmt.Println("\nLab reset to post-init state.")
-		return nil
-	},
+	if execErr != nil {
+		return execErr
+	}
+	fmt.Println(o.done)
+	return nil
 }
 
 func init() {

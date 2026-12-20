@@ -30,7 +30,7 @@ func TestWriteLabStatus_Golden(t *testing.T) {
 		{
 			name: "unknown",
 			st:   labsvc.Status{State: labsvc.StateUnknown},
-			want: "State:     unknown\n\nNo lab operation recorded yet. Bring one up with: labctl lab up\n",
+			want: "State:     unknown\n\nNo lab operation recorded yet. Build one with: labctl start\n",
 		},
 		{
 			name: "up",

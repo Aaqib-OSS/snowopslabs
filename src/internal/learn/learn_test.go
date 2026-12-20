@@ -101,7 +101,7 @@ func TestLoadPath_Errors(t *testing.T) {
 		wantText     string
 		wantNotExist bool
 	}{
-		{"no such path", "", `learning path "broken" not found (see 'labctl learn list')`, true},
+		{"no such path", "", `learning path "broken" not found (see 'labctl path list')`, true},
 		{"YAML that does not parse", "name: [unclosed", "learning path broken is malformed (run 'labctl validate')", false},
 		{"missing required fields", "name: broken\n", "learning path broken is malformed (run 'labctl validate')", false},
 	}

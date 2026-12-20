@@ -1,24 +1,27 @@
 # Learning & challenges
 
-## `labctl learn`: guided paths
+## `labctl path`: guided paths
 
 Learning paths combine cluster setup, app deployment, scenarios and incidents
-into structured modules with machine-verifiable completion checks. Progress
+into structured modules with machine-verifiable completion checks. `labctl learn`
+is the same command under its old name. Progress
 lives in `~/.snowops/state/<cluster>/learn/` and survives CLI restarts.
 
 ```bash
-labctl learn list                                    # paths with your progress
-labctl learn list --track kubernetes --level beginner   # only that track and level
-labctl learn start kubernetes-foundations            # start or restart a path
-labctl learn next kubernetes-foundations             # verify the current module and advance
-labctl learn next kubernetes-foundations --show-only # print the intro without checking
-labctl learn progress                                # all paths
-labctl learn progress kubernetes-foundations
+labctl path list                                    # paths with your progress
+labctl path list --track kubernetes --level beginner   # only that track and level
+labctl path start kubernetes-foundations            # start or restart a path
+labctl path next kubernetes-foundations             # verify the current module and advance
+labctl path next kubernetes-foundations --show-only # print the intro without checking
+labctl path progress                                # all paths
+labctl path progress kubernetes-foundations
 ```
 
-`next` shows the next incomplete module's intro and objective, then runs its
+`next` shows the next incomplete module's intro, its `why` line when the path
+has one, and its action, then runs its
 completion check. Run it again once you have done the task to verify and
-advance. If only one path exists, the path argument can be omitted.
+advance. The path argument can be omitted when there is only one path, or only
+one has been started. With several started, the error lists just those.
 
 `list` shows each path's track, level and minutes. `--track` and `--level` keep
 only the paths that match both; an unknown value is an error that lists the
@@ -55,11 +58,29 @@ labctl challenge abort                          # undo setup, score as aborted
 labctl challenge history                        # past runs with MTTR, score, hints
 ```
 
+When the challenge needs platform components or an app the lab does not have,
+`start` lists them with the memory they add and asks `Add them now? [Y/n]`.
+Enter means yes; end of input means no. Without a terminal it stops and prints
+`labctl challenge start <name> --yes`. `--deploy-prereqs` still works as an old
+name for `--yes`.
+
+An active incident, such as the one `labctl start` leaves, would make the
+challenge's setup fail, so `start` checks for it first, before any setup work.
+On a terminal it asks `An incident is active (<name>). Resolve it and start the
+challenge? [Y/n]`; `--yes` resolves it without asking. Without a terminal it
+stops and prints `labctl challenge start <name> --yes`. A challenge that is
+already running is refused the same way, naming `submit`, `abort` and `--force`.
+
+`submit` prints `Outcome: not yet` and exits 1 while a check fails, and the run
+stays open. It exits 0 on a pass, which prints `Outcome: passed`. While a
+challenge runs, a failing check points at `labctl challenge hint` and what each
+hint costs, not at `labctl incident hint`.
+
 `start` flags:
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--deploy-prereqs` | off | install the platform components and build and deploy the app the challenge needs |
+| `--yes`, `-y` | off | add the platform components and app the challenge needs, and resolve an active incident, without asking |
 | `--force` | off | override an already-active challenge |
 
 **Score formula:** `100 − (hints × penalty) − time_over_par_penalty`, scaled by
@@ -86,7 +107,7 @@ only how many there are. A failed `submit` also reports each check as `fault N o
 with `not fixed yet`; after every fault passes, the result names the checks again.
 
 `challenge list` shows each challenge's track, level and minutes next to its par
-time, and takes `--track` and `--level` like `learn list`. A challenge that
+time, and takes `--track` and `--level` like `path list`. A challenge that
 fails to load is left out, with a warning on stderr that names it and the fix. `GET /api/v2/challenges`
 takes `?track=` and `?level=` and answers the same three fields.
 

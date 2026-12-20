@@ -17,7 +17,7 @@ import (
 	"github.com/snowops-oss/snowopslabs/internal/target"
 )
 
-// `labctl lab up|down|status` run through the run engine, so each bring-up and
+// `labctl start|down|status` run through the run engine, so each bring-up and
 // teardown is cancellable, has a timeout, and is recorded for `labctl runs`.
 // Snapshot, restore and reset are in lab.go.
 
@@ -86,12 +86,14 @@ func runLabOperation(cmd *cobra.Command, verb string, submit func(context.Contex
 
 func labUpCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "up [runtime]",
-		Short: "Bring the cluster up through the durable run engine",
+		Use:    "up [runtime]",
+		Hidden: true,
+		Short:  "Create the cluster (use start)",
 		Long: `Provisions the cluster for a runtime (default: the configured profile)
 as a recorded, cancellable run. Follow or cancel it later with 'labctl runs'.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			printMoved(cmd, "labctl start")
 			rt := labRuntimeArg(args)
 			return runLabOperation(cmd, "up", func(ctx context.Context, svc *labsvc.Service) (string, error) {
 				return svc.Up(ctx, rt)
@@ -102,10 +104,12 @@ as a recorded, cancellable run. Follow or cancel it later with 'labctl runs'.`,
 
 func labDownCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "down [runtime]",
-		Short: "Tear the cluster down through the durable run engine",
-		Args:  cobra.MaximumNArgs(1),
+		Use:    "down [runtime]",
+		Hidden: true,
+		Short:  "Delete the cluster (use teardown)",
+		Args:   cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			printMoved(cmd, "labctl teardown")
 			rt := labRuntimeArg(args)
 			return runLabOperation(cmd, "down", func(ctx context.Context, svc *labsvc.Service) (string, error) {
 				return svc.Down(ctx, rt)
@@ -118,7 +122,7 @@ func labStatusCmd() *cobra.Command {
 	var live bool
 	cmd := &cobra.Command{
 		Use:   "status",
-		Short: "Show the lab's state from the run history (fast); --live probes the cluster",
+		Short: "Show the lab's state from its history (--live asks the cluster)",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
 			// Read-only: do not start the engine.
@@ -153,7 +157,7 @@ func writeLabStatus(out io.Writer, st labsvc.Status) error {
 		fmt.Fprintln(out)
 	}
 	if st.State == labsvc.StateUnknown {
-		fmt.Fprintln(out, "\nNo lab operation recorded yet. Bring one up with: labctl lab up")
+		fmt.Fprintln(out, "\nNo lab operation recorded yet. Build one with: labctl start")
 	}
 	if st.Live != nil {
 		fmt.Fprintln(out)

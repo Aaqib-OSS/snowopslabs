@@ -32,7 +32,7 @@ if [ -n "$DEMAND" ] && [ -n "$LIMIT" ]; then
   if [ -n "$orig" ] && [ "$orig" -lt "$NEED" ]; then NEED="$orig"; fi
   if [ "$(cpu_millicores "$LIMIT")" -lt "$NEED" ]; then
     echo "FAIL: $NS/$DEPLOY is still not sized for the load it serves." >&2
-    echo "  Stuck? 'labctl incident hint' walks you in." >&2
+    echo "  Stuck? '${LAB_HINT_COMMAND:-labctl incident hint}' walks you in.${LAB_HINT_COST:+ Each hint costs ${LAB_HINT_COST}% of the score.}" >&2
     exit 1
   fi
 fi

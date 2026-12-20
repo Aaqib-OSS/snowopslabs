@@ -138,18 +138,15 @@ $ labctl incident status
 Incident:  demo-fault
 Injected:  <time> (<dur> ago)
 
-RESOLVED - detection check "marker-gone" passes. Nice work.
+RESOLVED - detection check "marker-gone" passes. Fixed in <dur>. Nice work.
 It was: demo-fault - Demo fault
 
 Like finding these? The Kubernetes Incident Response Field Guide has the fix for more of them: https://labs.snowops.net/#updates
 
-Tidying up: running demo-fault's resolve.sh to remove its alert rule and bookkeeping.
-tidy up demo-fault started (run <run>). Following output - Ctrl-C stops it.
-
-Run <run> - incident.tidy demo-fault (<state>)
-
-
-Succeeded in <dur>.
+Next:
+  labctl incident inject --random    # another incident, picked at random
+  labctl scenario up demo-scenario   # a scenario: build and get graded
+  labctl ui                          # the same in your browser
 
 $ labctl incident status
 No incident is active. Inject one with: labctl incident inject --random

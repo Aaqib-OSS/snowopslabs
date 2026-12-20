@@ -10,6 +10,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -213,6 +214,10 @@ func TestCommandGroups(t *testing.T) {
 	root.InitDefaultCompletionCmd()
 	for _, c := range root.Commands() {
 		switch {
+		case hiddenCommands[c.Name()]:
+			if !c.Hidden {
+				t.Errorf("%s should be hidden from the help", c.Name())
+			}
 		case cobraOwn[c.Name()]:
 			if c.GroupID != "" {
 				t.Errorf("%s is in group %q, want cobra's Additional Commands", c.Name(), c.GroupID)
@@ -237,7 +242,7 @@ func TestCommandGroups(t *testing.T) {
 	}
 	help := out.String()
 	last := -1
-	for _, title := range []string{"Learn:", "Lab:", "Author:", "Team:", "Additional Commands:"} {
+	for _, title := range []string{"Start here:", "Your lab:", "Game days:", "Advanced:", "Author:", "Additional Commands:"} {
 		at := strings.Index(help, "\n"+title+"\n")
 		if at < 0 {
 			t.Fatalf("help has no %q heading:\n%s", title, help)
@@ -247,10 +252,93 @@ func TestCommandGroups(t *testing.T) {
 		}
 		last = at
 	}
-	for _, line := range []string{"  learn ", "  init ", "  validate ", "  users "} {
+	for _, line := range []string{"  path ", "  reset ", "  validate ", "  users ", "  challenge "} {
 		if !strings.Contains(help, line) {
 			t.Errorf("help does not list %q", strings.TrimSpace(line))
 		}
+	}
+	if strings.Contains(help, "open-link") {
+		t.Errorf("help lists the internal open-link command:\n%s", help)
+	}
+	// Each group holds the commands the help promises, in that order.
+	sections := map[string]string{}
+	for i, title := range []string{"Start here:", "Your lab:", "Game days:", "Advanced:", "Author:", "Additional Commands:"} {
+		from := strings.Index(help, "\n"+title+"\n")
+		to := len(help)
+		if i < 5 {
+			to = strings.Index(help, "\n"+[]string{"Your lab:", "Game days:", "Advanced:", "Author:", "Additional Commands:"}[i]+"\n")
+		}
+		sections[title] = help[from:to]
+	}
+	for _, g := range helpGroups {
+		var listed []string
+		for line := range strings.SplitSeq(sections[g.title], "\n") {
+			if f := strings.Fields(line); len(f) > 0 && strings.HasPrefix(line, "  ") {
+				listed = append(listed, f[0])
+			}
+		}
+		if !slices.Equal(listed, g.commands) {
+			t.Errorf("%s lists %v, want %v", g.title, listed, g.commands)
+		}
+	}
+}
+
+// A hidden command still runs.
+func TestHiddenCommandsStillRun(t *testing.T) {
+	r := newTerminal(t).run("open-link", "--help")
+	if r.err != nil || !strings.Contains(r.stdout, "open-link") {
+		t.Errorf("labctl open-link --help: err=%v\n%s%s", r.err, r.stdout, r.stderr)
+	}
+}
+
+// `labctl` on its own prints the short screen: what it is, the first command,
+// the most used ones and where the rest are, and needs no lab to do it.
+func TestNoArgs_PrintsTheWelcomeScreen(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want []string
+		bad  []string
+	}{
+		{"no arguments", nil,
+			[]string{"the platform engineering simulator", "New here? Run: labctl start", "labctl incident status", "labctl ui", "labctl help for everything"},
+			[]string{"Usage:", "Flags:", "setup-tools"}},
+		{"--help is the full help", []string{"--help"},
+			[]string{"Start here:", "Advanced:", "setup-tools"},
+			[]string{"Most used:"}},
+	}
+	groupCommands(rootCmd) // as Execute does
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newTerminal(t)
+			// No lab is needed for either.
+			t.Chdir(t.TempDir())
+			r := l.runNoProject(tt.args...)
+			if r.err != nil {
+				t.Fatalf("labctl %v failed: %v\n%s", tt.args, r.err, r.stderr)
+			}
+			for _, w := range tt.want {
+				if !strings.Contains(r.stdout, w) {
+					t.Errorf("labctl %v does not print %q:\n%s", tt.args, w, r.stdout)
+				}
+			}
+			for _, b := range tt.bad {
+				if strings.Contains(r.stdout, b) {
+					t.Errorf("labctl %v prints %q:\n%s", tt.args, b, r.stdout)
+				}
+			}
+			if lines := strings.Count(r.stdout, "\n"); tt.args == nil && lines > 15 {
+				t.Errorf("the no-argument screen is %d lines; keep it short:\n%s", lines, r.stdout)
+			}
+		})
+	}
+}
+
+// A mistyped command is still an error, with the usage.
+func TestNoArgs_UnknownCommandStillFails(t *testing.T) {
+	r := newTerminal(t).run("bogus")
+	if r.err == nil || !strings.Contains(r.stderr, `unknown command "bogus"`) {
+		t.Errorf("labctl bogus: err=%v\n%s", r.err, r.stderr)
 	}
 }
 

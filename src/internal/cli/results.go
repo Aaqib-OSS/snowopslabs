@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"text/tabwriter"
 	"time"
 
 	"github.com/snowops-oss/snowopslabs/internal/display"
@@ -17,15 +18,24 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// recentResults is how many results `labctl results` lists without --all.
+const recentResults = 20
+
 func resultsCmd() *cobra.Command {
+	var all bool
 	cmd := &cobra.Command{
 		Use:   "results",
-		Short: "Export recorded runs, or make a card of one to share",
-		Long: `Every finished incident, challenge, scenario verification, learning module
-and comparison is recorded in the lab's history. 'results export' writes those
-records as JSON or CSV for a spreadsheet or a game-day review; 'results card'
-turns one run into Markdown or an SVG image you can post.`,
+		Short: "List recent results, export them or make a card to share",
+		Long: `Every finished incident, challenge, scenario check and learning module is
+recorded on this machine. 'labctl results' lists the latest, newest first: 20,
+or all of them with --all. 'results export' writes them as JSON or CSV;
+'results card' turns one into Markdown or an SVG image you can post.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runResultsList(cmd.OutOrStdout(), cmd.ErrOrStderr(), resultsStore(), all)
+		},
 	}
+	cmd.Flags().BoolVar(&all, "all", false, "list every result, not just the latest "+strconv.Itoa(recentResults))
 	cmd.AddCommand(resultsExportCmd())
 	cmd.AddCommand(resultsCardCmd())
 	return cmd
@@ -40,7 +50,7 @@ func resultsExportCmd() *cobra.Command {
 	var output, kind, since, until string
 	cmd := &cobra.Command{
 		Use:   "export",
-		Short: "Write recorded runs as JSON or CSV",
+		Short: "Write your results as JSON or CSV",
 		Example: `  labctl results export > results.json
   labctl results export --kind incident --since 2026-11-01 -o csv > game-day.csv
   labctl results export --since 4h -o csv`,
@@ -85,6 +95,45 @@ func runResultsExport(out, errW io.Writer, st *resultspkg.Store, f resultspkg.Ex
 	return writeJSON(out, rows)
 }
 
+// runResultsList prints the latest results of every kind, newest first, as a
+// table. It lists recentResults of them unless all is set, and says how many
+// it left out.
+func runResultsList(out, errW io.Writer, st *resultspkg.Store, all bool) error {
+	recs, err := readResults(errW, st)
+	if err != nil {
+		return err
+	}
+	rows := resultspkg.Export(recs, resultspkg.ExportFilter{})
+	if len(rows) == 0 {
+		fmt.Fprintln(out, "No results yet. Finish an incident, a challenge, a scenario check or a learning module, and it shows up here.")
+		fmt.Fprintln(out, "Start with: labctl start")
+		return nil
+	}
+	slices.SortStableFunc(rows, func(a, b resultspkg.ExportRow) int { return b.StartedAt.Compare(a.StartedAt) })
+	left := 0
+	if !all && len(rows) > recentResults {
+		left = len(rows) - recentResults
+		rows = rows[:recentResults]
+	}
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "WHEN\tKIND\tNAME\tTIME\tHINTS\tSCORE\tOUTCOME")
+	for _, r := range rows {
+		score := "-"
+		if r.Score != nil {
+			score = strconv.Itoa(*r.Score)
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d\t%s\t%s\n", r.StartedAt.Local().Format("2006-01-02 15:04"), r.Kind, r.Name,
+			resultspkg.FormatElapsed(r.ElapsedSeconds), r.HintsUsed, score, r.Outcome)
+	}
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	if left > 0 {
+		fmt.Fprintf(out, "\n%d older results are not shown. List them all with: labctl results --all\n", left)
+	}
+	return nil
+}
+
 // readResults reads the history and warns on errW about any damaged lines.
 func readResults(errW io.Writer, st *resultspkg.Store) ([]resultspkg.Record, error) {
 	recs, damaged, err := st.Read()
@@ -124,7 +173,7 @@ func resultsCardCmd() *cobra.Command {
 	var output, kind, by string
 	cmd := &cobra.Command{
 		Use:   "card [name]",
-		Short: "Print a shareable card for your latest run, marked self-reported",
+		Short: "Print a card of your latest result to share",
 		Long: `Print a card for the most recent incident, challenge or scenario run, or
 the most recent run of [name], as Markdown or an SVG image. The card is made on
 this machine and nothing is uploaded. It shows the run, the time it took, the

@@ -35,7 +35,7 @@ challenge owns **the clock and the score**. That is what you are grading.
 ```bash
 kubectl config current-context      # a live lab is required; this is not hermetic
 ./bin/labctl status
-./bin/labctl learn list
+./bin/labctl path list
 ./bin/labctl challenge list
 ./bin/labctl challenge status       # no challenge active before you begin
 ```

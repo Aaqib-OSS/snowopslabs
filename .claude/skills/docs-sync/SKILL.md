@@ -21,7 +21,7 @@ directly. A change is not finished until the docs match it.
 | A platform component or chart pin | `docs/runbooks/R05-platform-components.md` |
 | Anything metrics, logs or traces | `docs/runbooks/R13-observability-pipeline.md` |
 | An API route or convention | the REST section of the relevant `docs/reference/cli/` page |
-| `install.sh`, `labctl init`, `doctor`, `bootstrap/` or a runtime under `runtimes/` | `README.md` (What you need, Install, Your first lab), `docs/getting-started/` for each OS it affects |
+| `install.sh`, `labctl start`, `doctor`, `bootstrap/` or a runtime under `runtimes/` | `README.md` (What you need, Install, Your first lab), `docs/getting-started/` for each OS it affects |
 | An error or warning a user can see | its row in `docs/troubleshooting.md`, or a new row |
 | A scenario's or fault's memory needs, or the capacity check | `docs/resources.md` |
 | A key in `config/.env.example` | its comment there, and README Configuration if users set it |

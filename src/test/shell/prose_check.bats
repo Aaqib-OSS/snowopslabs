@@ -21,7 +21,7 @@ check() {
 }
 
 @test "plain technical text passes" {
-  printf 'Run labctl init. It restarts the cluster and keeps your apps.\n' >"$WORK/plain.md"
+  printf 'Run labctl start. It restarts the cluster and keeps your apps.\n' >"$WORK/plain.md"
   check "$WORK/plain.md"
   [ "$status" -eq 0 ]
   [[ "$output" == *"no listed phrases"* ]] || false

@@ -34,10 +34,12 @@ prometheus:
     retentionSize: "2GB"
     
     # Resource requests/limits
+    # An idle lab's Prometheus uses about 280Mi, so the request leaves room on
+    # a small node; the limit covers a scenario that adds many targets.
     resources:
       requests:
         cpu: 250m
-        memory: 512Mi
+        memory: 320Mi
       limits:
         cpu: 500m
         memory: 1Gi

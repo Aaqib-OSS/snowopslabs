@@ -1,4 +1,4 @@
-$ labctl teardown
+$ labctl teardown --yes
 === Deactivating scenarios and incidents ===
 Deactivated scenarios: demo-scenario
 Deactivated incident: demo-fault

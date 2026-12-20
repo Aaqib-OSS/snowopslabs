@@ -1,6 +1,6 @@
 # RFC 0003: Opt-in anonymous usage counts
 
-**Status:** Accepted; receiver in tools/usage-receiver, labctl side in progress
+**Status:** Accepted; implemented in labctl, receiver in tools/usage-receiver
 **Author:** @sagar2395
 **Date:** 2026-12-16
 

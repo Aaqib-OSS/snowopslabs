@@ -344,9 +344,9 @@ install_docker_linux() {
   if is_wsl && [ "${SNOWOPS_NATIVE_DOCKER:-}" != "1" ] && docker_cli_missing && app="$(windows_docker_app)"; then
     echo -e "${RED}ERROR: ${app} is installed on Windows but not running.${NC}" >&2
     echo "  Start ${app}, make sure its WSL Integration is enabled for '${WSL_DISTRO_NAME:-this distro}'," >&2
-    echo "  then reopen this terminal and re-run 'labctl init'." >&2
+    echo "  then reopen this terminal and re-run 'labctl start'." >&2
     echo "  To use Docker Engine inside this distro instead, keep ${app} stopped (or uninstall it)" >&2
-    echo "  and run: SNOWOPS_NATIVE_DOCKER=1 labctl init" >&2
+    echo "  and run: SNOWOPS_NATIVE_DOCKER=1 labctl start" >&2
     exit 1
   fi
   if command -v docker &>/dev/null && is_wsl; then
@@ -405,9 +405,9 @@ install_docker_linux() {
     echo
     echo -e "${GREEN}Docker is installed and '$current_user' was added to the docker group.${NC}"
     if is_wsl; then
-      echo -e "${YELLOW}Next: run 'wsl --shutdown' in PowerShell, reopen this terminal, then re-run 'labctl init'.${NC}"
+      echo -e "${YELLOW}Next: run 'wsl --shutdown' in PowerShell, reopen this terminal, then re-run 'labctl start'.${NC}"
     else
-      echo -e "${YELLOW}Next: log out and back in (or run 'newgrp docker'), then re-run 'labctl init'.${NC}"
+      echo -e "${YELLOW}Next: log out and back in (or run 'newgrp docker'), then re-run 'labctl start'.${NC}"
     fi
     exit 1
   fi

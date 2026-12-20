@@ -40,12 +40,19 @@ The dashboard opens in a browser tab with the same incident and its guide.
 Fix it with `kubectl`, as you would at work.
 
 To get the brief again, run `labctl start`: it keeps the lab and does not
-break the app a second time. When you have fixed it, try a scenario, as in the
-[README](../../README.md#your-first-lab):
+break the app a second time. When you have fixed it, the next step is the
+`kubernetes-on-call` path, the next incidents in order:
 
 ```bash
-labctl scenario up observability-sre --deploy-prereqs
-labctl scenario verify observability-sre
+labctl path start kubernetes-on-call
+```
+
+Or try a scenario ([Scenarios](using-the-lab.md#scenarios) has three good
+first ones):
+
+```bash
+labctl scenario up env-promotion   # asks before adding what it needs
+labctl scenario verify env-promotion
 ```
 
 ## Open the dashboard
@@ -90,7 +97,7 @@ GitHub stops a codespace after it has been idle for a while (30 minutes by
 default) and keeps its disk. When you reopen it, run:
 
 ```bash
-labctl init
+labctl start
 ```
 
 It restarts the cluster and waits until it is healthy, keeping your apps and
@@ -113,7 +120,7 @@ git merge origin/stable
 | You see | Do this |
 |---|---|
 | `labctl: command not found` after the creation log has finished | Setup failed before installing labctl. Open the creation log (**Codespaces: View Creation Log** in the command palette), fix what it names, then run `sh .devcontainer/setup.sh`. |
-| `the Docker daemon is not running` | Docker was still starting when setup ran. Run `labctl init` again. |
+| `the Docker daemon is not running` | Docker was still starting when setup ran. Run `labctl start` again. |
 | A dashboard link to `*.snowops.localhost` does not open | Expected in a codespace. Forward the service with `kubectl port-forward`, as above. |
 | `labctl` is not found in a terminal opened before setup finished | Open a new terminal. |
 

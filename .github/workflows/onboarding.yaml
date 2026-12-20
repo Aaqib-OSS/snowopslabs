@@ -65,7 +65,7 @@ jobs:
         with:
           distribution: goreleaser
           version: '~> v2'
-          args: release --snapshot --clean --skip=publish
+          args: release --snapshot --clean --skip=publish,sbom,sign
           workdir: src
 
       - name: Serve the snapshot as a local release
@@ -111,7 +111,7 @@ jobs:
       - name: Tear down
         if: always()
         working-directory: /home/runner
-        run: labctl teardown || true
+        run: labctl teardown --yes || true
 
   codespaces:
     name: the Codespaces devcontainer builds the lab
@@ -138,7 +138,7 @@ jobs:
         with:
           distribution: goreleaser
           version: '~> v2'
-          args: release --snapshot --clean --skip=publish
+          args: release --snapshot --clean --skip=publish,sbom,sign
           workdir: src
 
       - name: Serve the snapshot as a local release

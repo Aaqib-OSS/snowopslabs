@@ -17,7 +17,7 @@ func trafficCmd() *cobra.Command {
 	var opts traffic.Options
 	cmd := &cobra.Command{
 		Use:   "traffic",
-		Short: "Generate synthetic load against lab apps (k6)",
+		Short: "Send test traffic to the lab's apps",
 		Long: `Runs a k6 load generator in-cluster with a selectable profile, so
 scenarios and incidents play out under realistic traffic. Watch the impact
 in Grafana next to the app's own request metrics.`,
@@ -25,7 +25,7 @@ in Grafana next to the app's own request metrics.`,
 
 	start := &cobra.Command{
 		Use:   "start",
-		Short: "Start (or restart) the traffic generator",
+		Short: "Start sending traffic",
 		Long: `Starts the k6 generator with the chosen profile. Starting while a
 run is active replaces it with the new settings.
 
@@ -55,7 +55,7 @@ its in-cluster root (/), which is access-logged. Point anywhere else with
 
 	stop := &cobra.Command{
 		Use:   "stop",
-		Short: "Stop the traffic generator and clean up",
+		Short: "Stop sending traffic",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runTrafficOperation(cmd.Context(), cmd.OutOrStdout(), "Stop traffic",
 				func(ctx context.Context, svc *trafficsvc.Service) (string, error) {
@@ -66,7 +66,7 @@ its in-cluster root (/), which is access-logged. Point anywhere else with
 
 	status := &cobra.Command{
 		Use:   "status",
-		Short: "Show traffic generator status and recent k6 output",
+		Short: "Show whether traffic is running and what it did",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runTrafficOperation(cmd.Context(), cmd.OutOrStdout(), "Traffic status",
 				func(ctx context.Context, svc *trafficsvc.Service) (string, error) {
@@ -77,7 +77,7 @@ its in-cluster root (/), which is access-logged. Point anywhere else with
 
 	profiles := &cobra.Command{
 		Use:   "profiles",
-		Short: "List available traffic profiles",
+		Short: "List the traffic profiles",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			profiles, err := traffic.Profiles(cfg.ProjectRoot)
 			if err != nil {

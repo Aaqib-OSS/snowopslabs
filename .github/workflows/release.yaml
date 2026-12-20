@@ -3,7 +3,8 @@
 # Runs when a vX.Y.Z tag is pushed, and when the Tag release workflow calls it
 # with the tag it created (a workflow's own tag push starts no workflow).
 # goreleaser builds the four supported targets (darwin/linux × amd64/arm64),
-# archives them with a checksums file, and opens a GitHub Release as a DRAFT
+# archives them with a checksums file, an SBOM per archive and a cosign
+# signature of the checksums, and opens a GitHub Release as a DRAFT
 # for the maintainer to review and publish. See RELEASING.md and
 # .goreleaser.yaml.
 name: Release
@@ -20,7 +21,7 @@ on:
         type: string
 
 permissions:
-  contents: write # create the GitHub Release and upload artifacts
+  contents: read
 
 env:
   GO_VERSION: '1.26'
@@ -28,9 +29,21 @@ env:
   NODE_VERSION: '22'
 
 jobs:
+  # The macOS suites must pass before anything is published.
+  macos-tests:
+    name: macOS tests
+    uses: ./.github/workflows/macos.yaml
+    with:
+      gates: false
+      ref: refs/tags/${{ inputs.tag || github.ref_name }}
+
   release:
     name: goreleaser
+    needs: macos-tests
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the GitHub Release and upload artifacts
+      id-token: write # keyless cosign signing of checksums.txt
     steps:
       - uses: actions/checkout@v4
         with:
@@ -59,6 +72,13 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: src/ui/package-lock.json
+
+      # syft writes the SBOMs and cosign signs checksums.txt (see
+      # src/.goreleaser.yaml); goreleaser finds both on PATH.
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Install syft
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
 
       # The module and .goreleaser.yaml live under src/ (issue #7); run
       # goreleaser from there. workdir keeps it building where go.mod is.

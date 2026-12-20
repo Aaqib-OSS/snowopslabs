@@ -10,13 +10,15 @@ import (
 
 var runtimeCmd = &cobra.Command{
 	Use:   "runtime",
-	Short: "Manage the cluster runtime",
+	Short: "Show the cluster's state",
 }
 
 var runtimeUpCmd = &cobra.Command{
-	Use:   "up",
-	Short: "Create the cluster",
+	Use:    "up",
+	Hidden: true,
+	Short:  "Create the cluster (use start)",
 	RunE: func(cmd *cobra.Command, args []string) error {
+		printMoved(cmd, "labctl start")
 		fmt.Printf("Creating %s cluster '%s'...\n", cfg.Profile, cfg.ClusterName)
 		return scriptExec.RunScript(
 			fmt.Sprintf("runtimes/%s/up.sh", cfg.Profile),
@@ -26,9 +28,11 @@ var runtimeUpCmd = &cobra.Command{
 }
 
 var runtimeDownCmd = &cobra.Command{
-	Use:   "down",
-	Short: "Destroy the cluster",
+	Use:    "down",
+	Hidden: true,
+	Short:  "Delete the cluster (use teardown)",
 	RunE: func(cmd *cobra.Command, args []string) error {
+		printMoved(cmd, "labctl teardown")
 		fmt.Printf("Destroying %s cluster...\n", cfg.Profile)
 		return scriptExec.RunScript(fmt.Sprintf("runtimes/%s/down.sh", cfg.Profile))
 	},
@@ -36,7 +40,7 @@ var runtimeDownCmd = &cobra.Command{
 
 var runtimeStatusCmd = &cobra.Command{
 	Use:   "status",
-	Short: "Show cluster status",
+	Short: "Show the cluster's state",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return scriptExec.RunCommand("kubectl", "cluster-info")
 	},

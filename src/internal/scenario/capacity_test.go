@@ -269,7 +269,7 @@ components:
 		{name: "default asks for the cluster", wantAsked: []string{"k8s"}, wantInstall: true},
 		{name: "listed targets are all asked", requires: "requires: [k8s, git-forge]\n", wantAsked: []string{"k8s", "git-forge"}, wantInstall: true},
 		{
-			name: "a target that is not ready installs nothing", readyErr: errors.New("target k8s is not ready: no API server\nBring it up with:   labctl init"),
+			name: "a target that is not ready installs nothing", readyErr: errors.New("target k8s is not ready: no API server\nBring it up with:   labctl start"),
 			wantAsked: []string{"k8s"}, wantErr: "scenario gated cannot start: target k8s is not ready",
 		},
 	}

@@ -30,7 +30,7 @@ fi
 if [ -n "$PENDING" ]; then
   count="$(printf '%s\n' "$PENDING" | wc -l | tr -d ' ')"
   echo "FAIL: $count pod(s) of $NS/$DEPLOY are Pending: no node has taken them." >&2
-  echo "  Stuck? 'labctl incident hint' walks you in." >&2
+  echo "  Stuck? '${LAB_HINT_COMMAND:-labctl incident hint}' walks you in.${LAB_HINT_COST:+ Each hint costs ${LAB_HINT_COST}% of the score.}" >&2
   exit 1
 fi
 

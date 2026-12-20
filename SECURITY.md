@@ -49,6 +49,25 @@ the same way. Treat the run log as readable by anyone
 with access to the UI. See
 [the run engine](docs/architecture/ARCHITECTURE.md#34-durable-replayable-logs).
 
+## Verify a release
+
+Each release archive has an SBOM (`<archive>.sbom.spdx.json`), and `checksums.txt`
+is signed with [cosign](https://docs.sigstore.dev/cosign/overview/) by the
+release workflow, with no long-lived key. Download `checksums.txt` and
+`checksums.txt.sigstore.json` from the release, then run:
+
+```bash
+cosign verify-blob checksums.txt \
+  --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github\.com/snowops-oss/snowopslabs/\.github/workflows/release\.yaml@refs/(heads/main|tags/v.+)$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+It prints `Verified OK` when the file was signed by the Release workflow of this
+repository. Then check an archive against it with
+`sha256sum -c --ignore-missing checksums.txt` (`shasum -a 256 -c` on macOS).
+`install.sh` checks the archive against `checksums.txt` as before.
+
 ## Supported versions
 
 Until the first stable release, only the latest `main` is supported. A formal
