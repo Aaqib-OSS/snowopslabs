@@ -24,7 +24,7 @@ cross-compile from any host:
 - `darwin/amd64`, `darwin/arm64`
 - `linux/amd64`, `linux/arm64`
 
-Builds, archives (`.tar.gz`) and a `checksums.txt` (SHA-256) are produced by
+Builds, archives (`.tar.gz`), an SBOM per archive and a `checksums.txt` (SHA-256), signed with cosign, are produced by
 [goreleaser](https://goreleaser.com) from
 [`src/.goreleaser.yaml`](src/.goreleaser.yaml). The Go module lives under `src/`
 (issue #7), so goreleaser runs from there - the CI and release workflows set the
@@ -51,6 +51,7 @@ builds a **draft** GitHub Release; you review the draft and publish it.
 
 ```bash
 make release VERSION=1.6.0        # opens the release pull request
+make release-next                 # or: release the version main is developing (1.14.0-dev gives 1.14.0)
 # CI green → merge it with "Create a merge commit" or "Rebase and merge", never squash
 gh release view v1.6.0 --web      # inspect the draft: notes, archives, checksums
 gh release edit v1.6.0 --draft=false   # publish; stable moves to v1.6.0
@@ -61,6 +62,29 @@ After publishing, the archives appear on the
 moves to the tag, and the [README install steps](README.md#install) give
 learners the new release.
 The step-by-step version follows.
+
+## The weekly release train
+
+Users get changes sooner when releases come on a known day. A minor release is
+cut every Friday, from `main`, when `main` has user-visible changes since the
+last tag.
+
+- It is cut only after the [release acceptance](docs/release-acceptance.md)
+  journey and the nightly suites pass on the commit being released.
+- A week with only docs, CI or test changes has no release.
+- A release that would carry a breaking change is not cut by the train. That
+  means a migration, a change to a public `labctl` command or flag, or a new
+  required schema field. It waits for the lead maintainer.
+- The command is `scripts/release.sh --next-minor` (or `make release-next`). It
+  reads `LAB_VERSION` on `main` and releases that version: `1.14.0-dev` gives
+  `1.14.0`. It fails if `main` is not on `X.Y.Z-dev`. It never prompts.
+- On the train, the lead maintainer's release job merges the release pull
+  request and publishes the draft once every check is green and the archives
+  are attached. Every other step is as described below.
+
+A bad release is fixed by a patch release cut from its tag, as in
+[Hotfixes](#hotfixes), so the fix reaches `stable` without waiting for the next
+Friday. The release schedule stays the lead maintainer's call.
 
 ## How `LAB_VERSION` moves
 
@@ -94,8 +118,8 @@ squash merge removes the release commit, so the workflow fails and says to run
 
    ```bash
    cd src    # goreleaser runs where go.mod and .goreleaser.yaml live
-   goreleaser release --snapshot --clean --skip=publish
-   ls dist/    # four .tar.gz archives + checksums.txt
+   goreleaser release --snapshot --clean --skip=publish,sign   # needs syft on PATH for the SBOMs
+   ls dist/    # four .tar.gz archives, their SBOMs + checksums.txt
    ```
 
 3. From a clean checkout, open the release pull request (needs `gh` signed in):
@@ -106,8 +130,8 @@ squash merge removes the release commit, so the workflow fails and says to run
 
 4. When CI is green, merge it with **Create a merge commit** or **Rebase and
    merge**, never squash. The `Tag release` workflow tags the release commit
-   and the `Release` workflow checks that `LAB_VERSION` matches the tag, runs
-   goreleaser, builds the four targets, and opens a GitHub Release **as a
+   and the `Release` workflow runs the macOS tests, checks that `LAB_VERSION`
+   matches the tag, runs goreleaser, builds the four targets, and opens a GitHub Release **as a
    draft**.
 5. Review the draft (notes, artifacts, checksums), then publish it. The
    [`Stable` workflow](.github/workflows/stable.yaml) then fast-forwards the
@@ -126,6 +150,25 @@ Reviewers can verify an artifact against the published checksums:
 sha256sum -c checksums.txt   # (shasum -a 256 -c on macOS)
 ```
 
+### Verify a release
+
+Each release archive has an SBOM (`<archive>.sbom.spdx.json`), and `checksums.txt`
+is signed with [cosign](https://docs.sigstore.dev/cosign/overview/) by the
+release workflow, with no long-lived key. Download `checksums.txt` and
+`checksums.txt.sigstore.json` from the release, then run:
+
+```bash
+cosign verify-blob checksums.txt \
+  --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github\.com/snowops-oss/snowopslabs/\.github/workflows/release\.yaml@refs/(heads/main|tags/v.+)$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+It prints `Verified OK` when the file was signed by the Release workflow of this
+repository. Then check an archive against it with
+`sha256sum -c --ignore-missing checksums.txt` (`shasum -a 256 -c` on macOS).
+`install.sh` checks the archive against `checksums.txt` as before.
+
 ## The website
 
 labs.snowops.net publishes the docs, the catalog and the release notes from
@@ -136,8 +179,6 @@ repository drives it.
 
 Deferred until after the first feedback round:
 
-- **cosign** signing of artifacts and an **SBOM** (goreleaser supports both; they
-  need signing-key and tooling setup).
 - **Container image + Helm chart** for in-cluster/team-server mode (the first
   delivery targets the local CLI).
 - **Upgrade migration testing** across released versions.

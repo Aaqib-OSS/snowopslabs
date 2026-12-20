@@ -74,6 +74,10 @@ func (g *Grader) Submit(ctx context.Context, user string) (*Submission, error) {
 	for _, gc := range gradingChecks {
 		runner := labcheck.NewRunner(g.Config, g.workload(c), gc.Dir)
 		runner.Env = append(runner.Env, gc.Env...)
+		// A failing check points at the challenge's hints, which cost score,
+		// not the incident's.
+		runner.Env = append(runner.Env, "LAB_HINT_COMMAND=labctl challenge hint",
+			fmt.Sprintf("LAB_HINT_COST=%d", c.HintCost()))
 		results = append(results, runner.Run(ctx, gc.Check))
 	}
 	passed := 0

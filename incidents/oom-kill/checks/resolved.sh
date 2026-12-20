@@ -23,7 +23,7 @@ if ! kubectl -n "$NS" rollout status "deploy/$DEPLOY" --timeout=15s >/dev/null 2
   kubectl -n "$NS" get pods -l "app.kubernetes.io/name=$DEPLOY" --no-headers \
     -o 'custom-columns=POD:.metadata.name,READY:.status.containerStatuses[0].ready,LAST-TERMINATED:.status.containerStatuses[0].lastState.terminated.reason,RESTARTS:.status.containerStatuses[0].restartCount' \
     2>/dev/null | sed 's/^/  /' >&2 || true
-  echo "  Stuck? 'labctl incident hint' walks you in." >&2
+  echo "  Stuck? '${LAB_HINT_COMMAND:-labctl incident hint}' walks you in.${LAB_HINT_COST:+ Each hint costs ${LAB_HINT_COST}% of the score.}" >&2
   exit 1
 fi
 
@@ -48,7 +48,7 @@ codes="$(kubectl -n "$NS" get pods -l "pod-template-hash=$HASH" \
 case "$reasons $codes " in
   *OOMKilled* | *" 137 "*)
     echo "FAIL: a pod in the current ReplicaSet was last terminated by the kernel (OOMKilled, or exit code 137)." >&2
-    echo "  Stuck? 'labctl incident hint' walks you in." >&2
+    echo "  Stuck? '${LAB_HINT_COMMAND:-labctl incident hint}' walks you in.${LAB_HINT_COST:+ Each hint costs ${LAB_HINT_COST}% of the score.}" >&2
     exit 1
     ;;
 esac

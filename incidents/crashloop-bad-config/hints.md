@@ -3,9 +3,9 @@
 ## Hint 1
 Users get errors on every request, so start from what should be answering them:
 `kubectl get pods -n {{.WorkloadNamespace}}` and read the STATUS and RESTARTS
-columns. In Grafana, *Pod Resources* shows the same thing over time:
-*Container restarts* and *Containers not running, by reason*. Is anything left
-serving?
+columns. Is anything left serving? (If your lab has Grafana, *Pod Resources*
+shows the same thing over time: *Container restarts* and *Containers not
+running, by reason*.)
 
 ## Hint 2
 CrashLoopBackOff only says the container keeps exiting, not why. A container

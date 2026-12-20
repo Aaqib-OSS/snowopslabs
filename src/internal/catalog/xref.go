@@ -34,6 +34,11 @@ func (c *Catalog) crossReference() {
 					c.refProblem(KindPath, p.Name, file, node, m.Action.Ref,
 						fmt.Sprintf("module %q references unknown incident %q", moduleLabel(m.Name, i), m.Action.Ref))
 				}
+			case "challenge":
+				if _, ok := c.challenges[m.Action.Ref]; !ok {
+					c.refProblem(KindPath, p.Name, file, node, m.Action.Ref,
+						fmt.Sprintf("module %q references unknown challenge %q", moduleLabel(m.Name, i), m.Action.Ref))
+				}
 			}
 		}
 	}

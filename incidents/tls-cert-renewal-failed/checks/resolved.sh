@@ -60,7 +60,7 @@ fi
 if ! openssl x509 -in "$TMP/served.crt" -noout -checkend 0 >/dev/null 2>&1; then
   echo "FAIL: the certificate served for $HOST is expired or unreadable:" >&2
   openssl x509 -in "$TMP/served.crt" -noout -enddate 2>&1 | sed 's/^/  /' >&2 || true
-  echo "  Stuck? 'labctl incident hint' walks you in." >&2
+  echo "  Stuck? '${LAB_HINT_COMMAND:-labctl incident hint}' walks you in.${LAB_HINT_COST:+ Each hint costs ${LAB_HINT_COST}% of the score.}" >&2
   exit 1
 fi
 

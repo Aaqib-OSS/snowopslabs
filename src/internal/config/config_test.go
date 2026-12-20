@@ -3,6 +3,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -884,6 +885,53 @@ func TestFindProjectRoot(t *testing.T) {
 				t.Errorf("findProjectRoot = %q, want %q", got, tt.expected)
 			}
 		})
+	}
+}
+
+// The lab RecordLab writes is the one labctl then finds from outside a clone,
+// and the first fix ErrNoLab offers is labctl get.
+func TestRecordLab(t *testing.T) {
+	lab := makeLab(t)
+	home := filepath.Join(t.TempDir(), "not-yet")
+	t.Setenv("SNOWOPS_HOME", home)
+	t.Setenv("SNOWOPS_LAB_DIR", "")
+	t.Chdir(t.TempDir())
+
+	if _, err := findProjectRoot(); !errors.Is(err, ErrNoLab) {
+		t.Fatalf("before recording: err = %v, want ErrNoLab", err)
+	}
+	if err := RecordLab(lab); err != nil {
+		t.Fatal(err)
+	}
+	got, err := findProjectRoot()
+	if err != nil || got != lab {
+		t.Fatalf("findProjectRoot = %q, %v; want the recorded %q", got, err, lab)
+	}
+	if !IsLab(lab) || IsLab(home) {
+		t.Error("IsLab does not tell a lab from another directory")
+	}
+
+	first := strings.SplitN(ErrNoLab.Error(), "\n", 4)
+	if len(first) < 3 || strings.TrimSpace(first[2]) != "labctl get" {
+		t.Errorf("ErrNoLab's first fix is not labctl get:\n%s", ErrNoLab)
+	}
+}
+
+func TestRecordLab_Unwritable(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SNOWOPS_HOME", filepath.Join(file, "home"))
+	if err := RecordLab("/lab"); err == nil || !strings.Contains(err.Error(), "creating") {
+		t.Errorf("err = %v, want the directory it could not create", err)
+	}
+	t.Setenv("SNOWOPS_HOME", t.TempDir())
+	if err := os.Mkdir(filepath.Join(os.Getenv("SNOWOPS_HOME"), "lab-dir"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecordLab("/lab"); err == nil || !strings.Contains(err.Error(), "recording the lab") {
+		t.Errorf("err = %v, want the record it could not write", err)
 	}
 }
 

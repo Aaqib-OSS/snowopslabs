@@ -82,7 +82,8 @@ func itemRunning(ctx context.Context, item capacity.Item) bool {
 }
 
 // installedPlatform lists the platform components installed beyond the
-// baseline `labctl init` sets up (ingress, metrics and Grafana).
+// ingress and the monitoring a full `labctl start` sets up, which are not
+// offered as something to remove.
 func installedPlatform(ctx context.Context) []capacity.Item {
 	items := []capacity.Item{}
 	for _, category := range reg.Categories() {

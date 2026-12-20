@@ -53,7 +53,7 @@ if [ "${observed:-0}" != "${generation:-0}" ] ||
   [ "${total:-0}" != "$desired" ] || [ "${updated:-0}" != "$desired" ] || [ "${available:-0}" != "$desired" ]; then
   echo "FAIL: the rollout of $NS/$DEPLOY has not completed: ${updated:-0} updated, ${available:-0} available, ${total:-0} total, $desired wanted." >&2
   show_pods
-  echo "  Stuck? 'labctl incident hint' walks you in." >&2
+  echo "  Stuck? '${LAB_HINT_COMMAND:-labctl incident hint}' walks you in.${LAB_HINT_COST:+ Each hint costs ${LAB_HINT_COST}% of the score.}" >&2
   exit 1
 fi
 

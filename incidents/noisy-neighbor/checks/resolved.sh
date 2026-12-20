@@ -59,7 +59,7 @@ NODE="$(kubectl -n "$NS" get pods -l "$SELECTOR" --field-selector=status.phase=R
 if [ "${CAPPED:-0}" -lt "${REPLICAS:-1}" ]; then
   echo "FAIL: only ${CAPPED} of ${REPLICAS} pod(s) in ${NS}/${DEPLOY} carry a CPU limit," >&2
   echo "  so nothing bounds what they take from ${NODE:-their node}." >&2
-  echo "  Stuck? 'labctl incident hint' walks you in." >&2
+  echo "  Stuck? '${LAB_HINT_COMMAND:-labctl incident hint}' walks you in.${LAB_HINT_COST:+ Each hint costs ${LAB_HINT_COST}% of the score.}" >&2
   exit 1
 fi
 

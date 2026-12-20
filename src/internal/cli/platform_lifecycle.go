@@ -21,7 +21,7 @@ import (
 
 var platformTeardownCmd = &cobra.Command{
 	Use:   "teardown",
-	Short: "Uninstall exactly the platform components the inventory records as installed",
+	Short: "Remove the components the lab recorded as installed",
 	Long: `Removes every component labctl recorded as installed, in reverse order,
 and reports anything it could not remove - instead of exiting 0 and hoping. Each
 uninstall is a recorded, cancellable run. Components installed outside labctl are

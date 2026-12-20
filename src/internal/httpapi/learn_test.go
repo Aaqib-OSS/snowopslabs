@@ -21,9 +21,10 @@ description: "A test path"
 modules:
   - name: step-one
     displayName: "Step One"
+    why: "Shows the cluster answers."
     action:
       type: command
-      ref: "labctl runtime up"
+      ref: "labctl start"
     check:
       name: cluster-up
       type: script
@@ -85,6 +86,18 @@ func TestHandleLearnPath_Found(t *testing.T) {
 	s.handleLearnPath(w, req)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d, body: %s", w.Code, w.Body)
+	}
+}
+
+// A module's why reaches the API, so the UI can show it.
+func TestHandleLearnPath_ModulesCarryWhy(t *testing.T) {
+	s := newLearnServer(t)
+	req := httptest.NewRequest(http.MethodGet, "/api/learn/paths/test-path", nil)
+	req = setVars(req, map[string]string{"name": "test-path"})
+	w := httptest.NewRecorder()
+	s.handleLearnPath(w, req)
+	if !strings.Contains(w.Body.String(), `"why":"Shows the cluster answers."`) {
+		t.Errorf("module has no why in the response: %s", w.Body)
 	}
 }
 

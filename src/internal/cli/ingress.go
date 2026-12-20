@@ -84,7 +84,7 @@ func ensureIngressReachable(ctx context.Context, out io.Writer) error {
 	url := cfg.IngressURL("grafana")
 	if cfg.Profile != "k3d" {
 		return fmt.Errorf("%s does not reach the lab: something else on this machine answers on port %s.\n"+
-			"Free that port, or rebuild the lab on other ports: set HTTP_PORT=8080 and HTTPS_PORT=8443 in .env, then run 'labctl reset'",
+			"Free that port, or rebuild the lab on other ports: set HTTP_PORT=8080 and HTTPS_PORT=8443 in .env, then run 'labctl reset --rebuild'",
 			url, cfg.HTTPPort)
 	}
 	fmt.Fprintf(out, "\n%s does not reach the lab: port %s on this machine answers for something else "+
@@ -95,7 +95,7 @@ func ensureIngressReachable(ctx context.Context, out io.Writer) error {
 	reloadIngress()
 	if !waitIngress(ctx, client, ingressWait) {
 		return fmt.Errorf("%s still does not reach the lab after moving it to port %s.\n"+
-			"Check the load balancer with 'docker ps --filter name=k3d-%s-serverlb', then re-run 'labctl init'",
+			"Check the load balancer with 'docker ps --filter name=k3d-%s-serverlb', then re-run 'labctl start'",
 			cfg.IngressURL("grafana"), cfg.HTTPPort, cfg.ClusterName)
 	}
 	return nil

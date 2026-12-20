@@ -9,6 +9,8 @@ import { Icon } from '../components/Icon'
 import { DockerCard } from '../components/DockerCard'
 import { useJobRunner } from '../hooks/useJobRunner'
 import type { ConfirmRequest } from '../components/ConfirmDialog'
+import { NextCard } from '../components/NextCard'
+import { labContents } from '../lib/nextStep'
 
 interface DashboardProps {
   notify: NotifyFn
@@ -65,6 +67,8 @@ export function Dashboard({ notify, liveCluster, lastStatusAt, requestConfirm }:
     .flat()
     .filter(e => e.installed)
     .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name))
+  const has = labContents(installed)
+  const lacksBaseline = !has.ingress || !has.metrics || !has.grafana
 
   return (
     <>
@@ -79,6 +83,8 @@ export function Dashboard({ notify, liveCluster, lastStatusAt, requestConfirm }:
       )}
 
       <div className="grid">
+        <NextCard notify={notify} installed={installed} nodeCount={c?.connected ? c.nodeCount : undefined} />
+
         {/* Cluster card */}
         <div className="card">
           <div className="card-header">
@@ -110,7 +116,7 @@ export function Dashboard({ notify, liveCluster, lastStatusAt, requestConfirm }:
             <div className="empty-state">
               <span className="empty-icon"><Icon name="platform" size={24} /></span>
               <div>No cluster detected.</div>
-              <div className="empty-hint">Activate a runtime (bottom left) or run <code>labctl init</code> to create one.</div>
+              <div className="empty-hint">Activate a runtime (bottom left) or run <code>labctl start</code> to create one.</div>
             </div>
           )}
         </div>
@@ -123,12 +129,18 @@ export function Dashboard({ notify, liveCluster, lastStatusAt, requestConfirm }:
             <span className="card-title">Platform Components</span>
             <Link to="/platform" className="btn btn-sm">Manage components <Icon name="arrow-right" size={14} /></Link>
           </div>
+          {platformQ.data && (
+            <div className="hint-inline lab-contents" aria-label="What's in your lab">
+              What&rsquo;s in your lab: ingress {has.ingress ? 'yes' : 'no'} · metrics {has.metrics ? 'yes' : 'no'} · Grafana {has.grafana ? 'yes' : 'no'}
+            </div>
+          )}
           {installed.length === 0 ? (
             <div className="empty-state">
               <span className="empty-icon"><Icon name="platform" size={24} /></span>
               <div>No platform components installed.</div>
               <div className="empty-hint">
-                Install the baseline below (ingress + metrics + Grafana), or add components in the <Link to="/platform">Platform tab</Link>.
+                <code>labctl start</code> builds the cluster with ingress only. Scenarios add metrics and Grafana when they need them,
+                or add them below, or pick components in the <Link to="/platform">Platform tab</Link>.
               </div>
             </div>
           ) : (
@@ -145,14 +157,16 @@ export function Dashboard({ notify, liveCluster, lastStatusAt, requestConfirm }:
             </div>
           )}
           <div className="card-footer">
-            <button
-              className="btn btn-primary"
-              disabled={busy['platform']}
-              title="Installs the slim baseline: ingress + metrics + Grafana. Add anything else in the Platform tab."
-              onClick={() => run('platform', 'Install baseline', () => api.platformUp(), () => load())}
-            >
-              {busy['platform'] ? 'Working…' : (<><Icon name="plus" size={15} />Install baseline</>)}
-            </button>
+            {lacksBaseline && (
+              <button
+                className="btn btn-primary"
+                disabled={busy['platform']}
+                title="What labctl start --full installs. labctl start builds only the cluster and ingress; scenarios add metrics and Grafana when they need them."
+                onClick={() => run('platform', 'Install ingress, metrics and Grafana', () => api.platformUp(), () => load())}
+              >
+                {busy['platform'] ? 'Working…' : (<><Icon name="plus" size={15} />Install ingress, metrics and Grafana</>)}
+              </button>
+            )}
             <Link to="/platform" className="btn">Manage all components</Link>
           </div>
         </div>

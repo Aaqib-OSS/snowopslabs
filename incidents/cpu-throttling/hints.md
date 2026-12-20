@@ -1,11 +1,13 @@
 # Hints: cpu-throttling
 
 ## Hint 1
-Nothing is broken, it is slow, so look at time rather than errors. In Grafana,
-*Application Request Metrics* → *Latency percentiles*: compare p99 with p50.
-A healthy app that is slow for 1% of requests is waiting for something. Then
-rule out the obvious: `kubectl get pods -n {{.WorkloadNamespace}}` (restarts?)
-and `kubectl top nodes` (a busy node?).
+Nothing is broken, it is slow, so look at time and resources rather than
+errors. Rule out the obvious first: `kubectl get pods -n {{.WorkloadNamespace}}`
+(restarts?) and `kubectl top nodes` (a busy node?). Then ask what the app is
+waiting for: a healthy app that is slow for some requests is waiting on
+something, and its own CPU is the first suspect. (If your lab has Grafana,
+*Application Request Metrics* → *Latency percentiles* shows it: compare p99
+with p50.)
 
 ## Hint 2
 `kubectl top pod -n {{.WorkloadNamespace}}` shows how much CPU each pod uses.

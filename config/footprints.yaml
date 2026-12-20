@@ -7,9 +7,10 @@
 # measured. Re-measure with scripts/measure-footprints.sh when a scenario,
 # chart or version changes.
 
-# The cluster (server + one agent) with the platform `labctl init` installs:
-# Traefik, kube-prometheus-stack and Grafana.
-baseline: 1900
+# The cluster (server + one agent) with Traefik: the lab `labctl start` and
+# `labctl init --lean` build. Monitoring is counted below, under platform, so a
+# lean lab is not charged for what it does not run.
+baseline: 850
 
 # Each agent node beyond the first, idle with the lab's DaemonSets.
 agent: 600
@@ -25,6 +26,11 @@ releases:
 
 # Platform components, by category/provider (or bare category).
 platform:
+  # Measured 2026-12-20 on a lean lab. Metrics is the node containers' rise;
+  # Grafana's rise (about 1000) is mostly page cache from unpacking its image,
+  # so its value is the pod's working set, rounded up.
+  monitoring/metrics: 650
+  monitoring/grafana: 600
   data/kafka: 1200
   data/postgres: 300  # estimate
   gitops/argocd: 350

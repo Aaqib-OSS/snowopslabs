@@ -75,9 +75,9 @@ if kind get clusters 2>/dev/null | grep -qx "$CLUSTER_NAME"; then
   waited=0
   until kind_reachable; do
     if [ "$waited" -ge "$REACHABLE_WAIT" ]; then
-      # The cluster holds the user's lab, so it is left in place; 'labctl reset' rebuilds it.
+      # The cluster holds the user's lab, so it is left in place; 'labctl reset --rebuild' rebuilds it.
       echo "ERROR: cluster '$CLUSTER_NAME' exists but its API server is not answering." >&2
-      echo "  To rebuild the lab from scratch (this loses its apps and scenarios): labctl reset" >&2
+      echo "  To rebuild the lab from scratch (this loses its apps and scenarios): labctl reset --rebuild" >&2
       exit 1
     fi
     sleep 5
@@ -91,7 +91,7 @@ fi
 
 if name_used_by k3d "$CLUSTER_NAME"; then
   echo "ERROR: a k3d cluster named '$CLUSTER_NAME' already exists on this machine." >&2
-  echo "  Lab names are unique per machine. Set CLUSTER_NAME to another name in .env (kind's default is snowops-kind), then 'labctl init'." >&2
+  echo "  Lab names are unique per machine. Set CLUSTER_NAME to another name in .env (kind's default is snowops-kind), then 'labctl start'." >&2
   exit 1
 fi
 

@@ -22,7 +22,7 @@ var (
 
 var usersCmd = &cobra.Command{
 	Use:   "users",
-	Short: "Manage API/UI users for team mode (requires LABCTL_AUTH=true to take effect)",
+	Short: "Manage UI and API users for a team (needs LABCTL_AUTH=true)",
 	Long: `Manage the static users file (~/.snowops/state/<cluster>/users.yaml) used when authentication
 is enabled (LABCTL_AUTH=true). Passwords are stored as PBKDF2-HMAC-SHA256
 hashes - never in plain text.
@@ -74,7 +74,7 @@ var usersAddCmd = &cobra.Command{
 
 var usersListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List users and their roles (never prints password hashes)",
+	Short: "List users and their roles",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		path := auth.DefaultUsersPath(cfg.StateDir)

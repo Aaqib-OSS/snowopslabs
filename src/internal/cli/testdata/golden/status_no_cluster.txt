@@ -4,4 +4,4 @@ $ labctl status
   Status:   NO CLUSTER (no kubectl context is set)
   Profile:  k3d
 
-Create the lab with: labctl init
+Create the lab and get a first incident with: labctl start

@@ -704,3 +704,28 @@ func TestActivationOutputResolvesAuthorText(t *testing.T) {
 		}
 	}
 }
+
+// A scenario that has just started shows its first tips and points to the
+// rest, instead of a wall of text before the learner has done anything.
+func TestPrintExploreHints_ShowsTheFirstTipsAndPointsToTheRest(t *testing.T) {
+	e := &Engine{}
+	var out bytes.Buffer
+	e.SetOutput(&out)
+	tips := []string{"one", "two", "three", "four", "five"}
+	e.printExploreHints(&Scenario{Name: "many-tips", Explore: Explore{Tips: tips}})
+	got := out.String()
+	for _, want := range []string{"- one", "- two", "- three", "2 more: labctl scenario info many-tips"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("expected %q in output:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "- four") {
+		t.Errorf("printed more than %d tips:\n%s", startTips, got)
+	}
+
+	out.Reset()
+	e.printExploreHints(&Scenario{Name: "few-tips", Explore: Explore{Tips: tips[:2]}})
+	if strings.Contains(out.String(), "more:") {
+		t.Errorf("pointed to more tips when all were shown:\n%s", out.String())
+	}
+}

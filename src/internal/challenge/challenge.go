@@ -354,6 +354,15 @@ func (e *Engine) RecordHint() error {
 	return e.saveActive(run)
 }
 
+// HintCost is the percentage of the score each hint takes: the challenge's
+// hintPenalty, or 5 when it sets none.
+func (c *Challenge) HintCost() int {
+	if c.HintPenalty == 0 {
+		return 5
+	}
+	return c.HintPenalty
+}
+
 // Attempt scores the active run without recording or ending it, so a learner
 // can fix the failing checks and submit again. The clock keeps running, so
 // each retry costs time.
@@ -471,10 +480,7 @@ func computeScore(c *Challenge, elapsed time.Duration, hintsUsed, passed, total 
 	}
 
 	base := 100
-	penalty := c.HintPenalty
-	if penalty == 0 {
-		penalty = 5
-	}
+	penalty := c.HintCost()
 	hintDeduction := hintsUsed * penalty
 
 	timePenalty := 0

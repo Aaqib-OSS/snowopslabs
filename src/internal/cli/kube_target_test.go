@@ -115,7 +115,7 @@ func TestLabKubeconfig_MissingContext(t *testing.T) {
 
 			r := l.run(tt.args...)
 
-			warned := strings.Contains(r.stderr, `kubectl has no context "k3d-clitest"`) && strings.Contains(r.stderr, "labctl init")
+			warned := strings.Contains(r.stderr, `kubectl has no context "k3d-clitest"`) && strings.Contains(r.stderr, "labctl start")
 			if warned != tt.wantWarning {
 				t.Errorf("warned = %v, want %v\nstderr:\n%s", warned, tt.wantWarning, r.stderr)
 			}

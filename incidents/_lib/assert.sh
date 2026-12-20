@@ -49,7 +49,7 @@ assert_workload_healthy() {
     kubectl -n "$ns" get pods -l "app.kubernetes.io/name=$deploy" --no-headers \
       -o 'custom-columns=POD:.metadata.name,READY:.status.containerStatuses[0].ready,REASON:.status.containerStatuses[0].state.waiting.reason,RESTARTS:.status.containerStatuses[0].restartCount' \
       2>/dev/null | sed 's/^/  /' >&2 || true
-    echo "  Stuck? 'labctl incident hint' walks you in." >&2
+    echo "  Stuck? '${LAB_HINT_COMMAND:-labctl incident hint}' walks you in.${LAB_HINT_COST:+ Each hint costs ${LAB_HINT_COST}% of the score.}" >&2
     return 1
   fi
 

@@ -8,10 +8,13 @@ response) with machine-verifiable completion checks at every step.
 
 | Path | Modules | Level | Time | What it covers |
 |------|---------|-------|------|----------------|
-| `kubernetes-foundations` | 4 | beginner | 45m | Cluster up, deploy an app with Helm, enable observability, then diagnose and hand-fix a real fault |
+| `kubernetes-foundations` | 4 | beginner | 45m | Cluster up, deploy an app with Helm, enable observability, then diagnose and hand-fix a real incident |
+| `kubernetes-on-call` | 10 | beginner to advanced | 155m | Nine incidents that page an on-call engineer most, beginner first, then the timed `on-call-shift` challenge. Each step passes when you fixed it yourself |
 
-Written for someone starting from no cluster. On a lab that is already running,
-the first two modules pass immediately - that is expected, and the path says so.
+`kubernetes-foundations` is written for someone starting from no cluster. On a
+lab that is already running, its first two modules pass immediately - that is
+expected, and the path says so. `kubernetes-on-call` is the next step after
+your first fix: `labctl learn start kubernetes-on-call`.
 
 ## Directory layout
 
@@ -37,10 +40,11 @@ minutes: 45                      # informational; estimatedMinutes is accepted a
 modules:
   - name: init-cluster           # unique within the path
     displayName: "Start the cluster"
+    why: "Get a cluster to practise on."   # optional; one plain sentence on what the step teaches
     intro: intros/01-init-cluster.md   # optional; relative path
     action:
-      type: command              # command | scenario | incident
-      ref: "labctl runtime up"   # what the learner must do
+      type: command              # command | scenario | incident | challenge
+      ref: "labctl start"   # what the learner must do
     check:
       name: cluster-reachable
       type: script               # http | script | promql
@@ -54,7 +58,8 @@ modules:
 |------|-----------|
 | `command` | A shell command for the learner to run (shown verbatim) |
 | `scenario` | A scenario name; the learner runs `labctl scenario up <ref>` |
-| `incident` | A fault name; the learner runs `labctl incident inject <ref>` and resolves it |
+| `incident` | An incident name; the learner runs `labctl incident inject <ref>` and resolves it |
+| `challenge` | A challenge name; the learner runs `labctl challenge start <ref>`. `labctl validate` fails when the challenge does not exist |
 
 ### check.type values
 
@@ -93,7 +98,7 @@ a draft.
 1. Checks must be idempotent and exit 0 only when the module's objective is
    truly complete (not just "the lab is up").
 2. Intro files must live inside the path directory, no `..` or absolute paths.
-3. Action refs must name real scenarios or faults (names validated at load time
+3. Action refs must name real scenarios or incidents (names validated at load time
    by the scenario/incident engines when the module is run).
 4. Keep paths self-contained: do not depend on external URLs or credentials
    that won't be present on every lab machine.

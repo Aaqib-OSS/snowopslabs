@@ -42,18 +42,21 @@ func TestPrintUnreachable(t *testing.T) {
 	oldCfg := cfg
 	t.Cleanup(func() { cfg = oldCfg })
 	cfg = &config.Config{Profile: "k3d"}
+	savedHint := dockerStartHint
+	t.Cleanup(func() { dockerStartHint = savedHint })
+	dockerStartHint = func() string { return "open -a Docker" }
 
 	tests := []struct {
 		name     string
 		info     *k8s.ClusterInfo
 		expected []string
 	}{
-		{name: "no context", info: &k8s.ClusterInfo{}, expected: []string{"NO CLUSTER", "labctl init"}},
+		{name: "no context", info: &k8s.ClusterInfo{}, expected: []string{"NO CLUSTER", "labctl start"}},
 		{name: "no info", info: nil, expected: []string{"NO CLUSTER"}},
 		{
 			name:     "configured but not answering",
 			info:     &k8s.ClusterInfo{Context: "k3d-snowops", Error: "connection refused"},
-			expected: []string{"UNREACHABLE (connection refused)", "k3d-snowops", "labctl doctor", "labctl init"},
+			expected: []string{"UNREACHABLE (connection refused)", "k3d-snowops", "labctl doctor", "labctl start", "Start Docker with: open -a Docker"},
 		},
 	}
 	for _, tt := range tests {
@@ -86,7 +89,7 @@ func TestStatus(t *testing.T) {
 		{"no cluster was ever created", func(l *terminal) {
 			l.Stub(l.t, "kubectl", "#!/bin/sh\necho 'error: current-context is not set' >&2\nexit 1\n")
 		},
-			"status_no_cluster", []string{"NO CLUSTER (no kubectl context is set)", "Create the lab with: labctl init"}},
+			"status_no_cluster", []string{"NO CLUSTER (no kubectl context is set)", "Create the lab and get a first incident with: labctl start"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -157,3 +160,36 @@ case "$*" in
     printf 'k3d-clitest-serverlb\nk3d-clitest-agent-0\nk3d-clitest-server-0\n' ;;
   *"cat /proc/sys/fs/inotify/max_user_instances") echo 128 ;;
 `
+
+// status says which of the cluster, ingress, metrics and Grafana the lab has,
+// and on a lab that lacks some, how a scenario adds them.
+func TestStatus_SaysWhatTheLabHas(t *testing.T) {
+	tests := []struct {
+		name      string
+		installed []string
+		want      []string
+		notWant   []string
+	}{
+		{"a small lab", []string{"ingress"},
+			[]string{"This lab has: cluster, ingress.", "Not installed: metrics, Grafana.", "labctl scenario up <name>"}, nil},
+		{"the full lab", []string{"ingress", "monitoring/metrics", "monitoring/grafana"},
+			[]string{"This lab has: cluster, ingress, metrics, Grafana."}, []string{"Not installed"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newTerminal(t)
+			stubInstalled(t, tt.installed...)
+			r := l.mustRun("status")
+			for _, w := range tt.want {
+				if !strings.Contains(r.stdout, w) {
+					t.Errorf("status does not say %q:\n%s", w, r.stdout)
+				}
+			}
+			for _, w := range tt.notWant {
+				if strings.Contains(r.stdout, w) {
+					t.Errorf("status says %q:\n%s", w, r.stdout)
+				}
+			}
+		})
+	}
+}

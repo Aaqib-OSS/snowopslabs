@@ -119,7 +119,7 @@ RESOLVE="$(env_value UPSTREAM_RESOLVE .value)"
 if [ "$RESOLVE" = once ] && [ "$CLUSTER_IP" = None ]; then
   echo "FAIL: requests work now, but $NS/$DEPLOY looks up $HOST once, at start, and the name gives out pod IPs." >&2
   echo "  It breaks again the next time the upstream's pod is replaced. Make it look the name up on every request, or call a Service with a stable IP." >&2
-  echo "  Stuck? 'labctl incident hint' walks you in." >&2
+  echo "  Stuck? '${LAB_HINT_COMMAND:-labctl incident hint}' walks you in.${LAB_HINT_COST:+ Each hint costs ${LAB_HINT_COST}% of the score.}" >&2
   exit 1
 fi
 

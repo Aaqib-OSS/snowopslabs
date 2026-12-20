@@ -139,7 +139,7 @@ describe('Incidents view', () => {
       state: 'passes',
       status: { resolved: true, check: { name: 'rollout-healthy', pass: true } },
       banner: /Detection check rollout-healthy passes - resolved\./,
-      toast: ['success', 'Detection check passes', 'The fault is resolved - nice work.'],
+      toast: ['success', 'Detection check passes', 'The incident is resolved - nice work.'],
     },
     {
       state: 'still fails',

@@ -75,17 +75,19 @@ func (c Check) problem() string {
 
 // Action declares how the learner should complete the module.
 type Action struct {
-	Type string `yaml:"type" json:"type"` // command | scenario | incident
-	Ref  string `yaml:"ref" json:"ref"`   // the command, scenario name, or fault name
+	Type string `yaml:"type" json:"type"` // command | scenario | incident | challenge
+	Ref  string `yaml:"ref" json:"ref"`   // the command, or the scenario, incident or challenge name
 }
 
 // Module is one step in a learning path.
 type Module struct {
 	Name        string `yaml:"name"`
 	DisplayName string `yaml:"displayName"`
-	Intro       string `yaml:"intro"` // relative path to markdown file
-	Action      Action `yaml:"action"`
-	Check       Check  `yaml:"check"`
+	// Why is one plain sentence on what the step teaches.
+	Why    string `yaml:"why,omitempty"`
+	Intro  string `yaml:"intro"` // relative path to markdown file
+	Action Action `yaml:"action"`
+	Check  Check  `yaml:"check"`
 }
 
 // Path is the top-level learning path schema.
@@ -296,7 +298,7 @@ func (e *Engine) loadFrom(name, dir string) (*Path, error) {
 type notFoundError struct{ name string }
 
 func (e *notFoundError) Error() string {
-	return fmt.Sprintf("learning path %q not found (see 'labctl learn list')", e.name)
+	return fmt.Sprintf("learning path %q not found (see 'labctl path list')", e.name)
 }
 
 func (e *notFoundError) Is(target error) bool { return target == fs.ErrNotExist }

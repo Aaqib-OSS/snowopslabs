@@ -10,7 +10,7 @@ Two problems surfaced while auditing the platform's Helm usage.
 **Unpinned charts.** Eight components ran `helm upgrade --install` with no
 `--version`: ingress-nginx, traefik, kube-prometheus-stack, grafana, loki,
 tempo, argo-cd, chaos-mesh, kyverno and cert-manager. Helm resolves that to
-whatever is newest in the repo index at that moment, so two `labctl init` runs a
+whatever is newest in the repo index at that moment, so two `labctl start` runs a
 week apart produce different clusters. A lab that "worked last week" cannot be
 reproduced, and a scenario that breaks cannot be attributed to a change we made.
 

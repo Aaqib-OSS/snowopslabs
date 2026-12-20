@@ -25,11 +25,11 @@ func TestContentStartsOnlyWhenTargetsAreReady(t *testing.T) {
 		{name: "scenario up with the cluster ready", args: []string{"scenario", "up", "drill"}, statusSh: "#!/usr/bin/env bash\nexit 0\n", wantSetup: true},
 		{
 			name: "scenario up with the cluster down", args: []string{"scenario", "up", "drill"}, statusSh: down,
-			wantErr: []string{"scenario drill cannot start", "target k8s is not ready: the API server of 'clitest' is not answering", "labctl init"},
+			wantErr: []string{"scenario drill cannot start", "target k8s is not ready: the API server of 'clitest' is not answering", "labctl start"},
 		},
 		{
 			name: "incident inject with the cluster down", args: []string{"incident", "inject", labtest.Fault}, statusSh: down,
-			wantErr: []string{"target k8s is not ready", "labctl init"},
+			wantErr: []string{"target k8s is not ready", "labctl start"},
 		},
 	}
 	for _, tt := range tests {

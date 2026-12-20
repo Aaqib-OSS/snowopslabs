@@ -7,7 +7,9 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -51,8 +53,19 @@ var (
 
 var rootCmd = &cobra.Command{
 	Use:   "labctl",
-	Short: "SnowOps Labs - platform engineering simulator control plane",
-	Long:  `labctl is the CLI, web UI, and API for SnowOps Labs, a Kubernetes platform engineering simulator.`,
+	Short: "SnowOps Labs - the platform engineering simulator",
+	Long: `labctl runs SnowOps Labs, the platform engineering simulator: a local lab you
+break and fix, starting with Kubernetes. New here? Run: labctl start
+
+An incident breaks the lab and you fix it. A scenario is a setup you build and
+get graded on. A challenge is a timed incident, scored.`,
+	// With no command, labctl prints a short screen with the first command
+	// to run instead of the full help.
+	Args: cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, _ []string) error {
+		printWelcome(cmd.OutOrStdout())
+		return nil
+	},
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		// Arguments and flags are valid by the time this runs, so an error
 		// from here on is a runtime failure (a helm error, a failing check)
@@ -75,6 +88,13 @@ var rootCmd = &cobra.Command{
 		slog.Debug("loading config", "projectDir", projectDir)
 		var err error
 		cfg, err = config.Load(projectDir)
+		if errors.Is(err, config.ErrNoLab) && cmd == startCmd {
+			// start is the first command a newcomer runs, so it offers to
+			// download the lab instead of failing.
+			if err = offerLab(cmd); err == nil {
+				cfg, err = config.Load(projectDir)
+			}
+		}
 		if err != nil {
 			return fmt.Errorf("loading config: %w", err)
 		}
@@ -235,7 +255,7 @@ func rebindTo(app string) error {
 func pinsWorkload(cmd *cobra.Command) bool {
 	for c := cmd; c != nil; c = c.Parent() {
 		switch c.Name() {
-		case "challenge", "learn":
+		case "challenge", "path":
 			return true
 		}
 	}
@@ -245,58 +265,131 @@ func pinsWorkload(cmd *cobra.Command) bool {
 // skipSharedInit reports whether a command runs without the setup in
 // PersistentPreRunE (config, scriptExec and the engines). These commands
 // diagnose a broken environment (doctor), need no config (help, completion,
-// validate), or operate directly on the run store.
+// validate, labctl on its own), download the lab (get), or operate directly on
+// the run store.
 //
 // Run-store commands are skipped only under `runs`: other commands
 // with those names, such as `scenario list`, need the engines.
 func skipSharedInit(cmd *cobra.Command) bool {
+	if cmd.Use == "labctl" {
+		return true // the no-argument screen
+	}
 	switch cmd.Name() {
-	case "completion", "help", "doctor", "runs", "validate":
+	case "completion", "help", "doctor", "runs", "validate", "get":
 		return true
 	case "list", "logs", "cancel", "recover":
 		p := cmd.Parent()
 		return p != nil && p.Name() == "runs"
+	case "usage":
+		return true
+	case "on", "off", "status", "show":
+		// The usage counts need only the home directory, so they work
+		// before there is a lab.
+		p := cmd.Parent()
+		return p != nil && p.Name() == "usage"
 	}
 	return false
+}
+
+// helpGroup is one heading of `labctl --help` and the commands under it, in
+// the order they are listed.
+type helpGroup struct {
+	id       string
+	title    string
+	commands []string
 }
 
 // Command group IDs, in the order `labctl --help` lists them. cobra prints
 // help, completion and the version flag outside every group.
 const (
-	groupLearn  = "learn"
-	groupLab    = "lab"
-	groupAuthor = "author"
-	groupTeam   = "team"
+	groupStart    = "start"
+	groupLab      = "lab"
+	groupGameDay  = "gameday"
+	groupAdvanced = "advanced"
+	groupAuthor   = "author"
 )
 
-// commandGroups assigns every top-level command to its help group.
-var commandGroups = map[string]string{
-	"start": groupLearn, "open-link": groupLearn, "learn": groupLearn, "challenge": groupLearn, "incident": groupLearn, "scenario": groupLearn, "results": groupLearn,
-	"init": groupLab, "reset": groupLab, "teardown": groupLab, "setup-tools": groupLab, "status": groupLab,
-	"ui": groupLab, "doctor": groupLab, "check": groupLab, "lab": groupLab, "runtime": groupLab,
-	"platform": groupLab, "service": groupLab, "app": groupLab, "hosts": groupLab, "traffic": groupLab,
-	"compare": groupLab, "runs": groupLab,
-	"validate": groupAuthor,
-	"users":    groupTeam,
+// helpGroups is the first screen of `labctl --help`: what a newcomer needs
+// first, then the lab's day-to-day commands, then the rest.
+var helpGroups = []helpGroup{
+	{groupStart, "Start here:", []string{"start", "incident", "scenario", "path", "ui", "doctor", "status"}},
+	{groupLab, "Your lab:", []string{"reset", "teardown", "results", "app", "traffic", "get", "usage"}},
+	{groupGameDay, "Game days:", []string{"challenge", "users"}},
+	{groupAdvanced, "Advanced:", []string{"lab", "runtime", "platform", "service", "hosts", "setup-tools", "compare", "runs"}},
+	{groupAuthor, "Author:", []string{"validate"}},
 }
 
-// groupCommands adds the help groups to root and puts each top-level command in
-// its group. A command missing from commandGroups stays under "Additional
-// Commands", which TestCommandGroups rejects.
-func groupCommands(root *cobra.Command) {
-	if !root.ContainsGroup(groupLearn) {
-		root.AddGroup(
-			&cobra.Group{ID: groupLearn, Title: "Learn:"},
-			&cobra.Group{ID: groupLab, Title: "Lab:"},
-			&cobra.Group{ID: groupAuthor, Title: "Author:"},
-			&cobra.Group{ID: groupTeam, Title: "Team:"},
-		)
+// commandGroups assigns every top-level command to its help group.
+var commandGroups = func() map[string]string {
+	m := map[string]string{}
+	for _, g := range helpGroups {
+		for _, name := range g.commands {
+			m[name] = g.id
+		}
 	}
-	for _, c := range root.Commands() {
+	return m
+}()
+
+// hiddenCommands work as usual but are left out of the help: they are run
+// for the user (open-link, by the snowops:// link handler) or have been
+// replaced and print the command to use instead (init, check).
+var hiddenCommands = map[string]bool{"open-link": true, "init": true, "check": true}
+
+// groupCommands adds the help groups to root, puts each top-level command in
+// its group and lists the commands in the order of helpGroups. A command
+// missing from commandGroups stays under "Additional Commands", which
+// TestCommandGroups rejects.
+func groupCommands(root *cobra.Command) {
+	if !root.ContainsGroup(groupStart) {
+		for _, g := range helpGroups {
+			root.AddGroup(&cobra.Group{ID: g.id, Title: g.title})
+		}
+	}
+	useHelpFlags(root)
+	// Keep the order the groups are written in, not alphabetical.
+	cobra.EnableCommandSorting = false
+	existing := root.Commands()
+	root.ResetCommands()
+	rank := map[string]int{}
+	for _, g := range helpGroups {
+		for _, name := range g.commands {
+			rank[name] = len(rank) + 1
+		}
+	}
+	slices.SortStableFunc(existing, func(a, b *cobra.Command) int { return rank[a.Name()] - rank[b.Name()] })
+	root.AddCommand(existing...)
+	for _, c := range existing {
 		if id, ok := commandGroups[c.Name()]; ok {
 			c.GroupID = id
 		}
+		c.Hidden = c.Hidden || hiddenCommands[c.Name()]
 	}
+}
+
+// welcomeCommands are the commands the no-argument screen lists.
+var welcomeCommands = []nextStep{
+	{"labctl start", "build a lab and get your first incident"},
+	{"labctl incident status", "check whether your fix worked"},
+	{"labctl incident hint", "a hint when you are stuck"},
+	{"labctl scenario list", "scenarios to build and get graded on"},
+	{"labctl ui", "the lab in your browser"},
+	{"labctl status", "what the lab has and whether it is healthy"},
+}
+
+// printWelcome is what `labctl` with no command prints: what it is, the one
+// command to start with, the most used ones and where the rest are.
+func printWelcome(out io.Writer) {
+	fmt.Fprintln(out, "labctl runs SnowOps Labs, the platform engineering simulator: break a lab, then fix it.")
+	fmt.Fprintln(out, "\nNew here? Run: labctl start")
+	fmt.Fprintln(out, "\nMost used:")
+	width := 0
+	for _, c := range welcomeCommands {
+		width = max(width, len(c.command))
+	}
+	for _, c := range welcomeCommands {
+		fmt.Fprintf(out, "  %-*s   %s\n", width, c.command, c.why)
+	}
+	fmt.Fprintln(out, "\nRun labctl help for everything.")
 }
 
 // SetVersion sets the version `labctl --version` prints. An empty v becomes
@@ -439,8 +532,9 @@ func withUserBin(path, dir string) string {
 
 func init() {
 	rootCmd.PersistentFlags().StringVar(&projectDir, "project-dir", "", "project root directory (auto-detected if not set)")
+	_ = rootCmd.PersistentFlags().MarkHidden("project-dir") // only fails for a flag that is not defined
 	rootCmd.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, "enable debug-level logging (config load, script exec, API calls)")
-	rootCmd.PersistentFlags().StringVar(&appOverride, "app", "", "application to bind scenarios and faults to for this command (default: APP_NAME)")
+	rootCmd.PersistentFlags().StringVar(&appOverride, "app", "", "the app to run this command against (default: APP_NAME)")
 
 	rootCmd.AddCommand(learnCmd())
 	rootCmd.AddCommand(challengeCmd())

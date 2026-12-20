@@ -31,3 +31,6 @@ See [`0000-template.md`](0000-template.md).
   user turns them on, asked once in a terminal, a fixed list of fields that
   `labctl usage show` prints, no install ID, and nothing sent or delayed when
   the receiver is down. **Planned**: not implemented yet.
+- [One lifecycle](0004-one-lifecycle.md): `start` builds, `reset` clears and keeps
+  the cluster, `reset --rebuild` and `teardown` delete it, `doctor` checks it.
+  The older commands stay hidden for one release and print the command to use.

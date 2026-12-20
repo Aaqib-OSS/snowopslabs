@@ -1425,6 +1425,9 @@ func (e *Engine) markInactive(name string) {
 	_ = os.Remove(filepath.Join(e.stateDir(), name+".active"))
 }
 
+// startTips is how many of a scenario's tips `scenario up` prints.
+const startTips = 3
+
 func (e *Engine) printExploreHints(s *Scenario) {
 	if len(s.Explore.URLs) == 0 && len(s.Explore.Commands) == 0 && len(s.Explore.Tips) == 0 {
 		return
@@ -1449,9 +1452,18 @@ func (e *Engine) printExploreHints(s *Scenario) {
 	}
 
 	if len(s.Explore.Tips) > 0 {
+		// A scenario that has just started needs a few tips, not all of them:
+		// the rest wait in `labctl scenario info`.
 		fmt.Fprintln(e.output(), "\nTips:")
-		for _, t := range s.Explore.Tips {
+		shown := s.Explore.Tips
+		if len(shown) > startTips {
+			shown = shown[:startTips]
+		}
+		for _, t := range shown {
 			fmt.Fprintf(e.output(), "  - %s\n", display.Content(e.resolveTemplate(t), e.ProjectRoot, e.StateRoot))
+		}
+		if more := len(s.Explore.Tips) - len(shown); more > 0 {
+			fmt.Fprintf(e.output(), "  %d more: labctl scenario info %s\n", more, s.Name)
 		}
 	}
 

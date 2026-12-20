@@ -135,7 +135,7 @@ and a `target:` that the item does not list in `requires`, with the file and
 line of the name. `scenario up`, `incident inject` and `challenge start` check
 that each required target is ready before they change anything. When one is
 not, they stop and say which, why, and what to run: for `k8s` that is
-`labctl init`. A run that uses a target receives that target's outputs in its
+`labctl start`. A run that uses a target receives that target's outputs in its
 environment; for `k8s` that is `KUBECONFIG` (the lab's own) and the ingress
 ports and domain, as in
 [the runtime contract](../../runtimes/README.md#the-outputs-file).
@@ -472,7 +472,7 @@ requirements:
 |---|---|
 | `memory` | A Kubernetes quantity (`300Mi`, `1.5Gi`) for the workloads that belong to this scenario alone. Leave out the Helm releases it installs, the platform components it lists and its apps: those have measured footprints in `config/footprints.yaml` and are counted once however many active scenarios share them. |
 | `cpus` | Fewer Docker CPUs only warns; the scenario runs slowly. |
-| `agents` | k3d adds the missing agent nodes when the scenario starts, if memory allows, and removes them when it goes down and nothing active needs them. kind cannot add nodes to a running cluster, so the activation stops and asks for `AGENTS=<n>` and `labctl reset`. |
+| `agents` | k3d adds the missing agent nodes when the scenario starts, if memory allows, and removes them when it goes down and nothing active needs them. kind cannot add nodes to a running cluster, so the activation stops and asks for `AGENTS=<n>` and `labctl reset --rebuild`. |
 | `exclusive` | For a drill that changes the cluster itself, such as replacing its nodes. Nothing else may be active while it is, and it cannot start while anything else is. |
 
 Before a scenario (or a fault, which takes the same `requirements` in
@@ -836,7 +836,7 @@ separator. Each root may hold any of `scenarios/`, `incidents/`, `learn/` and
 - External content works with every command, the web UI and the API exactly
   like in-repo content: `scenario up`, `incident inject`, `challenge start`,
   `learn start` and the rest. Their scripts run from their own root.
-- External scenarios show their root in the SOURCE column of `scenario list`,
+- External scenarios show their root under the table of `scenario list`,
   in the `source` field of `scenario list -o json` and `GET /api/v2/scenarios`,
   and as an External badge in the web UI.
 - **The repository wins name collisions, then earlier roots.** A colliding

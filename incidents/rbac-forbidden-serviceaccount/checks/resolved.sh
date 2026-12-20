@@ -54,7 +54,7 @@ case "$missing" in
   "") ;;
   "get pods, list pods, watch pods, list services")
     echo "FAIL: the pod reporter in $OPS_NS is still not reporting on $NS." >&2
-    echo "  Stuck? 'labctl incident hint' walks you in." >&2
+    echo "  Stuck? '${LAB_HINT_COMMAND:-labctl incident hint}' walks you in.${LAB_HINT_COST:+ Each hint costs ${LAB_HINT_COST}% of the score.}" >&2
     exit 1
     ;;
   *)
@@ -110,7 +110,7 @@ case "$LAST" in
   *" pods") ;;
   *)
     echo "FAIL: $REPORTER's latest log line is not a report: \"$LAST\"" >&2
-    echo "  Stuck? 'labctl incident hint' walks you in." >&2
+    echo "  Stuck? '${LAB_HINT_COMMAND:-labctl incident hint}' walks you in.${LAB_HINT_COST:+ Each hint costs ${LAB_HINT_COST}% of the score.}" >&2
     exit 1
     ;;
 esac

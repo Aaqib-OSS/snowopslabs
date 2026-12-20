@@ -142,19 +142,19 @@ func TestEnsureKubeconfig(t *testing.T) {
 			name:        "a context kubectl does not know says what to run",
 			kubeContext: kubeContext,
 			fake:        func() *toolchain.Fake { return toolchain.NewFake().WhenArgsContain(view, "", 1) },
-			want:        []string{`"k3d-lab"`, "labctl init"},
+			want:        []string{`"k3d-lab"`, "labctl start"},
 		},
 		{
 			name:        "kubectl that prints nothing is the same failure",
 			kubeContext: kubeContext,
 			fake:        toolchain.NewFake,
-			want:        []string{`"k3d-lab"`, "labctl init"},
+			want:        []string{`"k3d-lab"`, "labctl start"},
 		},
 		{
 			name:        "a profile with no known context names the setting to add",
 			kubeContext: "",
 			fake:        toolchain.NewFake,
-			want:        []string{"KUBECONFIG_CONTEXT", "labctl init"},
+			want:        []string{"KUBECONFIG_CONTEXT", "labctl start"},
 		},
 		{
 			name:        "a machine without kubectl is sent to doctor",

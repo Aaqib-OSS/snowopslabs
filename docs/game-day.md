@@ -60,7 +60,7 @@ plug it in and turn off sleep.
 On the lab machine, as the facilitator:
 
 ```bash
-labctl init                                    # bring the lab up, or back after a restart
+labctl start                                    # bring the lab up, or back after a restart
 labctl doctor                                  # tools and Docker size
 labctl status                                  # cluster, platform and apps healthy
 labctl app build <app> && labctl app deploy <app>    # only if status lists the app as not deployed
@@ -173,7 +173,7 @@ At the start, tell them how a round runs:
 | `incident status` says no incident is active, but the lab is still broken | `labctl incident resolve <fault>` restores it without the active record. You chose the fault, so you know its name; for a random pick, `labctl results export --kind incident` names it once it has ended |
 | The app is broken in a way the fault did not cause | `labctl app deploy <app>` |
 | A command reports a run already holds the lock | [Recovering a stuck run](troubleshooting.md#recovering-a-stuck-run) |
-| The cluster stops answering | `labctl init`, which restarts it and keeps the apps. `labctl reset` rebuilds it from scratch and loses everything; save it for the end |
+| The cluster stops answering | `labctl start`, which restarts it and keeps the apps. `labctl reset --rebuild` rebuilds it from scratch and loses everything; save it for the end |
 
 `labctl incident inject` refuses while another incident is active and does not
 name a silent one: `an incident is already active (injected silently, so it is

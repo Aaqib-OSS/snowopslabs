@@ -5,6 +5,7 @@ package learn
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -50,6 +51,46 @@ func TestRepo_AllPathsValid(t *testing.T) {
 	}
 	if validated == 0 && len(entries) > 0 {
 		t.Error("no valid paths found - check learn/ directory structure")
+	}
+}
+
+// Every step of the on-call path says in one short sentence what it teaches,
+// and its last step starts the challenge by name.
+func TestRepo_OnCallPathSteps(t *testing.T) {
+	e := New(filepath.Join(findRepoRoot(t), "learn"), t.TempDir(), "")
+	p, err := e.LoadPath("kubernetes-on-call")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range p.Modules {
+		if m.Why == "" {
+			t.Errorf("module %q has no why", m.Name)
+		}
+		if n := len(strings.Fields(m.Why)); n >= 20 {
+			t.Errorf("module %q why has %d words, want under 20", m.Name, n)
+		}
+	}
+	last := p.Modules[len(p.Modules)-1]
+	if last.Action.Type != "challenge" || last.Action.Ref != "on-call-shift" {
+		t.Errorf("last module action = %+v, want challenge on-call-shift", last.Action)
+	}
+}
+
+func TestRepo_NoPathUsesHiddenLifecycleCommands(t *testing.T) {
+	root := findRepoRoot(t)
+	e := New(filepath.Join(root, "learn"), t.TempDir(), "")
+	paths, err := e.Paths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range paths {
+		for _, m := range p.Modules {
+			for _, old := range []string{"labctl runtime up", "labctl init"} {
+				if strings.Contains(m.Action.Ref, old) {
+					t.Errorf("%s/%s runs %q: use labctl start", p.Name, m.Name, old)
+				}
+			}
+		}
 	}
 }
 

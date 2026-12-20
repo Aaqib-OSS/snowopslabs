@@ -231,14 +231,23 @@ func RestorePlan(s *Snapshot) []Action {
 }
 
 // ResetPlan returns the actions that take the lab back to its state after
-// `labctl init`: stop traffic, deactivate scenarios, destroy apps, and
+// `labctl start`: stop traffic, deactivate scenarios, destroy apps, and
 // uninstall platform components in reverse priority, keeping ingress.
 func ResetPlan(installedPlatform, deployedApps, activeScenarios []string) []Action {
+	return ResetPlanKeeping(installedPlatform, deployedApps, activeScenarios, nil)
+}
+
+// ResetPlanKeeping is ResetPlan for a lab that keeps the apps in keepApps:
+// they are left deployed and everything else is removed as before.
+func ResetPlanKeeping(installedPlatform, deployedApps, activeScenarios, keepApps []string) []Action {
 	plan := []Action{{Kind: "traffic-stop"}}
 	for _, sc := range activeScenarios {
 		plan = append(plan, Action{Kind: "scenario-down", Target: sc})
 	}
 	for _, a := range deployedApps {
+		if slices.Contains(keepApps, a) {
+			continue
+		}
 		plan = append(plan, Action{Kind: "app-destroy", Target: a})
 	}
 	sorted := sortPlatform(installedPlatform)

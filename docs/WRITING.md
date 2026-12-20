@@ -15,7 +15,7 @@ writer and the reviewer.
 Write the way an engineer who has used the lab would explain it to a
 colleague: direct, specific, a little informal, never selling.
 
-- **Say what to do, then why.** "Run `labctl init` again. It restarts the
+- **Say what to do, then why.** "Run `labctl start` again. It restarts the
   cluster and keeps your apps." Not "To restart the cluster, you can run...".
 - **Be concrete.** A command, a number, a file path or an error message beats
   an adjective. "2 CPUs and 4 GB" beats "modest hardware".

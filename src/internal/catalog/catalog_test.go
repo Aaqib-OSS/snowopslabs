@@ -384,3 +384,29 @@ func TestLoad_ChallengeRefsAreEachChecked(t *testing.T) {
 		}
 	}
 }
+
+func TestLoad_PathChallengeActionIsChecked(t *testing.T) {
+	for _, tc := range []struct {
+		name, ref string
+		wantProb  bool
+	}{
+		{"a challenge that exists", "ch1", false},
+		{"a challenge that does not", "ghost", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := validRoot(t)
+			p := strings.Replace(validPath, "type: scenario\n      ref: s1", "type: challenge\n      ref: "+tc.ref, 1)
+			write(t, root, "learn", "p1", "path.yaml", p)
+			c, _ := Load(root)
+			var found bool
+			for _, pr := range c.Problems() {
+				if strings.Contains(pr.Message, "unknown challenge") {
+					found = true
+				}
+			}
+			if found != tc.wantProb {
+				t.Errorf("unknown-challenge problem = %v, want %v; problems: %v", found, tc.wantProb, c.Problems())
+			}
+		})
+	}
+}

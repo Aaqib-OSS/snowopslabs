@@ -39,7 +39,7 @@ stages:
     description: Ship and store application logs
     components:
       # platformValues means this release is configured from
-      # platform/logging/loki/values.yaml - the same file `labctl init` uses.
+      # platform/logging/loki/values.yaml - the same file `labctl start` uses.
       # A second, independent copy of the values drifts from the platform's, and
       # Helm reports that drift as a forbidden update to the StatefulSet spec.
       # adopt leaves a platform-installed release completely untouched.

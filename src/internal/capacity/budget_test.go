@@ -277,7 +277,7 @@ func TestEvaluate(t *testing.T) {
 			},
 			next:         Demand{Name: "node-drain-drill", Agents: 2},
 			allowed:      false,
-			wantProblems: []string{"set AGENTS=2", "labctl reset"},
+			wantProblems: []string{"set AGENTS=2", "labctl reset --rebuild"},
 		},
 		{
 			name:         "too few cpus only warns",

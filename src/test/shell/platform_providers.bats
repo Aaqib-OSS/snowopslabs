@@ -9,7 +9,7 @@
 # Invariants:
 #   - install/uninstall/status all run clean under stubbed tools (no cluster).
 #   - a helm-based install uses `helm upgrade --install` - the idempotent
-#     primitive, so a re-run after an interrupted `labctl init` converges
+#     primitive, so a re-run after an interrupted `labctl start` converges
 #     (golden rule 5).
 #   - an uninstall deletes safely (helm uninstall, or kubectl delete with
 #     --ignore-not-found), so tearing down twice never errors.

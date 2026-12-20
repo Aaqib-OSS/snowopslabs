@@ -195,7 +195,7 @@ func upAdvice(name, provider string) string {
 		return "Check that the hosting cluster's API server is up and that this pod's ServiceAccount may reach it"
 	}
 	if name == DefaultName {
-		return "Check the lab with: labctl status\nBring it up with:   labctl init"
+		return "Check the lab with: labctl status\nBring it up with:   labctl start"
 	}
 	return fmt.Sprintf("Bring it up with its provider: runtimes/%s/%s", provider, UpScript)
 }

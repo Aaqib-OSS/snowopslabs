@@ -24,7 +24,7 @@ import (
 func runsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "runs",
-		Short: "Inspect and control recorded runs",
+		Short: "Look at what labctl ran, and cancel it",
 		Long: `Every operation that shells out is recorded: its status, timing,
 exit code and full output. Records survive restarts, so a run can be read back
 long after it finished.`,
@@ -54,7 +54,7 @@ func runsListCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List recorded runs, newest first",
+		Short: "List what labctl ran, newest first",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
 			st, err := openStore(ctx)
@@ -123,7 +123,7 @@ func runsLogsCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "logs <run-id>",
-		Short: "Show a run's full output",
+		Short: "Show everything a run printed",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -251,7 +251,7 @@ func summarise(r store.Run) string {
 func runsCancelCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "cancel <run-id>",
-		Short: "Cancel a run that is queued or in progress",
+		Short: "Cancel a run that is waiting or in progress",
 		Long: `Cancels a run. A run that has already started is sent SIGTERM,
 then SIGKILL after a grace period - and because it executes in its own process
 group, its children go with it.
@@ -304,7 +304,7 @@ func runsRecoverCmd() *cobra.Command {
 	var force bool
 	cmd := &cobra.Command{
 		Use:   "recover <run-id>",
-		Short: "Release an interrupted run's key after checking the lab",
+		Short: "Free the lock of an interrupted run",
 		Long: `Shows interrupted work and its reserved key. With --force, records an
 operator release and permits another operation on that key. The operation may
 still be running. This command does not stop processes or verify cleanup.`,

@@ -13,10 +13,10 @@ down with a single command.
 
 ## Objective
 
-Run `labctl runtime up` and verify the cluster is reachable.
+Run `labctl start` and verify the cluster is reachable.
 
 ```bash
-labctl runtime up
+labctl start
 kubectl cluster-info
 ```
 
