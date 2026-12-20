@@ -88,9 +88,9 @@ Add them now? [Y/n]
 ```
 
 Enter or `y` installs them and starts the scenario; any other answer starts
-nothing and prints `labctl scenario up <name> --yes`. Pieces with no measured
-footprint, such as the metrics stack and Grafana, which the lab's baseline
-already counts, are listed without a figure. Without a terminal, `scenario up`
+nothing and prints `labctl scenario up <name> --yes`. Each piece shows its
+measured memory from `config/footprints.yaml`; one with no measured figure is
+listed without one. Without a terminal, `scenario up`
 stops with an error that starts with `labctl scenario up <name> --yes`, then
 lists the `labctl platform up` and `labctl app` commands for each piece.
 
