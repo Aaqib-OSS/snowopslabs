@@ -1453,7 +1453,7 @@ func (e *Engine) printExploreHints(s *Scenario) {
 
 	if len(s.Explore.Tips) > 0 {
 		// A scenario that has just started needs a few tips, not all of them:
-		// the rest wait in `labctl scenario show`.
+		// the rest wait in `labctl scenario info`.
 		fmt.Fprintln(e.output(), "\nTips:")
 		shown := s.Explore.Tips
 		if len(shown) > startTips {
@@ -1463,7 +1463,7 @@ func (e *Engine) printExploreHints(s *Scenario) {
 			fmt.Fprintf(e.output(), "  - %s\n", display.Text(e.resolveTemplate(t), e.ProjectRoot, e.StateRoot, currentDir()))
 		}
 		if more := len(s.Explore.Tips) - len(shown); more > 0 {
-			fmt.Fprintf(e.output(), "  %d more: labctl scenario show %s\n", more, s.Name)
+			fmt.Fprintf(e.output(), "  %d more: labctl scenario info %s\n", more, s.Name)
 		}
 	}
 

@@ -41,7 +41,7 @@ const noConfirm = () => {}
 const rows: Row[] = [
   { view: 'Dashboard', render: n => <Dashboard notify={n} liveCluster={null} lastStatusAt={null} requestConfirm={noConfirm} />,
     shows: ['k3d-contract', 'v1.33.6+k3s1', 'traefik', 'prometheus', 'demo-app', /replicas: 2 · ready: 2/,
-      'Keep going: the Kubernetes on-call path', 'Demo scenario', 'What’s in your lab: ingress yes · metrics yes · Grafana no',
+      'Keep going: the Kubernetes Troubleshooting path', 'Demo scenario', 'What’s in your lab: ingress yes · metrics yes · Grafana no',
       'Install ingress, metrics and Grafana'] },
   { view: 'Scenarios', render: n => <Scenarios notify={n} requestConfirm={noConfirm} />,
     shows: ['Scenarios (1)', 'Demo scenario', 'reliability', 'Inactive'] },

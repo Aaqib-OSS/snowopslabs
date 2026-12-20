@@ -714,7 +714,7 @@ func TestPrintExploreHints_ShowsTheFirstTipsAndPointsToTheRest(t *testing.T) {
 	tips := []string{"one", "two", "three", "four", "five"}
 	e.printExploreHints(&Scenario{Name: "many-tips", Explore: Explore{Tips: tips}})
 	got := out.String()
-	for _, want := range []string{"- one", "- two", "- three", "2 more: labctl scenario show many-tips"} {
+	for _, want := range []string{"- one", "- two", "- three", "2 more: labctl scenario info many-tips"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("expected %q in output:\n%s", want, got)
 		}
