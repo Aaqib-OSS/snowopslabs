@@ -46,10 +46,23 @@ const sc = (name: string, platform: string[], level = 'intermediate'): Scenario 
 
 describe('NextCard', () => {
   it('offers the first incident when nothing is running and no path is started', async () => {
+    server.override('GET', '/incidents/history', 200, [])
     renderCard()
     const card = await screen.findByRole('region', { name: 'Next step' })
     expect(await within(card).findByText('Start your first incident')).toBeInTheDocument()
     expect(within(card).getByText('labctl start crashloop-bad-config')).toBeInTheDocument()
+  })
+
+  it('offers the on-call path once an incident has been fixed', async () => {
+    server.override('GET', '/incidents/history', 200, [{
+      fault: 'crashloop-bad-config', injectedAt: '2026-05-01T10:00:00Z', resolvedAt: '2026-05-01T10:03:00Z',
+      resolveSeconds: 180, hintsUsed: 0,
+    }])
+    renderCard()
+    const card = await screen.findByRole('region', { name: 'Next step' })
+    expect(await within(card).findByText('Keep going: the Kubernetes on-call path')).toBeInTheDocument()
+    expect(within(card).getByText('labctl learn start kubernetes-on-call')).toBeInTheDocument()
+    expect(within(card).queryByText('Start your first incident')).not.toBeInTheDocument()
   })
 
   it('shows the active incident first, with its check and hints', async () => {

@@ -2,14 +2,15 @@
 //
 // The dashboard's first card: the one thing to do next. That is the active
 // incident when there is one, else the next step of a path in progress, else
-// the first incident; with one scenario that fits the lab as it is.
+// the on-call path once an incident has been fixed, else the first incident;
+// with one scenario that fits the lab as it is.
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import { qk } from '../lib/queryClient'
 import { useApiQuery } from '../hooks/useApiQuery'
 import {
-  FIRST_INCIDENT, addsLine, loadPathStep, loadScenarioDetails, missingPrereqs, moduleCommand,
+  FIRST_INCIDENT, ON_CALL_PATH, addsLine, loadPathStep, loadScenarioDetails, missingPrereqs, moduleCommand,
   suggestScenario,
 } from '../lib/nextStep'
 import type { IncidentHint, IncidentStatus, NotifyFn, PlatformProviderEntry } from '../types'
@@ -26,10 +27,12 @@ interface NextCardProps {
 export function NextCard({ notify, installed, nodeCount }: NextCardProps) {
   const incidentsQ = useApiQuery(qk.incidents, api.listIncidents, { refetchInterval: 30_000 })
   const stepQ = useApiQuery(qk.learnStep, loadPathStep)
+  const historyQ = useApiQuery(qk.incidentHistory, api.getIncidentHistory)
   const scenariosQ = useApiQuery(qk.scenarioDetails, loadScenarioDetails)
 
   const active = incidentsQ.data?.active ?? null
   const step = stepQ.data ?? null
+  const fixedOne = (historyQ.data?.length ?? 0) > 0
   const suggestion = scenariosQ.data ? suggestScenario(scenariosQ.data, installed, nodeCount) : null
 
   if (incidentsQ.loading) {
@@ -58,6 +61,22 @@ export function NextCard({ notify, installed, nodeCount }: NextCardProps) {
             <div className="hint-inline">
               When it is done, <code>labctl learn next {step.path.name}</code> checks it and moves you on.
             </div>
+            <div className="row-flex">
+              <Link to="/learn" className="btn btn-sm">Open the path <Icon name="arrow-right" size={14} /></Link>
+            </div>
+          </div>
+        </>
+      ) : fixedOne ? (
+        <>
+          <div className="card-header">
+            <span className="card-title card-title-accent">Keep going: the Kubernetes on-call path</span>
+          </div>
+          <div className="stack-3">
+            <div className="hint-inline">
+              You have fixed an incident. The path puts the failures that page on-call engineers most in order,
+              and checks each fix on the cluster.
+            </div>
+            <Command text={`labctl learn start ${ON_CALL_PATH}`} />
             <div className="row-flex">
               <Link to="/learn" className="btn btn-sm">Open the path <Icon name="arrow-right" size={14} /></Link>
             </div>
