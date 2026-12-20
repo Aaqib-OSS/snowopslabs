@@ -481,7 +481,9 @@ func readPID(t *testing.T, path string) int {
 // exits, so a finished script would never be recorded as finished.
 func TestExecRun_ReturnsWhenTheScriptExitsDespiteAChildHoldingItsOutput(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "child.pid")
-	script := writeScript(t, fmt.Sprintf("sleep 30 &\necho $! >%q\nexit 0\n", pidFile))
+	// The child outlives the threshold below by minutes, so a slow machine
+	// cannot blur waiting for the script with waiting for the child.
+	script := writeScript(t, fmt.Sprintf("sleep 300 &\necho $! >%q\nexit 0\n", pidFile))
 	var out bytes.Buffer
 	start := time.Now()
 	_, err := NewExec().Run(context.Background(), Command{Path: script, Stdout: &out})
@@ -489,7 +491,7 @@ func TestExecRun_ReturnsWhenTheScriptExitsDespiteAChildHoldingItsOutput(t *testi
 	if err != nil {
 		t.Errorf("Run() error = %v, want nil for a script that exited 0", err)
 	}
-	if took := time.Since(start); took > 5*time.Second {
+	if took := time.Since(start); took > 60*time.Second {
 		t.Errorf("Run took %v; it waited for the child instead of the script", took)
 	}
 }

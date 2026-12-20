@@ -28,6 +28,9 @@ import (
 var scenarioNewForce bool
 var scenarioUpForce bool
 var scenarioDeployPrereqs bool
+
+// scenarioUpYes is --yes: add what the scenario needs without asking.
+var scenarioUpYes bool
 var scenarioUpParams map[string]string
 
 var cliGetwd = os.Getwd
@@ -67,7 +70,7 @@ func scenarioListCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return runScenarioList(cmd.OutOrStdout(), cmd.ErrOrStderr(), output, f)
+			return runScenarioList(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), output, f)
 		},
 	}
 	addOutputFlag(cmd, &output, outputTable, outputJSON)
@@ -78,7 +81,7 @@ func scenarioListCmd() *cobra.Command {
 // runScenarioList prints the scenario catalog as a table, or with -o json as
 // the array GET /api/v2/scenarios serves. Load warnings go to errW, so the
 // JSON on out stays parseable.
-func runScenarioList(out, errW io.Writer, output string, f schema.Filter) error {
+func runScenarioList(ctx context.Context, out, errW io.Writer, output string, f schema.Filter) error {
 	if err := checkOutput(output, outputTable, outputJSON); err != nil {
 		return err
 	}
@@ -108,30 +111,52 @@ func runScenarioList(out, errW io.Writer, output string, f schema.Filter) error 
 		fmt.Fprintln(out, noMatch("scenarios", f))
 		return nil
 	}
+	reachable := clusterReachable(ctx)
+	installed := map[string]bool{}
+	var external []string
 	w := tabwriter.NewWriter(out, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(w, "NAME\tDISPLAY NAME\tTRACK\tLEVEL\tMIN\tCATEGORY\tSOURCE\tSTATUS")
+	fmt.Fprintln(w, "NAME\tDISPLAY NAME\tTRACK\tLEVEL\tMIN\tCATEGORY\tNEEDS\tSTATUS")
 	for _, s := range scenarios {
 		status := "inactive"
 		if s.Active {
 			status = "active"
 		}
-		source := s.Source
-		if source == "" {
-			source = "repo"
+		if s.Source != "" && s.Source != "repo" {
+			external = append(external, fmt.Sprintf("  %s   %s", s.Name, s.Source))
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.Name, s.DisplayName, s.Track, s.Level, minutesCell(s.Minutes), s.Category, source, status)
+		needs := needsCell(ctx, s.Prerequisites.Platform, reachable, installed)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.Name, s.DisplayName, s.Track, s.Level, minutesCell(s.Minutes), s.Category, needs, status)
 	}
 	_ = w.Flush()
+	if len(external) > 0 {
+		fmt.Fprintln(out, "\nFrom SNOWOPS_CONTENT_PATH:")
+		for _, e := range external {
+			fmt.Fprintln(out, e)
+		}
+	}
 
-	fmt.Fprintln(out, "\nSee what a scenario installs, its objectives and checks:")
-	fmt.Fprintln(out, "  labctl scenario info <name>")
+	if reachable {
+		fmt.Fprintln(out, "\nNEEDS lists what this lab does not have yet; 'labctl scenario up <name>' asks before adding it.")
+	} else {
+		fmt.Fprintln(out, "\nThe cluster is not answering, so NEEDS lists everything each scenario needs.")
+	}
+	fmt.Fprintln(out, "See what a scenario installs, its objectives and checks:")
+	fmt.Fprintln(out, "  labctl scenario show <name>")
 	return nil
 }
 
 var scenarioUpCmd = &cobra.Command{
 	Use:   "up [scenario-name]",
 	Short: "Activate a scenario",
-	Args:  cobra.ExactArgs(1),
+	Long: `Activates a scenario: installs its components so you can build on them and
+get graded with 'labctl scenario verify'.
+
+When the scenario needs platform components or apps this lab does not have
+yet, it lists them with the memory they add and asks before installing them.
+--yes (or --deploy-prereqs) installs them without asking. Without a terminal to
+ask on, it stops and prints the command to run. Either way the memory check
+runs first, and a scenario that will not fit says how much to give Docker.`,
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
 		// Check the prerequisite apps are running, or deploy them with
@@ -155,10 +180,19 @@ var scenarioUpCmd = &cobra.Command{
 				}
 			}
 		}
-		if err := ensurePlatformPrereqs(cmd.Context(), os.Stdout, s.Prerequisites.Platform, scenarioDeployPrereqs); err != nil {
+		// Ask before installing what the scenario needs, unless --yes or
+		// --deploy-prereqs already said yes.
+		apps := scenes.ResolvedPrereqApps(s)
+		install, err := offerPrereqs(cmd.InOrStdin(), cmd.OutOrStdout(), name,
+			missingPlatform(cmd.Context(), s.Prerequisites.Platform, nil), missingApps(cmd.Context(), apps),
+			scenarioDeployPrereqs || scenarioUpYes, stdinIsTerminal())
+		if err != nil {
 			return err
 		}
-		if err := ensureAppsDeployed(cmd.Context(), scenes.ResolvedPrereqApps(s), scenarioDeployPrereqs); err != nil {
+		if err := ensurePlatformPrereqs(cmd.Context(), os.Stdout, s.Prerequisites.Platform, install); err != nil {
+			return err
+		}
+		if err := ensureAppsDeployed(cmd.Context(), apps, install); err != nil {
 			return err
 		}
 		// An already-active scenario is left alone unless --force is given.
@@ -530,9 +564,10 @@ apply a manifest the scenario leaves to you:
 }
 
 var scenarioInfoCmd = &cobra.Command{
-	Use:   "info [scenario-name]",
-	Short: "Show detailed information about a scenario",
-	Args:  cobra.ExactArgs(1),
+	Use:     "info [scenario-name]",
+	Aliases: []string{"show"},
+	Short:   "Show detailed information about a scenario",
+	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		s, err := scenes.Get(args[0])
 		if err != nil {
@@ -559,6 +594,7 @@ var scenarioInfoCmd = &cobra.Command{
 			status = "active"
 		}
 		fmt.Printf("Status:      %s\n", status)
+		fmt.Printf("Needs:       %s\n", needsLine(cmd.Context(), s.Prerequisites.Platform, clusterReachable(cmd.Context())))
 
 		if len(s.Prerequisites.Platform) > 0 {
 			fmt.Printf("\nPrerequisites (platform):\n")
@@ -661,6 +697,7 @@ func init() {
 	scenarioNewCmd.Flags().BoolVar(&scenarioNewForce, "force", false, "overwrite the scenario if it already exists")
 	scenarioUpCmd.Flags().BoolVar(&scenarioUpForce, "force", false, "reinstall even if the scenario is already active")
 	scenarioUpCmd.Flags().BoolVar(&scenarioDeployPrereqs, "deploy-prereqs", false, "install any prerequisite platform components and apps that are not yet running")
+	scenarioUpCmd.Flags().BoolVarP(&scenarioUpYes, "yes", "y", false, "add the platform components and apps the scenario needs without asking (the same as --deploy-prereqs)")
 	scenarioUpCmd.Flags().StringToStringVar(&scenarioUpParams, "set", nil, "override a scenario parameter (repeatable): --set Name=value, matching the parameter name exactly (e.g. --set Threshold=15 --set MaxReplicas=4)")
 
 	scenarioCmd.AddCommand(scenarioNewCmd)

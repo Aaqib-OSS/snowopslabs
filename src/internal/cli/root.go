@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -52,8 +53,16 @@ var (
 
 var rootCmd = &cobra.Command{
 	Use:   "labctl",
-	Short: "SnowOps Labs - platform engineering simulator control plane",
-	Long:  `labctl is the CLI, web UI, and API for SnowOps Labs, a Kubernetes platform engineering simulator.`,
+	Short: "SnowOps Labs - the platform engineering simulator",
+	Long: `labctl runs SnowOps Labs, the platform engineering simulator: a local lab you
+break and fix, starting with Kubernetes. New here? Run: labctl start`,
+	// With no command, labctl prints a short screen with the first command
+	// to run instead of the full help.
+	Args: cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, _ []string) error {
+		printWelcome(cmd.OutOrStdout())
+		return nil
+	},
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		// Arguments and flags are valid by the time this runs, so an error
 		// from here on is a runtime failure (a helm error, a failing check)
@@ -253,11 +262,15 @@ func pinsWorkload(cmd *cobra.Command) bool {
 // skipSharedInit reports whether a command runs without the setup in
 // PersistentPreRunE (config, scriptExec and the engines). These commands
 // diagnose a broken environment (doctor), need no config (help, completion,
-// validate), download the lab (get), or operate directly on the run store.
+// validate, labctl on its own), download the lab (get), or operate directly on
+// the run store.
 //
 // Run-store commands are skipped only under `runs`: other commands
 // with those names, such as `scenario list`, need the engines.
 func skipSharedInit(cmd *cobra.Command) bool {
+	if cmd.Use == "labctl" {
+		return true // the no-argument screen
+	}
 	switch cmd.Name() {
 	case "completion", "help", "doctor", "runs", "validate", "get":
 		return true
@@ -271,31 +284,40 @@ func skipSharedInit(cmd *cobra.Command) bool {
 // Command group IDs, in the order `labctl --help` lists them. cobra prints
 // help, completion and the version flag outside every group.
 const (
-	groupLearn  = "learn"
-	groupLab    = "lab"
-	groupAuthor = "author"
-	groupTeam   = "team"
+	groupStart    = "start"
+	groupLab      = "lab"
+	groupAdvanced = "advanced"
+	groupAuthor   = "author"
+	groupTeam     = "team"
 )
 
-// commandGroups assigns every top-level command to its help group.
+// commandGroups assigns every top-level command to its help group. The first
+// group holds what a learner uses day to day; the advanced one, what builds
+// and inspects the lab piece by piece.
 var commandGroups = map[string]string{
-	"start": groupLearn, "open-link": groupLearn, "learn": groupLearn, "challenge": groupLearn, "incident": groupLearn, "scenario": groupLearn, "results": groupLearn,
-	"get": groupLab, "init": groupLab, "reset": groupLab, "teardown": groupLab, "setup-tools": groupLab, "status": groupLab,
-	"ui": groupLab, "doctor": groupLab, "check": groupLab, "lab": groupLab, "runtime": groupLab,
-	"platform": groupLab, "service": groupLab, "app": groupLab, "hosts": groupLab, "traffic": groupLab,
-	"compare": groupLab, "runs": groupLab,
+	"start": groupStart, "incident": groupStart, "scenario": groupStart, "learn": groupStart,
+	"challenge": groupStart, "ui": groupStart, "status": groupStart, "doctor": groupStart,
+	"get": groupLab, "init": groupLab, "reset": groupLab, "teardown": groupLab, "results": groupLab,
+	"check": groupLab, "app": groupLab, "traffic": groupLab, "runs": groupLab,
+	"hosts": groupAdvanced, "runtime": groupAdvanced, "platform": groupAdvanced, "service": groupAdvanced,
+	"setup-tools": groupAdvanced, "lab": groupAdvanced, "compare": groupAdvanced, "open-link": groupAdvanced,
 	"validate": groupAuthor,
 	"users":    groupTeam,
 }
+
+// hiddenCommands work as usual but are left out of the help: they are run
+// for the user, such as open-link by the snowops:// link handler.
+var hiddenCommands = map[string]bool{"open-link": true}
 
 // groupCommands adds the help groups to root and puts each top-level command in
 // its group. A command missing from commandGroups stays under "Additional
 // Commands", which TestCommandGroups rejects.
 func groupCommands(root *cobra.Command) {
-	if !root.ContainsGroup(groupLearn) {
+	if !root.ContainsGroup(groupStart) {
 		root.AddGroup(
-			&cobra.Group{ID: groupLearn, Title: "Learn:"},
+			&cobra.Group{ID: groupStart, Title: "Start here:"},
 			&cobra.Group{ID: groupLab, Title: "Lab:"},
+			&cobra.Group{ID: groupAdvanced, Title: "Advanced:"},
 			&cobra.Group{ID: groupAuthor, Title: "Author:"},
 			&cobra.Group{ID: groupTeam, Title: "Team:"},
 		)
@@ -304,7 +326,34 @@ func groupCommands(root *cobra.Command) {
 		if id, ok := commandGroups[c.Name()]; ok {
 			c.GroupID = id
 		}
+		c.Hidden = c.Hidden || hiddenCommands[c.Name()]
 	}
+}
+
+// welcomeCommands are the commands the no-argument screen lists.
+var welcomeCommands = []nextStep{
+	{"labctl start", "build a lab and get your first incident"},
+	{"labctl incident status", "check whether your fix worked"},
+	{"labctl incident hint", "a hint when you are stuck"},
+	{"labctl scenario list", "scenarios to build and get graded on"},
+	{"labctl ui", "the lab in your browser"},
+	{"labctl status", "what the lab has and whether it is healthy"},
+}
+
+// printWelcome is what `labctl` with no command prints: what it is, the one
+// command to start with, the most used ones and where the rest are.
+func printWelcome(out io.Writer) {
+	fmt.Fprintln(out, "labctl runs SnowOps Labs, the platform engineering simulator: break a lab, then fix it.")
+	fmt.Fprintln(out, "\nNew here? Run: labctl start")
+	fmt.Fprintln(out, "\nMost used:")
+	width := 0
+	for _, c := range welcomeCommands {
+		width = max(width, len(c.command))
+	}
+	for _, c := range welcomeCommands {
+		fmt.Fprintf(out, "  %-*s   %s\n", width, c.command, c.why)
+	}
+	fmt.Fprintln(out, "\nRun labctl help for everything.")
 }
 
 // SetVersion sets the version `labctl --version` prints. An empty v becomes

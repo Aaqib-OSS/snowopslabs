@@ -89,7 +89,7 @@ labctl incident inject --random --from oom-kill,cpu-throttling     # pick only f
 - One active incident at a time; `--force` overrides.
 - Injection is gated on the fault's prerequisite apps being present.
 - `inject` first checks that the cluster answers. When it does not, it says so
-  and names `labctl status` and `labctl init`; it never reports the app as "not
+  and names the command that starts Docker, `labctl status` and `labctl init`; it never reports the app as "not
   deployed" because the cluster could not be asked.
 - `resolve.sh` always restores the lab, regardless of partial manual fixes.
 - The first `incident status` call timestamps *time-to-check*, the detection
@@ -100,6 +100,12 @@ labctl incident inject --random --from oom-kill,cpu-throttling     # pick only f
   history for a silent incident). That removes the armed alert rule and the
   fault record a fix leaves behind; the incident still counts as solved, not as
   the escape hatch.
+- A resolved `incident status` ends with a Next block of up to three
+  commands: `labctl learn next <path>` when a learning path is in progress,
+  otherwise the shortest beginner or intermediate incident you have not fixed
+  by hand that needs no scenario and nothing beyond the ingress
+  (`labctl incident inject --random` once all are fixed); the scenario with
+  the fewest pieces to add, with what it adds; and `labctl ui`.
 - The first time a fault is fixed by hand on a machine, `incident status` also
   prints a link to the feedback discussion. It shows once and never when output
   is piped.

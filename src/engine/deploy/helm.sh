@@ -119,10 +119,12 @@ case "${COMMAND}" in
     echo "[lint] OK"
 
     echo "[dry-run] Rendering chart templates..."
-    if ! helm upgrade --install "${HELM_RELEASE}" "${HELM_CHART_PATH}" \
+    # The rendered manifests are only worth reading when the render fails.
+    if ! dry_run_out=$(helm upgrade --install "${HELM_RELEASE}" "${HELM_CHART_PATH}" \
       "${VALUES_ARGS[@]}" \
       --namespace "${NAMESPACE}" --create-namespace \
-      --dry-run 2>&1; then
+      --dry-run 2>&1); then
+      printf '%s\n' "${dry_run_out}" >&2
       echo "[dry-run] ERROR: dry-run failed - aborting deploy" >&2
       exit 1
     fi

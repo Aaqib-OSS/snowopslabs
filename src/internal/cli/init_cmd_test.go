@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -146,17 +147,21 @@ func TestInit_LeanLeavesOutMonitoring(t *testing.T) {
 	l := newTerminal(t)
 	quickWaits(t)
 
+	// A beginner scenario that needs Grafana, which would otherwise be the
+	// one suggested.
+	l.Write(t, "scenarios/aa-dashboards/scenario.yaml", grafanaScenario)
+
 	r := l.mustRun("init", "--lean")
 	for _, want := range []string{
 		"cluster up", "installing traefik", "API server ready; all nodes Ready.", "=== Lab is up ===",
-		"Lean lab: the cluster and ingress only",
-		"labctl platform up monitoring/metrics/prometheus && labctl platform up monitoring/grafana",
+		"A small lab: the cluster and ingress, no metrics and no Grafana yet.",
+		"labctl start ", "labctl scenario up " + labtest.Scenario,
 	} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("init --lean does not print %q:\n%s", want, r.stdout)
 		}
 	}
-	for _, notWant := range []string{"installing prometheus", "installing grafana", "Grafana:", "Prometheus:", "Grafana cannot query"} {
+	for _, notWant := range []string{"installing prometheus", "installing grafana", "Grafana:", "Prometheus:", "Grafana cannot query", "aa-dashboards"} {
 		if strings.Contains(r.stdout, notWant) {
 			t.Errorf("init --lean printed %q:\n%s", notWant, r.stdout)
 		}
@@ -346,5 +351,68 @@ func TestReset_TearsDownThenBuilds(t *testing.T) {
 	down, up := strings.Index(r.stdout, "cluster down"), strings.Index(r.stdout, "cluster up")
 	if down < 0 || up < down || !strings.Contains(r.stdout, "=== Lab is up ===") {
 		t.Errorf("reset does not tear down, then build, then report the lab up:\n%s", r.stdout)
+	}
+}
+
+// grafanaScenario is a beginner scenario that needs Grafana.
+const grafanaScenario = `apiVersion: scenario.snowops.net/v2
+name: aa-dashboards
+displayName: Dashboards
+description: Build a dashboard
+category: observability
+level: beginner
+prerequisites:
+  platform:
+    - monitoring/grafana
+components:
+  - name: setup
+    type: script
+    script: setup.sh
+checks:
+  - name: ok
+    type: script
+    script: setup.sh
+`
+
+// The Next block after init: a first incident, the lightest scenario and the
+// web UI; a lean lab is never sent to a scenario that needs Grafana.
+func TestInitNextSteps(t *testing.T) {
+	scenarios := []scenarioChoice{
+		{name: "dashboards", level: "beginner", grafana: true},
+		{name: "promotion", level: "beginner", missing: []string{"monitoring/metrics"}},
+		{name: "deep-dive", level: "advanced"},
+	}
+	tests := []struct {
+		name      string
+		scenarios []scenarioChoice
+		lean      bool
+		want      []string
+	}{
+		{"full lab", scenarios, false, []string{"labctl start", "labctl scenario up dashboards", "labctl ui"}},
+		{"lean lab skips Grafana", scenarios, true, []string{"labctl start", "labctl scenario up promotion", "labctl ui"}},
+		{"lean lab with only Grafana scenarios", scenarios[:1], true, []string{"labctl start", "labctl ui"}},
+		{"no scenarios", nil, false, []string{"labctl start", "labctl ui"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+			for _, s := range initNextSteps(tt.scenarios, tt.lean) {
+				got = append(got, s.command)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("initNextSteps() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// init --help sends a newcomer to start, and says what init adds.
+func TestInit_HelpPointsNewcomersAtStart(t *testing.T) {
+	r := newTerminal(t).mustRun("init", "--help")
+	want := "New to SnowOps Labs? Run labctl start instead: it builds the lab and gives you\n" +
+		"a first incident. init builds the full platform (adds Prometheus and Grafana)\n" +
+		"with no incident."
+	if !strings.Contains(r.stdout, want) {
+		t.Errorf("init --help does not say %q:\n%s", want, r.stdout)
 	}
 }

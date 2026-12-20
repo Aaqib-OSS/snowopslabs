@@ -128,8 +128,9 @@ func TestTidyAfterFix(t *testing.T) {
 			tidyAfterFix(dummyCmd(&buf), "oom-kill", incsvc.Target{Namespace: "go-api", Workload: "go-api"}, tt.silent)
 
 			out := buf.String()
-			if !strings.Contains(out, "Tidying up") {
-				t.Errorf("output does not announce the tidy-up: %q", out)
+			// The tidy-up's run log is kept back unless it fails.
+			if got := strings.Contains(out, "resolve.sh exited 1"); got != tt.wantAdvice {
+				t.Errorf("tidy-up log shown = %v, want %v; output: %q", got, tt.wantAdvice, out)
 			}
 			if got := strings.Contains(out, "labctl incident resolve oom-kill"); got != tt.wantAdvice {
 				t.Errorf("recovery advice shown = %v, want %v; output: %q", got, tt.wantAdvice, out)
@@ -223,8 +224,8 @@ func TestIncident_Journey(t *testing.T) {
 
 	l.remove(faultMarker) // the learner's own fix
 	fixed := step("incident", "status")
-	if !strings.Contains(fixed.stdout, "RESOLVED - detection check") || !strings.Contains(fixed.stdout, "Tidying up") {
-		t.Errorf("status after a hand fix does not confirm it and tidy up:\n%s", fixed.stdout)
+	if !strings.Contains(fixed.stdout, "RESOLVED - detection check") || strings.Contains(fixed.stdout, "Following output") {
+		t.Errorf("status after a hand fix does not confirm it, or shows the tidy-up's log:\n%s", fixed.stdout)
 	}
 	if r := step("incident", "status"); !strings.Contains(r.stdout, "No incident is active") {
 		t.Errorf("the incident is still active after the fix was confirmed:\n%s", r.stdout)

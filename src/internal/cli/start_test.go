@@ -52,6 +52,7 @@ func TestStart_DefaultFault(t *testing.T) {
 			"  labctl incident status    checks whether your fix worked\n" +
 			"  labctl ui                 the same incident in your browser, with the guide\n" +
 			"  labctl incident resolve   gives up and puts the app back\n",
+		"When incident status says resolved, it shows what to try next.\n",
 	} {
 		i := strings.Index(r.stdout[at:], want)
 		if i < 0 {
@@ -209,5 +210,17 @@ func TestStart_SilentIncidentIsRefusedWithoutItsName(t *testing.T) {
 	}
 	if strings.Contains(r.stderr, labtest.Fault) {
 		t.Errorf("the refusal names the silent fault:\n%s", r.stderr)
+	}
+}
+
+// start --help describes the lab it builds without the word lean.
+func TestStart_HelpSaysWhatTheLabHas(t *testing.T) {
+	r := newTerminal(t).mustRun("start", "--help")
+	help := strings.Join(strings.Fields(r.stdout), " ")
+	if !strings.Contains(help, "a small lab if there is none (the cluster and ingress); scenarios add what they need") {
+		t.Errorf("start --help does not describe the small lab:\n%s", r.stdout)
+	}
+	if strings.Contains(strings.ToLower(help), "lean") {
+		t.Errorf("start --help still says lean:\n%s", r.stdout)
 	}
 }

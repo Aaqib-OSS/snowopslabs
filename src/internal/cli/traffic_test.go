@@ -109,7 +109,9 @@ func TestTraffic_InterruptStopsAndRecordsTheOperation(t *testing.T) {
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
-				deadline := time.NewTimer(5 * time.Second)
+				// A busy machine can take seconds to start the script; the
+				// interrupt must land while it runs, not before.
+				deadline := time.NewTimer(30 * time.Second)
 				defer deadline.Stop()
 				tick := time.NewTicker(5 * time.Millisecond)
 				defer tick.Stop()
@@ -128,6 +130,11 @@ func TestTraffic_InterruptStopsAndRecordsTheOperation(t *testing.T) {
 			}()
 			r := l.runCtx(ctx, "traffic", op)
 			<-done
+			// The script writes STOPPED from its signal trap, which can run
+			// just after labctl returns.
+			for wait := time.Now().Add(10 * time.Second); !l.exists("src/services/traffic/STOPPED") && time.Now().Before(wait); {
+				time.Sleep(20 * time.Millisecond)
+			}
 			if r.exitCode() != 1 || !l.exists("src/services/traffic/STOPPED") {
 				t.Fatalf("interrupt did not stop traffic %s: exit=%d\n%s\n%s", op, r.exitCode(), r.stdout, r.stderr)
 			}

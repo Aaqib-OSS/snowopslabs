@@ -30,8 +30,9 @@ API server ready; all nodes Ready.
 
 Port 80 was taken, so the lab's ingress listens on <port>; every URL and check uses it.
 
-Next: deploy an app, then run a scenario:
-  labctl app build go-api && labctl app deploy go-api
-  labctl scenario up observability-sre   (add --deploy-prereqs to auto-deploy its apps)
+Next:
+  labctl start                       # your first incident: a broken app to fix
+  labctl scenario up demo-scenario   # a scenario: build and get graded
+  labctl ui                          # the lab in your browser
 
 After a reboot, 'labctl init' brings the lab back.

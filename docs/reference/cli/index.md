@@ -11,7 +11,7 @@ labctl init                                   # build the lab, or bring it back 
 labctl init --lean                            # cluster and ingress only, no metrics or Grafana
 labctl status                                 # what is running, and whether it is healthy
 labctl ui                                     # the web dashboard, http://localhost:3939
-labctl scenario up <name> --deploy-prereqs    # start a scenario
+labctl scenario up <name>                     # start a scenario; asks before adding what it needs
 labctl scenario verify <name>                 # grade it
 labctl scenario down <name>                   # stop it
 labctl incident inject <name> --deploy-prereqs
@@ -20,17 +20,24 @@ labctl incident hint                          # the next hint
 labctl reset                                  # start again from a clean cluster
 ```
 
+`labctl` on its own prints a short screen: what it is, `New here? Run:
+labctl start`, the six most used commands and `labctl help` for the rest.
+
 ## Command groups
 
-`labctl --help` lists the commands in four groups, then cobra's own
+`labctl --help` lists the commands in five groups, then cobra's own
 `completion` and `help`.
 
 | Group | Commands |
 |---|---|
-| Learn | `start` `open-link` `learn` `challenge` `incident` `scenario` `results` |
-| Lab | `get` `init` `reset` `teardown` `setup-tools` `status` `ui` `doctor` `check` `lab` `runtime` `platform` `service` `app` `hosts` `traffic` `compare` `runs` |
+| Start here | `start` `incident` `scenario` `learn` `challenge` `ui` `status` `doctor` |
+| Lab | `get` `init` `reset` `teardown` `results` `check` `app` `traffic` `runs` |
+| Advanced | `hosts` `runtime` `platform` `service` `setup-tools` `lab` `compare` |
 | Author | `validate` |
 | Team | `users` |
+
+`open-link` is left out of the help because the `snowops://` link handler runs
+it for you; it works as before.
 
 ## Command map
 
@@ -175,7 +182,9 @@ safe in scripts and CI. A failing check is a failure: `scenario verify` exits
 - A mistake in how the command was typed (a missing argument, an unknown flag)
   prints the error and that command's usage.
 - A command that was typed correctly and then failed prints only the error,
-  with what to run next where there is something to run.
+  with what to run next where there is something to run. When the cluster
+  does not answer, that includes the command that starts Docker on this
+  machine, `labctl status` and `labctl init`.
 - A name that does not exist is answered with the command that lists the names
   that do, such as `see 'labctl scenario list'`.
 
