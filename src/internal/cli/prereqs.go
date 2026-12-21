@@ -185,8 +185,12 @@ func platformPrereqInstalled(ctx context.Context, pre string) (installed, known 
 //     providers;
 //   - a category/provider pair such as "cost/opencost" → that provider.
 //
-// It returns nil when the registry does not know the prerequisite.
+// It returns nil when the registry does not know the prerequisite, or there
+// is no registry (a command that runs before the lab is loaded).
 func prereqProviders(reg *platform.Registry, pre string) []platform.Provider {
+	if reg == nil {
+		return nil
+	}
 	if provs := reg.GetProviders(pre); len(provs) > 0 {
 		return provs
 	}
