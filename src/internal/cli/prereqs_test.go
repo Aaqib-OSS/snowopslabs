@@ -255,3 +255,11 @@ func TestEnsurePlatformPrereqs_AutoInstallNeedsAProvider(t *testing.T) {
 		t.Errorf("nothing should install, got %+v", runs)
 	}
 }
+
+// A command that runs before the lab is loaded has no registry: every
+// prerequisite is unknown, rather than a nil dereference.
+func TestPrereqProviders_NoRegistryKnowsNothing(t *testing.T) {
+	if got := prereqProviders(nil, "monitoring/metrics"); got != nil {
+		t.Errorf("prereqProviders(nil, ...) = %v, want nil", got)
+	}
+}
