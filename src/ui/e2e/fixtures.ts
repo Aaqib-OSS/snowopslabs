@@ -9,7 +9,8 @@
 
 import { expect, test as base, type Page } from '@playwright/test'
 import type {
-  AuthStatus, Capacity, JobInfo, PlatformProvidersMap, Runtime, Scenario, StatusResponse,
+  AuthStatus, Capacity, IncidentHistoryRecord, IncidentList, JobInfo, LearnPathSummary,
+  PlatformProvidersMap, Runtime, Scenario, StatusResponse,
 } from '../src/types'
 
 type ApiStubs = Record<string, unknown | ((url: URL) => unknown)>
@@ -39,6 +40,10 @@ const defaultStubs: ApiStubs = {
   '/runtimes': [{ name: 'k3d', active: true, current: true }] satisfies Runtime[],
   '/jobs': [] satisfies JobInfo[],
   '/scenarios': { items: [] satisfies Scenario[] },
+  // The dashboard's next step reads these: no incidents, paths or history yet.
+  '/incidents': { faults: [], active: null } satisfies IncidentList,
+  '/incidents/history': [] satisfies IncidentHistoryRecord[],
+  '/learn/paths': { items: [] satisfies LearnPathSummary[] },
 }
 
 /**
