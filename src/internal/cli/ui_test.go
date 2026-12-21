@@ -299,10 +299,6 @@ func TestFakeBrowserProbe(t *testing.T) {
 	}
 }
 
-func shellQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'"
-}
-
 // waitForFile polls until path exists or d has passed.
 func waitForFile(path string, d time.Duration) {
 	deadline := time.Now().Add(d)
