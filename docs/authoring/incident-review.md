@@ -183,7 +183,7 @@ kubectl get all -A | grep -i labfault
 kubectl -n <ns> get deploy <workload> -o jsonpath='{.metadata.annotations}'
 kubectl -n kube-system get configmap | grep labfault  # the fault's record removed?
 kubectl get prometheusrule -A | grep -i labfault      # armed alert disarmed?
-labctl incident history                               # MTTR and hints recorded
+labctl results --kind incident                        # time and hints recorded
 ```
 
 A ConfigMap `labfault-<name>` in `kube-system` is how `resolve.sh` remembers

@@ -285,3 +285,37 @@ func TestResults_ListsRecentResults(t *testing.T) {
 		}
 	})
 }
+
+// One place lists every result; --kind narrows it to one kind, and the old
+// history views stay out of the help and point to it.
+func TestResults_KindAndTheHistoryViews(t *testing.T) {
+	l := newTerminal(t)
+	writeHistory(t, l, gameDayHistory...)
+
+	r := l.mustRun("results", "--kind", "challenge")
+	if !strings.Contains(r.stdout, "on-call-shift") {
+		t.Errorf("--kind challenge does not list the challenge:\n%s", r.stdout)
+	}
+	for _, other := range []string{"oom-kill", "dns-outage", "drill"} {
+		if strings.Contains(r.stdout, other) {
+			t.Errorf("--kind challenge lists %s:\n%s", other, r.stdout)
+		}
+	}
+
+	if r := l.mustRun("results", "--kind", "module"); !strings.Contains(r.stdout, "No module results yet") {
+		t.Errorf("an empty kind does not say so:\n%s", r.stdout)
+	}
+	if r := l.run("results", "--kind", "ghost"); r.err == nil || !strings.Contains(r.err.Error(), "incident") {
+		t.Errorf("an unknown kind should fail naming the kinds, got err %v", r.err)
+	}
+
+	for _, kind := range []string{"incident", "challenge"} {
+		r := l.mustRun(kind, "history")
+		if !strings.Contains(r.stderr, "labctl results --kind "+kind) {
+			t.Errorf("%s history does not point to results:\n%s", kind, r.stderr)
+		}
+		if help := l.mustRun(kind, "--help"); strings.Contains(help.stdout, "  history ") {
+			t.Errorf("%s history is still listed in the help:\n%s", kind, help.stdout)
+		}
+	}
+}
