@@ -63,3 +63,5 @@ AGENTS.md
 
 ## Internal migration planning - local only, never committed
 .roadmap/
+tools/usage-receiver/node_modules/
+tools/usage-receiver/.wrangler/
