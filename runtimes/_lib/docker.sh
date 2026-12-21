@@ -239,11 +239,20 @@ record_ingress_ports() {
   write_record "$cluster" "$http" "${https:-443}" "$suffix"
 }
 
-# port_free <port> - 0 if nothing answers on the host TCP port. Uses bash's
-# /dev/tcp so it needs no nc/lsof/ss, which differ across macOS and Linux. The
-# subshell scopes fd 3.
+# port_listening <port> - 0 if the kernel lists a TCP listener on <port>, on
+# any address. Only Linux has these tables; elsewhere this finds nothing.
+port_listening() {
+  local hex
+  printf -v hex ':%04X' "$1"
+  cat "${PROC_NET:-/proc/net}/tcp" "${PROC_NET:-/proc/net}/tcp6" 2>/dev/null |
+    awk -v port="$hex" '$4 == "0A" && substr($2, length($2) - 4) == port { found = 1 } END { exit !found }'
+}
+
+# port_free <port> - 0 if nothing holds the host TCP port. Docker publishes on
+# every address, so a listener on any one of them (say 127.0.0.2) blocks it.
+# The connect probe, with bash's /dev/tcp, covers hosts without /proc.
 port_free() {
-  ! (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
+  ! (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null && ! port_listening "$1"
 }
 
 # pick_port <preferred> <fallback-base> - echo <preferred> if it is free, else
