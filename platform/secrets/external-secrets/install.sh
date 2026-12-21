@@ -17,6 +17,8 @@ set -euo pipefail
 #   ESO_CHART_VERSION     pinned external-secrets chart version (config/versions.env)
 #   VAULT_DEV_ROOT_TOKEN  Vault token ESO authenticates with (default: root)
 #   VAULT_NAMESPACE       namespace where Vault runs (default: vault)
+#   ESO_APPLY_TRIES       attempts at the ClusterSecretStore while the webhook
+#                         starts (default: 30, 2 s apart; ESO_APPLY_WAIT)
 
 NAMESPACE="external-secrets"
 CHART_VERSION="${ESO_CHART_VERSION:-0.10.5}"
@@ -59,7 +61,7 @@ kubectl create secret generic vault-token \
 # One ClusterSecretStore (Vault backend). An ExternalSecret in any namespace
 # reads through it with secretStoreRef kind: ClusterSecretStore.
 echo "Wiring ClusterSecretStore vault-backend ..."
-cat <<EOF | kubectl apply -f -
+store=$(cat <<EOF
 apiVersion: external-secrets.io/v1beta1
 kind: ClusterSecretStore
 metadata:
@@ -76,6 +78,23 @@ spec:
           namespace: ${NAMESPACE}
           key: token
 EOF
+)
+# The webhook Deployment reports rolled out a moment before its Service
+# accepts connections, and until then the apply is refused ("failed calling
+# webhook ... connection refused"). Try again for up to a minute.
+tries=${ESO_APPLY_TRIES:-30}
+for i in $(seq 1 "$tries"); do
+  if err=$(printf '%s\n' "$store" | kubectl apply -f - 2>&1); then
+    printf '%s\n' "$err"
+    break
+  fi
+  if [ "$i" -eq "$tries" ]; then
+    printf '%s\n' "$err" >&2
+    exit 1
+  fi
+  echo "  the webhook is not answering yet; trying again ($i/$tries)"
+  sleep "${ESO_APPLY_WAIT:-2}"
+done
 
 echo "Waiting for the ClusterSecretStore to reach Vault..."
 kubectl wait clustersecretstore/vault-backend \

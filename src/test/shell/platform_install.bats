@@ -284,6 +284,48 @@ EOF
   done
 }
 
+# The webhook Deployment reports rolled out before its Service accepts
+# connections, so the first applies can be refused. The install waits for it
+# instead of failing the scenario that needed it.
+@test "external-secrets retries the ClusterSecretStore while the webhook starts" {
+  export ESO_APPLY_WAIT=0
+  stub_script kubectl <<'EOF'
+case "$*" in
+  "apply -f -")
+    grep -q '^kind: ClusterSecretStore$' || exit 0
+    n=$(($(cat "$STUB_DIR/applies" 2>/dev/null || echo 0) + 1))
+    echo "$n" >"$STUB_DIR/applies"
+    if [ "$n" -lt 3 ]; then
+      echo 'Error from server (InternalError): failed calling webhook "validate.clustersecretstore.external-secrets.io": connect: connection refused' >&2
+      exit 1
+    fi
+    echo "clustersecretstore.external-secrets.io/vault-backend created"
+    ;;
+esac
+EOF
+  run bash "$ROOT/platform/secrets/external-secrets/install.sh"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$(cat "$STUB_DIR/applies")" = 3 ] || { echo "applies: $(cat "$STUB_DIR/applies")"; false; }
+  [[ "$output" == *"trying again (2/30)"* ]] || false
+  [[ "$output" == *"vault-backend created"* ]] || false
+}
+
+@test "external-secrets gives up with the webhook's error when it never answers" {
+  export ESO_APPLY_WAIT=0 ESO_APPLY_TRIES=3
+  stub_script kubectl <<'EOF'
+case "$*" in
+  "apply -f -")
+    grep -q '^kind: ClusterSecretStore$' || exit 0
+    echo 'Error from server (InternalError): failed calling webhook: connection refused' >&2
+    exit 1
+    ;;
+esac
+EOF
+  run bash "$ROOT/platform/secrets/external-secrets/install.sh"
+  [ "$status" -ne 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"failed calling webhook"* ]] || false
+}
+
 # client-go in helm and kubectl prints an error for each API group the
 # apiserver cannot serve yet: the metrics API while metrics-server starts, and
 # the CRDs a chart has just installed. labctl shows them only with --verbose.
