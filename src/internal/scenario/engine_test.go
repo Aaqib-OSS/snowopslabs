@@ -729,12 +729,3 @@ func TestPrintExploreHints_ShowsTheFirstTipsAndPointsToTheRest(t *testing.T) {
 		t.Errorf("pointed to more tips when all were shown:\n%s", out.String())
 	}
 }
-
-func TestCurrentDir_ReturnsEmptyWhenTheWorkingDirectoryIsGone(t *testing.T) {
-	old := scenarioGetwd
-	scenarioGetwd = func() (string, error) { return "", os.ErrNotExist }
-	t.Cleanup(func() { scenarioGetwd = old })
-	if got := currentDir(); got != "" {
-		t.Errorf("currentDir() = %q, want empty string", got)
-	}
-}

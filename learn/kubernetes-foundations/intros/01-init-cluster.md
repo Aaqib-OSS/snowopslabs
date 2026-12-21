@@ -16,7 +16,7 @@ down with a single command.
 Run `labctl start` and verify the cluster is reachable.
 
 ```bash
-bin/labctl start
+labctl start
 kubectl cluster-info
 ```
 

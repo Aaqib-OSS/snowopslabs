@@ -503,7 +503,7 @@ func printVerifyRemediation(results []checks.Result) {
 			continue
 		}
 		if r.Remediation != "" {
-			steps = append(steps, fmt.Sprintf("  → %s: %s", r.Name, display.Text(r.Remediation, cfg.ProjectRoot, cfg.StateDir, cliCurrentDir())))
+			steps = append(steps, fmt.Sprintf("  → %s: %s", r.Name, display.Content(r.Remediation, cfg.ProjectRoot, cfg.StateDir)))
 			continue
 		}
 		if !r.Pending {
@@ -583,7 +583,7 @@ var scenarioInfoCmd = &cobra.Command{
 		// Expand with the scenario's parameter defaults, as the API does.
 		defaults := scenes.ParamDefaults(s)
 		resolve := func(in string) string {
-			return display.Text(scenes.ResolveTemplateWithParams(in, defaults), cfg.ProjectRoot, cfg.StateDir, cliCurrentDir())
+			return display.Content(scenes.ResolveTemplateWithParams(in, defaults), cfg.ProjectRoot, cfg.StateDir)
 		}
 
 		fmt.Printf("Name:        %s\n", s.Name)
