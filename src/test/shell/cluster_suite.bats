@@ -100,6 +100,11 @@ STUB
   [[ "$output" == *"PASS  prerequisites in place"* ]] || false
 }
 
+@test "a fault's prerequisite scenarios come up before it is injected" {
+  run "$RUN" incident envoy-upstream-reset
+  [ "$(calls_for labctl | head -1 | cut -d: -f2-)" = "scenario up mesh-traffic-management --app go-api --deploy-prereqs" ]
+}
+
 @test "an incident whose check passes on the broken lab fails" {
   DETECTION_PASSES_BROKEN=yes run "$RUN" incident network-blackhole
   [ "$status" -ne 0 ]
