@@ -220,6 +220,9 @@ func TestRepoFaults_ScriptsExecute(t *testing.T) {
 		}
 		for script, exitOneOK := range scripts {
 			t.Run(name+"/"+script, func(t *testing.T) {
+				// Each script runs against its own stub and temp dir, so the
+				// faults run side by side and the suite stays inside its time budget.
+				t.Parallel()
 				out, log, err := runWithStubKubectl(t, filepath.Join(f.Dir, script))
 				if err != nil {
 					var ee *exec.ExitError
@@ -268,11 +271,14 @@ func TestRepoFaults_InjectTwiceSucceeds(t *testing.T) {
 	e := NewEngine(root, "k3d.local")
 	for _, name := range shippedFaults {
 		f, _ := e.Get(name)
-		for i := range 2 {
-			if out, _, err := runWithStubKubectl(t, filepath.Join(f.Dir, "inject.sh")); err != nil {
-				t.Fatalf("%s inject run %d: %v\n%s", name, i+1, err, out)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for i := range 2 {
+				if out, _, err := runWithStubKubectl(t, filepath.Join(f.Dir, "inject.sh")); err != nil {
+					t.Fatalf("inject run %d: %v\n%s", i+1, err, out)
+				}
 			}
-		}
+		})
 	}
 }
 
