@@ -72,18 +72,18 @@ jobs:
       - name: Add bin to PATH
         run: echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"
 
-      # Some runners start with the ingress ports taken and kind cannot bind
-      # them; the listing says what holds them.
+      # Some runners start with their own outbound-proxy on 127.0.0.2:443, so
+      # kind cannot bind the port on every address. There the lab takes 8443,
+      # and 127.0.0.1:443, where checks read the certificate, forwards to it.
       - name: Create the cluster
         run: |
-          for attempt in 1 2 3; do
-            labctl runtime up && exit 0
-            echo "Cluster creation failed (attempt ${attempt} of 3)."
-            sudo ss -ltnp '( sport = :80 or sport = :443 )' || true
-            labctl runtime down || true
-            sleep 30
-          done
-          exit 1
+          if sudo ss -ltn '( sport = :443 )' | grep -q LISTEN; then
+            export HTTPS_PORT=8443
+            echo "HTTPS_PORT=${HTTPS_PORT}" >>"$GITHUB_ENV"
+            command -v socat || sudo apt-get install -y -qq socat
+            sudo nohup socat TCP-LISTEN:443,bind=127.0.0.1,fork,reuseaddr TCP:127.0.0.1:8443 >/dev/null 2>&1 &
+          fi
+          labctl runtime up
 
       - name: Build and load the go-api image
         run: |
