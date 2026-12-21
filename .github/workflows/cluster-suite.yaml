@@ -72,8 +72,18 @@ jobs:
       - name: Add bin to PATH
         run: echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"
 
+      # Some runners start with the ingress ports taken and kind cannot bind
+      # them; the listing says what holds them.
       - name: Create the cluster
-        run: labctl runtime up
+        run: |
+          for attempt in 1 2 3; do
+            labctl runtime up && exit 0
+            echo "Cluster creation failed (attempt ${attempt} of 3)."
+            sudo ss -ltnp '( sport = :80 or sport = :443 )' || true
+            labctl runtime down || true
+            sleep 30
+          done
+          exit 1
 
       - name: Build and load the go-api image
         run: |

@@ -6,7 +6,8 @@
 #   item's prerequisites, which stay, so they are not counted as left behind.
 #   scenario: up, verify must fail on the untouched lab, the item's
 #             test/solve.sh, verify must pass, down, nothing left behind.
-#   incident: inject, the detection check must fail, the resolve escape hatch
+#   incident: the scenarios its fault.yaml lists under prerequisites come up
+#             first and stay; inject, the detection check must fail, the resolve escape hatch
 #             must restore the lab; inject again, the item's test/solve.sh, the
 #             check must pass and tidy up, nothing left behind.
 #
@@ -111,6 +112,13 @@ case "$kind" in
     ;;
 
   incident)
+    # A fault that runs on a scenario's objects says so in fault.yaml, and
+    # `incident inject` refuses until the scenario is up.
+    needs=$(awk '/^prerequisites:/ { p = 1; next } /^[^ #]/ { p = 0 } p && /^  scenarios:/ { s = 1; next } s && /^    - / { print $2; next } { s = 0 }' \
+      "$root/incidents/$name/fault.yaml")
+    for s in $needs; do
+      "$labctl" scenario up "$s" --app "$app" --deploy-prereqs || fail "the prerequisite scenario up $s"
+    done
     "$labctl" incident inject "$name" --app "$app" --deploy-prereqs || fail "the warm-up incident inject $name"
     "$labctl" incident resolve || fail "the warm-up incident resolve"
     pass "prerequisites in place"
