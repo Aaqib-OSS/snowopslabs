@@ -40,7 +40,7 @@ case "$have" in
 esac
 
 # After a restart the cluster needs a moment before it answers.
-printf '\nWelcome back. Checking your lab...\n'
+printf '\nWelcome back. Your cluster is starting, which can take a minute...\n'
 if ! timeout 90 sh -c 'until kubectl get nodes >/dev/null 2>&1; do sleep 3; done'; then
   printf 'The cluster is not running. Start it with: labctl start\n'
   exit 0
@@ -49,7 +49,7 @@ labctl incident status || true
 cat <<'NEXT'
 
 What to do next (the full list is in .devcontainer/WELCOME.md):
-  labctl path start kubernetes-on-call             nine incidents in order, then a timed shift
-  labctl challenge start restore-broken-deploy     eight minutes against the clock
-  labctl incident inject --random                  break something, find out what
+  labctl path start kubernetes-on-call           nine incidents, one path
+  labctl challenge start restore-broken-deploy   8 minutes, with a score
+  labctl incident inject --random                a surprise
 NEXT
