@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package runowner holds local file locks for engine ownership and schema upgrades.
+// Package runowner holds local file locks for engine ownership, schema upgrades
+// and a running labctl start.
 package runowner
 
 import (
@@ -188,6 +189,19 @@ func Upgrade(ctx context.Context, database string, exclusive bool) (*Lock, error
 		return nil, err
 	}
 	return open(ctx, filepath.Join(dir, "upgrade.lock"), os.O_RDWR|os.O_CREATE, exclusive)
+}
+
+// File creates path if it is missing and holds its exclusive nonblocking lock.
+// The lock ends with the process, so a file that is still there and can be
+// locked was left by a holder that did not remove it.
+func File(ctx context.Context, path string) (*Lock, error) {
+	return open(ctx, path, os.O_RDWR|os.O_CREATE, true)
+}
+
+// ProbeFile locks an existing path without creating it. ErrBusy means its
+// holder is alive.
+func ProbeFile(ctx context.Context, path string) (*Lock, error) {
+	return open(ctx, path, os.O_RDWR, false)
 }
 
 func open(ctx context.Context, path string, flags int, exclusive bool) (*Lock, error) {

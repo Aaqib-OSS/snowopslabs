@@ -1,14 +1,16 @@
 # Something is broken. Fix it.
 
-This codespace has a small Kubernetes lab in it, with one app deployed and one
-fault injected. Your job is to find the fault and fix it, as you would on call.
+This codespace builds a small Kubernetes lab, deploys one app and breaks it.
+Your job is to find the fault and fix it, as you would on call.
 
-**First visit?** The lab is still being built while you read this, which takes a
-few minutes. The terminal below shows each step, then your brief.
+**First visit?** The lab is still being built while you read this, which takes
+five to ten minutes. The app is broken in the last step, so wait for **Your
+first incident** in the terminal below. Until then there is nothing to fix, and
+`labctl incident status` says how far the build is.
 
 ## Your first ten minutes
 
-When the brief is there, type these in the terminal below:
+When your brief is in the terminal, type these below it:
 
 ```bash
 kubectl get pods -A          # 1. look: which pod is not healthy?
@@ -26,7 +28,7 @@ Open the **Ports** tab next to the terminal, then the globe on that row.
 
 | | What | Start it with |
 |---|---|---|
-| 1 | **Your first incident** (10 min), already running | `labctl incident status` |
+| 1 | **Your first incident** (10 min). It starts when the build ends; this shows the brief again | `labctl start` |
 | 2 | **The troubleshooting path** (2 to 3 hours): nine incidents an on-call engineer meets, then a timed shift | `labctl path start kubernetes-on-call` |
 | 3 | **A timed challenge** (8 min): restore a broken deploy, with a score | `labctl challenge start restore-broken-deploy` |
 | 4 | **A platform build** (30 min): promote a release from dev to prod, graded step by step | `labctl scenario up env-promotion` |
@@ -39,6 +41,8 @@ One incident runs at a time. `labctl incident resolve` undoes the current one.
 
 ## Good to know
 
+- **The build stopped, or you closed the tab?** Run `labctl start`. It keeps
+  what is already built and goes on to your first incident.
 - **Free hours.** A codespace uses your GitHub account's free monthly hours
   while it runs. Stop it when you are done, at
   [github.com/codespaces](https://github.com/codespaces). Your lab is kept, and

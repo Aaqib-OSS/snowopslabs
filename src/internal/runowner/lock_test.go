@@ -114,6 +114,34 @@ func TestOwnerProbe(t *testing.T) {
 	}
 }
 
+func TestFileLock(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "start.lock")
+	if _, err := ProbeFile(ctx, path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("probe of a missing file = %v; want missing", err)
+	}
+	held, err := File(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := File(ctx, path); !errors.Is(err, ErrBusy) {
+		t.Errorf("second holder = %v; want busy", err)
+	}
+	if _, err := ProbeFile(ctx, path); !errors.Is(err, ErrBusy) {
+		t.Errorf("probe of a held file = %v; want busy", err)
+	}
+	if err := held.Close(); err != nil {
+		t.Fatal(err)
+	}
+	probe, err := ProbeFile(ctx, path)
+	if err != nil {
+		t.Fatalf("probe after the holder ended: %v", err)
+	}
+	if err := probe.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUpgradeLock(t *testing.T) {
 	ctx := t.Context()
 	database := filepath.Join(t.TempDir(), "runs.db")
