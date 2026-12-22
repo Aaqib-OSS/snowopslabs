@@ -10,7 +10,10 @@ LAB_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 case "$(uname -m)" in
   x86_64) goarch=amd64 nodearch=x64 ;;
   aarch64 | arm64) goarch=arm64 nodearch=arm64 ;;
-  *) echo "toolchain.sh: no Go and Node builds for $(uname -m)" >&2; exit 1 ;;
+  *)
+    echo "toolchain.sh: no Go and Node builds for $(uname -m)" >&2
+    exit 1
+    ;;
 esac
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT

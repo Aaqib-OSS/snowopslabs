@@ -24,13 +24,13 @@ Open the **Ports** tab next to the terminal, then the globe on that row.
 
 ## Where to go next
 
-| | What | Time | Start it with |
-|---|---|---|---|
-| 1 | **Your first incident**, already running | 10 min | `labctl incident status` |
-| 2 | **The troubleshooting path**: nine incidents an on-call engineer meets, then a timed shift | 2 to 3 h | `labctl path start kubernetes-on-call` |
-| 3 | **A timed challenge**: restore a broken deploy, with a score | 8 min | `labctl challenge start restore-broken-deploy` |
-| 4 | **A platform build**: promote a release from dev to prod, graded step by step | 30 min | `labctl scenario up env-promotion` |
-| 5 | **Anything you like**: a random incident, or pick one from the list | | `labctl incident inject --random` |
+| | What | Start it with |
+|---|---|---|
+| 1 | **Your first incident** (10 min), already running | `labctl incident status` |
+| 2 | **The troubleshooting path** (2 to 3 hours): nine incidents an on-call engineer meets, then a timed shift | `labctl path start kubernetes-on-call` |
+| 3 | **A timed challenge** (8 min): restore a broken deploy, with a score | `labctl challenge start restore-broken-deploy` |
+| 4 | **A platform build** (30 min): promote a release from dev to prod, graded step by step | `labctl scenario up env-promotion` |
+| 5 | **Anything you like**: a random incident, or pick one from the list | `labctl incident inject --random` |
 
 One incident runs at a time. `labctl incident resolve` undoes the current one.
 
