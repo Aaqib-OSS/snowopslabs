@@ -128,7 +128,7 @@ func (l *terminal) exec(ctx context.Context, argv, shown []string) cliResult {
 	os.Stdout, os.Stderr, os.Stdin = stdout, stderr, stdin
 	resetCommands(ctx, rootCmd)
 	// Each run is a new process, which has loaded no lab yet.
-	cfg = nil
+	cfg, scriptExec, reg, scenes, incEng, svcReg, rtm = nil, nil, nil, nil, nil, nil, nil
 	// With no writers of its own cobra uses the process's, as labctl does.
 	rootCmd.SetOut(nil)
 	rootCmd.SetErr(nil)
