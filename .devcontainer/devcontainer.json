@@ -46,13 +46,12 @@
   },
   "customizations": {
     "vscode": {
-      // Open on the rendered welcome page and the terminal, nothing else.
+      // welcome.sh opens WELCOME.md, which shows rendered.
       "settings": {
         "workbench.editorAssociations": {
           "**/.devcontainer/WELCOME.md": "vscode.markdown.preview.editor"
         },
-        "workbench.startupEditor": "none",
-        "workbench.secondarySideBar.defaultVisibility": "hidden"
+        "workbench.startupEditor": "none"
       },
       "extensions": ["ms-kubernetes-tools.vscode-kubernetes-tools"]
     }
