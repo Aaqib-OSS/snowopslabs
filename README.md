@@ -208,6 +208,19 @@ that incident in your lab after you press Enter
 
 On Windows, open your WSL2 distro (Ubuntu) and run both commands there.
 
+### With Homebrew
+
+On macOS or Linux with [Homebrew](https://brew.sh):
+
+```bash
+brew install snowops-oss/tap/labctl
+labctl start
+```
+
+`labctl start` offers to download the lab to `~/snowopslabs`. After
+`brew upgrade labctl`, run `labctl get --upgrade` to bring the lab to the same
+release. Homebrew does not register `snowops://` links; `install.sh` does.
+
 ### Prefer to clone it yourself?
 
 Clone the latest release anywhere you like, then run its installer:

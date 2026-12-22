@@ -75,6 +75,40 @@ signs:
       - ${artifact}
     output: true
 
+# The Homebrew cask (brew install snowops-oss/tap/labctl) is written to
+# dist/homebrew/Casks/labctl.rb and not pushed here: the release is still a
+# draft, so its download links do not work yet. The Release workflow attaches
+# the cask to the draft, and the Stable workflow commits it to the tap once
+# the release is published.
+homebrew_casks:
+  - name: labctl
+    ids:
+      - labctl
+    binaries:
+      - labctl
+    homepage: https://labs.snowops.net
+    description: Kubernetes platform engineering simulator, broken on purpose, with your fix graded
+    license: Apache-2.0
+    dependencies:
+      - formula: git
+    caveats: |
+      Run labctl start: it downloads the lab to ~/snowopslabs and installs
+      Docker, k3d, kubectl and helm if they are missing.
+      After brew upgrade labctl, bring the lab to the same release with:
+        labctl get --upgrade
+    skip_upload: true
+    repository:
+      owner: snowops-oss
+      name: homebrew-tap
+    # labctl is not notarized, so macOS would refuse to run the downloaded
+    # binary; the release's checksums are signed with cosign instead.
+    hooks:
+      post:
+        install: |
+          if OS.mac?
+            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/labctl"]
+          end
+
 snapshot:
   version_template: "{{ incpatch .Version }}-snapshot"
 
