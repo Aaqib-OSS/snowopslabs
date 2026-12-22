@@ -119,6 +119,7 @@ git merge origin/stable
 
 | You see | Do this |
 |---|---|
+| A white page that stays on **Setting up your codespace** | Your network's DNS does not resolve `assets.github.dev`, where GitHub keeps the editor's files (some internet providers refuse it). Check with `nslookup assets.github.dev`. Turn on secure DNS in your browser with a named provider such as Cloudflare (1.1.1.1), or set that DNS on your machine, then reload. The codespace itself is running. |
 | `labctl: command not found` after the creation log has finished | Setup failed before installing labctl. Open the creation log (**Codespaces: View Creation Log** in the command palette), fix what it names, then run `sh .devcontainer/setup.sh`. |
 | `the Docker daemon is not running` | Docker was still starting when setup ran. Run `labctl start` again. |
 | A dashboard link to `*.snowops.localhost` does not open | Expected in a codespace. Forward the service with `kubectl port-forward`, as above. |
