@@ -140,6 +140,26 @@ Then fix it by hand, the way a learner would, and confirm the check turns:
 labctl incident status    # must PASS on a genuine fix
 ```
 
+On a [team server](../reference/cli/server.md#labctl-users-kubeconfig) the person
+who fixes it has a participant's kubeconfig, not the admin's. Run the fault once
+with it, on a k3d lab:
+
+```bash
+SOLVE_AS=participant make test-cluster ITEM=incident/<name>
+```
+
+A solve that is refused needs `grant_participants` in `inject.sh`
+([fault contract](../../incidents/README.md)). Every fault passed this run on
+2026-12-22, on k3d with `go-api`:
+
+| Fault | Access it needs outside the apps' namespaces |
+|---|---|
+| `noisy-neighbor` | `labfault-batch`, granted by `inject.sh` |
+| `rbac-forbidden-serviceaccount` | `ops`, granted by `inject.sh` |
+| `webhook-cert-expired` | `pod-policy`, granted by `inject.sh`; patch on the webhook configuration `pod-policy`, in the cluster-wide role |
+| `postgres-too-many-clients` | commands and the app's credentials in `postgres`, granted by `inject.sh` and taken back by `resolve.sh` |
+| The other 20 | none |
+
 ### I6: The false-fix test
 
 The incident's answer to the scenario tamper test, run in both directions.

@@ -5,6 +5,8 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="${PROJECT_ROOT:-$(cd "$SCRIPT_DIR/../.." && pwd)}"
 # shellcheck source=incidents/_lib/render.sh
 . "$PROJECT_ROOT/incidents/_lib/render.sh"
+# shellcheck source=incidents/_lib/participants.sh
+. "$PROJECT_ROOT/incidents/_lib/participants.sh"
 
 VICTIM_NS="${WORKLOAD_NAMESPACE:-go-api}"
 VICTIM="${WORKLOAD_NAME:-go-api}"
@@ -66,6 +68,7 @@ fi
 render_targeted "$SCRIPT_DIR/manifests/burner.yaml" |
   sed -e "s|\${BURNER_NODE}|${NODE}|g" -e "s|\${BURNER_REPLICAS}|${REPLICAS}|g" |
   kubectl apply -f -
+grant_participants "${TARGET_NAMESPACE:-labfault-batch}"
 
 # Arm the page. The alert watches node CPU, not this namespace: on-call is told
 # a node is saturated and has to go and find out by whom, which is the drill.

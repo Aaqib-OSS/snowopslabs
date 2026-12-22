@@ -68,7 +68,7 @@ labctl service up pager                        # the in-cluster pager the alerts
 ```
 
 Then set up the team server: add a user for each person, start the server with
-logins and HTTPS, and make the participants' kubeconfig. The steps and the
+logins and HTTPS, and write each participant's kubeconfig. The steps and the
 commands are in [Running a shared team server](reference/cli/server.md#running-a-shared-team-server).
 Check from one participant machine that the login works and that
 `kubectl get nodes` answers.
@@ -126,7 +126,8 @@ Send each person, before the session:
 - the web UI address and the certificate fingerprint `labctl ui` printed, with
   a note to compare them before accepting the browser warning;
 - their username, and their password through a separate channel;
-- `team.kubeconfig`, and the line `export KUBECONFIG=$PWD/team.kubeconfig`;
+- their own kubeconfig, through the same channel as the password, and the line
+  `export KUBECONFIG=$PWD/<participant>.kubeconfig`;
 - the port-forward commands for Grafana, Prometheus and Alertmanager from the
   team server page.
 
@@ -140,8 +141,9 @@ At the start, tell them how a round runs:
   the team. Every hint counts for the round, whoever revealed it.
 - To follow the pager, run `kubectl -n pager logs deploy/pager -f | grep ^PAGE`.
   A page names the symptom, never the fault.
-- Do not change the monitoring stack, the ingress or other namespaces unless the
-  fault is there.
+- Your kubeconfig can change the app, and any other namespace the fault is fixed
+  in. The monitoring stack, the ingress and the rest of the platform are
+  read-only: if a change is refused there, the fault is somewhere else.
 
 ## Run a round
 
@@ -221,19 +223,16 @@ Write those changes down with an owner. They are the point of the day.
 
 ## Clean up
 
-A removed user is logged out on their next request, so the server can keep
-running while you remove people:
+A removed user is logged out on their next request and their kubeconfig stops
+working within seconds, so the server can keep running while you remove people:
 
 ```bash
 labctl users remove <participant>              # once per participant
 labctl service down pager
 ```
 
-Then stop `labctl ui` with Ctrl-C.
-
-Ask everyone to delete `team.kubeconfig`: it holds the cluster's admin
-credentials. The results stay in the lab's history
-for the next session's comparison.
+Then stop `labctl ui` with Ctrl-C. The results stay in the lab's history for the
+next session's comparison.
 
 ## Limits
 
@@ -242,6 +241,14 @@ These do not exist today. Plan around them:
 - No per-team scoring inside one lab, and no second incident at the same time:
   use a lab per team.
 - Hints are counted per round, not per person.
+- A participant's kubeconfig cannot read the fault's record or its alert rule,
+  but it is a guard rail, not a sandbox. Someone who can create a pod in the
+  app's namespace can mount the node's disk and reach the cluster from there,
+  and Prometheus and Grafana, which participants port-forward to, show the
+  alert once it is loaded. Inject with `--silent` so the rule does not carry the
+  fault's name.
+- Kubernetes records who changed what only in an audit log, which the lab does
+  not turn on.
 - The UI hides **Inject** and **Resolve** from participants, but the server is
   the check: a request from a participant still answers
   `403 this action requires the operator role`.

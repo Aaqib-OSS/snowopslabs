@@ -32,8 +32,9 @@ Two roles are supported:
   participant  run challenges/incidents/learn + read status; cannot mutate
                platform/runtime/lab/apps/services
 
-Auth is OFF by default; these commands only edit the file. Start the server
-with LABCTL_AUTH=true to enforce it.`,
+Auth is OFF by default; add, list and remove edit the file. Start the server
+with LABCTL_AUTH=true to enforce it. "users kubeconfig" gives a participant
+access to the cluster, and "users remove" takes it away.`,
 }
 
 var usersAddCmd = &cobra.Command{
@@ -114,6 +115,7 @@ var usersRemoveCmd = &cobra.Command{
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "User %q removed\n", name)
 		endSessions(cmd, name)
+		revokeClusterAccess(cmd, name)
 		return nil
 	},
 }
@@ -173,5 +175,6 @@ func init() {
 	usersCmd.AddCommand(usersAddCmd)
 	usersCmd.AddCommand(usersListCmd)
 	usersCmd.AddCommand(usersRemoveCmd)
+	usersCmd.AddCommand(usersKubeconfigCmd())
 	rootCmd.AddCommand(usersCmd)
 }

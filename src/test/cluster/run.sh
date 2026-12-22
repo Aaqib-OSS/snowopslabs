@@ -16,7 +16,10 @@
 # (default 600, how long a solved item may take to pass), ITEMS_ROOT (default
 # this checkout: where scenarios/ and incidents/ are found), POLL_SECONDS
 # (default 10), RECORD (1: write the scenario's untouched and solved check
-# fixtures to its test/fixtures/ for the replay tests).
+# fixtures to its test/fixtures/ for the replay tests), SOLVE_AS (participant:
+# run the solve with the kubeconfig `labctl users kubeconfig` gives a team
+# server's participant, and check it cannot read the fault's record or alert
+# rule. It needs a k3d lab).
 set -eu
 
 kind="${1:?usage: run.sh scenario|incident <name>}"
@@ -75,10 +78,53 @@ assert_nothing_left() {
   pass "nothing left behind after $1"
 }
 
+# With SOLVE_AS=participant the solve gets a participant's kubeconfig. It is
+# made after the prerequisites, because access is given in the namespaces that
+# exist, and before the objects are counted.
+participant="cluster-suite"
+participant_config="$work/participant.kubeconfig"
+add_participant() {
+  [ "${SOLVE_AS:-}" = participant ] || return 0
+  "$labctl" users add "$participant" --role participant --password "$participant" || fail "users add $participant"
+  "$labctl" users kubeconfig "$participant" >"$participant_config" || fail "users kubeconfig $participant"
+  pass "the solve runs as a participant"
+}
+as_participant() { KUBECONFIG="$participant_config" "$@"; }
+
+# The fault is in, so its record and its alert rule are there to be read.
+assert_participant_is_scoped() {
+  [ "${SOLVE_AS:-}" = participant ] || return 0
+  as_participant kubectl -n "$app" get pods >/dev/null || fail "a participant cannot read the app's pods"
+  if as_participant kubectl -n kube-system get configmaps >/dev/null 2>&1; then
+    fail "a participant can read the fault records in kube-system"
+  fi
+  if as_participant kubectl auth can-i list prometheusrules.monitoring.coreos.com -A >/dev/null 2>&1; then
+    fail "a participant can read the alert rules"
+  fi
+  pass "a participant cannot read the fault's record or alert rule"
+}
+
+remove_participant() {
+  [ "${SOLVE_AS:-}" = participant ] || return 0
+  "$labctl" users remove "$participant" || fail "users remove $participant"
+  # The API server remembers a token it has accepted for about ten seconds.
+  tries=0
+  while as_participant kubectl -n "$app" get pods >/dev/null 2>&1; do
+    [ "$tries" -lt 6 ] || fail "a removed participant's kubeconfig still works"
+    tries=$((tries + 1))
+    sleep "${POLL_SECONDS:-10}"
+  done
+  pass "a removed participant's kubeconfig is refused"
+}
+
 solve() {
   script="$root/${kind}s/$name/test/solve.sh"
   [ -x "$script" ] || fail "$kind $name has no executable test/solve.sh"
-  "$script" || fail "test/solve.sh exited $?"
+  if [ "${SOLVE_AS:-}" = participant ]; then
+    as_participant "$script" || fail "test/solve.sh exited $? as a participant"
+  else
+    "$script" || fail "test/solve.sh exited $?"
+  fi
   pass "ran test/solve.sh"
 }
 
@@ -122,6 +168,7 @@ case "$kind" in
     "$labctl" incident inject "$name" --app "$app" --deploy-prereqs || fail "the warm-up incident inject $name"
     "$labctl" incident resolve || fail "the warm-up incident resolve"
     pass "prerequisites in place"
+    add_participant
     snapshot
     "$labctl" incident inject "$name" --app "$app" || fail "incident inject $name"
     pass "incident inject $name"
@@ -134,6 +181,7 @@ case "$kind" in
     assert_nothing_left "resolve"
 
     "$labctl" incident inject "$name" --app "$app" || fail "the second incident inject $name"
+    assert_participant_is_scoped
     solve
     elapsed=0
     until "$labctl" incident status 2>&1 | grep -q "^RESOLVED - detection check"; do
@@ -145,6 +193,7 @@ case "$kind" in
     # The passing status runs the tidy-up itself: nothing of the fault may be
     # left behind after a hand fix alone.
     assert_nothing_left "a hand fix"
+    remove_participant
     ;;
 
   *)

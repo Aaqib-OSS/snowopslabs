@@ -36,15 +36,16 @@ func uiKubeconfigCmd() *cobra.Command {
 		Use:   "kubeconfig",
 		Short: "Write a kubeconfig that reaches the lab from another machine",
 		Long: `Write the lab's kubeconfig with its API server set to this machine's address,
-for the participants of a team server. The k3d API certificate does not name a
+for an operator on another machine. The k3d API certificate does not name a
 LAN address, so the file also sets tls-server-name to "kubernetes", a name the
 certificate does carry. The command checks that the API answers at that address
 before it prints anything.
 
-  labctl ui kubeconfig --address 192.168.1.20 > team.kubeconfig
+  labctl ui kubeconfig --address 192.168.1.20 > operator.kubeconfig
 
 Without --address it uses the address "labctl ui --bind 0.0.0.0" prints first.
-The file holds the cluster's admin credentials: treat it like a password.`,
+The file holds the cluster's admin credentials: treat it like a password. Give
+a participant their own with "labctl users kubeconfig <name>" instead.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			addrs, _ := net.InterfaceAddrs()
@@ -64,7 +65,7 @@ The file holds the cluster's admin credentials: treat it like a password.`,
 // that the API answers there. addrs are the machine's interface addresses.
 func teamKubeconfigFor(ctx context.Context, lab *config.Config, address string, addrs []net.Addr) ([]byte, error) {
 	if lab.Profile != target.ProviderK3d {
-		return nil, fmt.Errorf("labctl ui kubeconfig is for a k3d lab, and this lab runs on %q: use its own kubeconfig", lab.Profile)
+		return nil, fmt.Errorf("a kubeconfig for another machine is for a k3d lab, and this lab runs on %q: use its own kubeconfig", lab.Profile)
 	}
 	if lab.Kubeconfig == "" {
 		return nil, errors.New("this lab has no kubeconfig of its own")

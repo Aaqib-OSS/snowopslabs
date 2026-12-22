@@ -14,6 +14,8 @@ LIB="$(cd "$SCRIPT_DIR/../_lib" && pwd)"
 . "$LIB/state.sh"
 # shellcheck source=incidents/_lib/render.sh
 . "$LIB/render.sh"
+# shellcheck source=incidents/_lib/participants.sh
+. "$LIB/participants.sh"
 
 WAIT_SECONDS="${FAULT_WAIT_SECONDS:-90}"
 MON_NS="${MONITORING_NAMESPACE:-monitoring}"
@@ -70,6 +72,7 @@ fault_state_save "$FAULT" "namespace=$OPS_NS" "appnamespace=$NS" "role=$ROLE" "r
 echo "Rolling out the pod reporter to $OPS_NS..."
 render_targeted "$SCRIPT_DIR/manifests/reporter.yaml" |
   sed -e "s|\${REPORTER_IMAGE}|$REPORTER_IMAGE|g" | kubectl apply -f - >/dev/null
+grant_participants "$OPS_NS"
 
 # Wait until the reporter has reported once, so the grant is broken under a
 # workload that was working. FAULT_WAIT_SECONDS=0 skips both waits.

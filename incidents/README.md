@@ -171,6 +171,14 @@ The API server's proxy does not pass through a workload's NetworkPolicies the
 way a pod's traffic does, so on such a cluster `network-blackhole` is graded on
 its policy alone.
 
+**A fix outside the app's namespace.** On a [team
+server](../docs/reference/cli/server.md#labctl-users-kubeconfig) each participant
+has a kubeconfig that can change the apps' namespaces only. When the diagnosis or
+the fix of a fault needs another namespace, `inject.sh` calls
+`grant_participants <namespace>` from `incidents/_lib/participants.sh` once the
+namespace exists. If the namespace outlives the fault, `resolve.sh` calls
+`revoke_participants <namespace>`. Both do nothing in a lab with no participants.
+
 Directories under `incidents/` beginning with `_` are not faults - `_lib` holds
 these shared helpers.
 

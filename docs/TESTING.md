@@ -317,6 +317,12 @@ objects that controllers replace on their own are not counted). A drill object
 the learner applied by hand, such as a ScaledObject, is the scenario's to
 remove on teardown.
 
+`SOLVE_AS=participant` runs a fault's solve with the kubeconfig `labctl users
+kubeconfig` gives a team server's participant. The run then also fails when that
+kubeconfig can read the fault's record or an alert rule, or still works after
+`labctl users remove`. It needs a k3d lab, so the nightly suite does not set it:
+run it for a new fault, and after a change to `platform/_rbac/participant.yaml`.
+
 `make test-cluster ITEM=incident/oom-kill` runs it against your own lab.
 `.github/workflows/cluster-suite.yaml` runs every item nightly, one matrix job
 each. `src/test/cluster/items.sh` lists them, each on kind unless its

@@ -23,6 +23,8 @@ METRICS_PROVIDER=prometheus
 
 Each category also has an `_interface.yaml` file documenting the contract that all providers in that category must satisfy.
 
+`_rbac/participant.yaml` is not a component: it holds the cluster roles of a team server's participants, applied by [`labctl users kubeconfig`](../docs/reference/cli/server.md#labctl-users-kubeconfig).
+
 ## Installation
 
 ```bash

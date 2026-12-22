@@ -21,6 +21,8 @@ PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 . "$LIB/render.sh"
 # shellcheck source=incidents/_lib/workload.sh
 . "$LIB/workload.sh"
+# shellcheck source=incidents/_lib/participants.sh
+. "$LIB/participants.sh"
 
 env_value() {
   kubectl -n "$NS" get deploy "$DEPLOY" \
@@ -113,6 +115,7 @@ fault_state_save "$FAULT" "secret=$SECRET" "secret-existed=$SECRET_EXISTED" \
 # Nothing printed here names the fault: the brief is fault.yaml's description
 # and the page this armed.
 echo "Rolling out the database move to $NS..."
+grant_participants "$PG_NS" lab-participant-database
 
 # The baseline: the app on the lab's Postgres with a small pool, as it ran
 # before the change.
