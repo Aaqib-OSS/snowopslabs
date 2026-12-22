@@ -26,8 +26,8 @@ SnowOps Labs with nothing installed on your own computer.
    GitOps).
 3. If VS Code asks whether you trust the authors of this folder, choose
    **Trust Folder & Continue**: the terminal needs it.
-4. Wait. While VS Code loads, the setup runs `./install.sh` and then
-   `labctl start` in the creation log: it builds a lean lab (the cluster and
+4. Wait. The setup runs `./install.sh`, then `labctl start` in the terminal, where
+   you can follow it: it builds a lean lab (the cluster and
    ingress), deploys an app and breaks it. The first run takes about five to
    ten minutes.
 

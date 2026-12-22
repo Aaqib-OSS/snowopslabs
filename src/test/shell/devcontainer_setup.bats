@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # .devcontainer/setup.sh is a codespace's first run: it puts labctl on PATH
-# from a release on stable, from source on main, then runs labctl start and
-# leaves a marker for welcome.sh. toolchain.sh is a stub here. welcome.sh (each attach) and ui.sh (each
-# start) are tested at the end. Every command they call is a stub that logs
-# its name.
+# from a release on stable, from source on main (toolchain.sh is a stub here),
+# and leaves a marker for welcome.sh. welcome.sh (each attach) and ui.sh (each
+# start) are tested at the end. Every command they call is a stub that logs its
+# name.
 
 setup() {
   ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/../../.." && pwd)"
@@ -23,7 +23,7 @@ setup() {
   echo "PROFILE=k3d" >"$CLONE/config/.env.example"
   stub "$CLONE/install.sh" install.sh
   stub "$CLONE/.devcontainer/toolchain.sh" toolchain.sh
-  for cmd in make labctl docker timeout kubectl; do stub "$WORK/bin/$cmd" "$cmd"; done
+  for cmd in make labctl docker timeout kubectl code; do stub "$WORK/bin/$cmd" "$cmd"; done
   export PATH="$WORK/bin:$PATH"
 }
 
@@ -37,17 +37,17 @@ stub() {
   chmod +x "$1"
 }
 
-@test "a release checkout installs the released labctl, then starts a first incident" {
+@test "a release checkout installs the released labctl and leaves the build to the first visit" {
   echo "1.8.0" >"$CLONE/LAB_VERSION"
   run sh "$CLONE/.devcontainer/setup.sh"
   [ "$status" -eq 0 ]
   grep -q '^install.sh' "$LOG"
   ! grep -qE '^(make|toolchain.sh)' "$LOG"
-  [ "$(tail -n 1 "$LOG")" = "labctl start" ]
+  ! grep -q '^labctl' "$LOG"
   [ -f "$HOME/.snowops/welcome-pending" ]
 }
 
-@test "main builds labctl from source and creates .env, then starts a first incident" {
+@test "main builds labctl from source and creates .env" {
   echo "1.8.0-dev" >"$CLONE/LAB_VERSION"
   run sh "$CLONE/.devcontainer/setup.sh"
   [ "$status" -eq 0 ]
@@ -55,7 +55,7 @@ stub() {
   grep -qxF "make -C $CLONE cli-install" "$LOG"
   ! grep -q '^install.sh' "$LOG"
   [ "$(cat "$CLONE/.env")" = "PROFILE=k3d" ]
-  [ "$(tail -n 1 "$LOG")" = "labctl start" ]
+  ! grep -q '^labctl' "$LOG"
 }
 
 @test "main keeps an existing .env" {
@@ -74,20 +74,12 @@ stub() {
   ! grep -q '^make' "$LOG"
 }
 
-@test "a failed source build stops before labctl start" {
+@test "a failed source build leaves no welcome marker" {
   echo "1.8.0-dev" >"$CLONE/LAB_VERSION"
   printf '#!/bin/sh\necho "make $*" >>"$LOG"\nexit 2\n' >"$WORK/bin/make"
   run sh "$CLONE/.devcontainer/setup.sh"
   [ "$status" -ne 0 ]
   ! grep -q '^labctl' "$LOG"
-  [ ! -f "$HOME/.snowops/welcome-pending" ]
-}
-
-@test "a failed labctl start leaves no welcome marker" {
-  echo "1.8.0" >"$CLONE/LAB_VERSION"
-  printf '#!/bin/sh\necho "labctl $*" >>"$LOG"\nexit 1\n' >"$WORK/bin/labctl"
-  run sh "$CLONE/.devcontainer/setup.sh"
-  [ "$status" -ne 0 ]
   [ ! -f "$HOME/.snowops/welcome-pending" ]
 }
 
@@ -104,14 +96,24 @@ release() {
   printf '#!/bin/sh\nshift\nexec "$@"\n' >"$WORK/bin/timeout"
 }
 
-@test "the first attach after setup shows the brief" {
+@test "the first attach after setup opens the welcome page and builds the lab" {
   echo "1.8.0" >"$CLONE/LAB_VERSION"
   mkdir -p "$HOME/.snowops"
   : >"$HOME/.snowops/welcome-pending"
   run sh "$CLONE/.devcontainer/welcome.sh"
   [ "$status" -eq 0 ]
-  [ "$(cat "$LOG")" = "labctl start" ]
+  [ "$(cat "$LOG")" = "code $CLONE/.devcontainer/WELCOME.md
+labctl start" ]
   [ ! -f "$HOME/.snowops/welcome-pending" ]
+}
+
+@test "a first build that is cut short goes on at the next attach" {
+  mkdir -p "$HOME/.snowops"
+  : >"$HOME/.snowops/welcome-pending"
+  printf '#!/bin/sh\nexit 1\n' >"$WORK/bin/labctl"
+  run sh "$CLONE/.devcontainer/welcome.sh"
+  [ "$status" -ne 0 ]
+  [ -f "$HOME/.snowops/welcome-pending" ]
 }
 
 @test "a later attach shows the incident and what is next, and injects nothing" {

@@ -16,7 +16,7 @@
     "memory": "8gb",
     "storage": "32gb"
   },
-  // setup.sh puts labctl in ~/.local/bin and init puts kubectl, helm and k3d there.
+  // setup.sh puts labctl in ~/.local/bin and labctl start puts kubectl, helm and k3d there.
   // GOTOOLCHAIN=auto fetches the Go toolchain src/go.mod pins.
   "remoteEnv": {
     "PATH": "/home/vscode/.local/bin:${containerEnv:PATH}",
@@ -45,9 +45,6 @@
     }
   },
   "customizations": {
-    "codespaces": {
-      "openFiles": [".devcontainer/WELCOME.md"]
-    },
     "vscode": {
       // Open on the rendered welcome page and the terminal, nothing else.
       "settings": {

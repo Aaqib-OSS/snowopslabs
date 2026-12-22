@@ -2,17 +2,23 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # The codespace's postAttachCommand: what each visit starts with. The first
-# one after setup.sh prints the brief of the incident setup.sh left running
-# (labctl start again keeps the lab and does not inject twice). Later ones
-# say whether a newer release is out, where the learner is and what is next;
-# they never inject anything.
+# opens the welcome page and builds the lab with labctl start, which ends on
+# the brief of the first incident. Later ones say whether a newer release is
+# out, where the learner is and what is next; they never inject anything.
 set -eu
 
 LAB_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 marker="$HOME/.snowops/welcome-pending"
 if [ -f "$marker" ]; then
-  rm -f "$marker"
+  # Opened from here and not by openFiles, which runs before the settings that
+  # render the page are in place.
+  if command -v code >/dev/null 2>&1; then
+    code "$LAB_DIR/.devcontainer/WELCOME.md" || true
+  fi
+  printf 'Building your lab. This takes a few minutes, the first time only.\n'
+  # The marker goes last: a build cut short by a closed tab goes on next visit.
   labctl start
+  rm -f "$marker"
   exit 0
 fi
 

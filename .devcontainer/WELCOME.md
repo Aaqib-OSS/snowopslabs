@@ -3,12 +3,12 @@
 This codespace has a small Kubernetes lab in it, with one app deployed and one
 fault injected. Your job is to find the fault and fix it, as you would on call.
 
-**First visit?** The lab is still being built while you read this, which takes
-about five minutes. The terminal below shows the progress, then your brief.
+**First visit?** The lab is still being built while you read this, which takes a
+few minutes. The terminal below shows each step, then your brief.
 
 ## Your first ten minutes
 
-Type these in the terminal below:
+When the brief is there, type these in a terminal (the **+** opens a new one):
 
 ```bash
 kubectl get pods -A          # 1. look: which pod is not healthy?
