@@ -486,7 +486,11 @@ var incidentSolutionCmd = &cobra.Command{
 var incidentHistoryCmd = &cobra.Command{
 	Use:   "history",
 	Short: "Show past incidents with time to fix and hints used",
+	// Results of every kind are in 'labctl results'; this view stays, hidden,
+	// for its severity and time-to-check columns.
+	Hidden: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		printResultsPointer(cmd, "incident")
 		recs, err := incEng.History()
 		if err != nil {
 			return err

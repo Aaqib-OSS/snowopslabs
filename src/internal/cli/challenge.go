@@ -451,7 +451,11 @@ func challengeHistoryCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "history",
 		Short: "Show your past challenge scores",
+		// Results of every kind are in 'labctl results'; this view stays,
+		// hidden, for scripts that call it.
+		Hidden: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			printResultsPointer(cmd, "challenge")
 			eng := challengeEngine()
 			history, err := eng.History()
 			if err != nil {

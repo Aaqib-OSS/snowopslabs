@@ -48,6 +48,8 @@ No incident is active. Inject one with: labctl incident inject --random
 
 $ labctl incident history
 No incident history yet. Run one: labctl incident inject --random
+[stderr]
+All your results are in: labctl results (this kind: labctl results --kind incident)
 
 $ labctl incident inject demo-fault
 inject demo-fault started (run <run>). Following output - Ctrl-C stops it.
@@ -181,3 +183,5 @@ $ labctl incident history
 WHEN               FAULT        SEVERITY   TIME-TO-CHECK   MTTR   HINTS   RESOLVED BY
 <when>   demo-fault   low        <dur>              <dur>     3       manual
 <when>   demo-fault   low        -               <dur>     0       auto
+[stderr]
+All your results are in: labctl results (this kind: labctl results --kind incident)

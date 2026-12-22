@@ -216,7 +216,7 @@ rather than zeroing or maxing it.
 ```bash
 labctl challenge start <name>
 labctl challenge abort          # must undo the setup cleanly, no score
-labctl challenge history        # the run is recorded
+labctl results --kind challenge # the run is recorded
 ```
 
 Then sweep the lab the way an incident review does: `abort` runs the same

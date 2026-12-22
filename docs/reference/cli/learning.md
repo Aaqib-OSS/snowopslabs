@@ -55,7 +55,7 @@ labctl challenge status                         # elapsed time and hints used
 labctl challenge hint                           # next hint (−5% score each)
 labctl challenge submit                         # run checks, score, record the result
 labctl challenge abort                          # undo setup, score as aborted
-labctl challenge history                        # past runs with MTTR, score, hints
+labctl results --kind challenge                 # past runs with time, score, hints
 ```
 
 When the challenge needs platform components or an app the lab does not have,

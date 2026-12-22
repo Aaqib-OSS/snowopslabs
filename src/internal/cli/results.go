@@ -23,19 +23,22 @@ const recentResults = 20
 
 func resultsCmd() *cobra.Command {
 	var all bool
+	var kind string
 	cmd := &cobra.Command{
 		Use:   "results",
 		Short: "List recent results, export them or make a card to share",
 		Long: `Every finished incident, challenge, scenario check and learning module is
 recorded on this machine. 'labctl results' lists the latest, newest first: 20,
-or all of them with --all. 'results export' writes them as JSON or CSV;
+or all of them with --all; --kind keeps one kind (incident, challenge,
+scenario, module). 'results export' writes them as JSON or CSV;
 'results card' turns one into Markdown or an SVG image you can post.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runResultsList(cmd.OutOrStdout(), cmd.ErrOrStderr(), resultsStore(), all)
+			return runResultsList(cmd.OutOrStdout(), cmd.ErrOrStderr(), resultsStore(), all, kind)
 		},
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "list every result, not just the latest "+strconv.Itoa(recentResults))
+	cmd.Flags().StringVar(&kind, "kind", "", "list only this kind: "+strings.Join(resultspkg.Kinds, ", "))
 	cmd.AddCommand(resultsExportCmd())
 	cmd.AddCommand(resultsCardCmd())
 	return cmd
@@ -95,15 +98,23 @@ func runResultsExport(out, errW io.Writer, st *resultspkg.Store, f resultspkg.Ex
 	return writeJSON(out, rows)
 }
 
-// runResultsList prints the latest results of every kind, newest first, as a
-// table. It lists recentResults of them unless all is set, and says how many
-// it left out.
-func runResultsList(out, errW io.Writer, st *resultspkg.Store, all bool) error {
+// runResultsList prints the latest results, newest first, as a table: every
+// kind, or only kind when it is set. It lists recentResults of them unless all
+// is set, and says how many it left out.
+func runResultsList(out, errW io.Writer, st *resultspkg.Store, all bool, kind string) error {
+	filter := resultspkg.ExportFilter{Kind: kind}
+	if err := filter.Validate(); err != nil {
+		return err
+	}
 	recs, err := readResults(errW, st)
 	if err != nil {
 		return err
 	}
-	rows := resultspkg.Export(recs, resultspkg.ExportFilter{})
+	rows := resultspkg.Export(recs, filter)
+	if len(rows) == 0 && kind != "" {
+		fmt.Fprintf(out, "No %s results yet. 'labctl results' lists every kind.\n", kind)
+		return nil
+	}
 	if len(rows) == 0 {
 		fmt.Fprintln(out, "No results yet. Finish an incident, a challenge, a scenario check or a learning module, and it shows up here.")
 		fmt.Fprintln(out, "Start with: labctl start")
@@ -229,4 +240,10 @@ func runResultsCard(out, errW io.Writer, st *resultspkg.Store, kind, name, by, o
 		_, err = io.WriteString(out, card.Markdown())
 	}
 	return err
+}
+
+// printResultsPointer tells, on stderr, where all results are listed, for the
+// hidden history views of one kind.
+func printResultsPointer(cmd *cobra.Command, kind string) {
+	fmt.Fprintf(cmd.ErrOrStderr(), "All your results are in: labctl results (this kind: labctl results --kind %s)\n", kind)
 }

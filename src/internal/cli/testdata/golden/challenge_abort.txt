@@ -5,6 +5,8 @@ $ labctl challenge history
 CHALLENGE                           DATE       ELAPSED  SCORE    HINTS   OUTCOME
 --------------------------------------------------------------------------------
 demo-challenge                      <date> <dur>       0        0       aborted
+[stderr]
+All your results are in: labctl results (this kind: labctl results --kind challenge)
 
 $ labctl challenge status
 No challenge is currently active.

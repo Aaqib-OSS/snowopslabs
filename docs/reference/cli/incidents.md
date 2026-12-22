@@ -14,7 +14,7 @@ labctl incident inject oom-kill               # break the lab on purpose
 labctl incident status                        # run the detection check
 labctl incident hint                          # next progressive hint (recorded)
 labctl incident solution                      # full walkthrough (spoiler; asks to confirm)
-labctl incident history                       # past runs: time-to-check, MTTR, hints, resolved-by
+labctl results --kind incident                # past runs: time, hints, outcome
 labctl incident resolve                       # escape hatch: undo the active fault
 labctl incident resolve oom-kill              # works even if active state was lost
 ```
@@ -124,6 +124,7 @@ way to read it.
 ```bash
 labctl results                                             # the 20 latest, newest first
 labctl results --all                                       # every result
+labctl results --kind challenge                            # one kind: incident, challenge, scenario, module
 labctl results export > results.json                       # every run, as JSON
 labctl results export --kind incident --since 2026-11-01 -o csv > game-day.csv
 labctl results export --since 4h -o csv                    # runs that started in the last 4 hours
@@ -146,8 +147,10 @@ and Last 4 hours.
 With no subcommand, lists the latest results of every kind (the same records
 `results export` writes) as a table: when it started, kind, name, time taken,
 hints used, score and outcome. It shows 20, and says how many older ones it left
-out. `--all` lists every one. An empty history says how to get a first result.
-`incident history` and `challenge history` list one kind each.
+out. `--all` lists every one, and `--kind` keeps one kind. An empty history
+says how to get a first result. `incident history` (which adds severity and
+time to first check) and `challenge history` still work, are left out of the
+help, and point here.
 
 ### `labctl results export`
 
