@@ -121,8 +121,8 @@ labctl start" ]
   run sh "$CLONE/.devcontainer/welcome.sh"
   [ "$status" -eq 0 ]
   [ "$(grep '^labctl' "$LOG")" = "labctl incident status" ]
-  [[ "$output" == *"labctl path start kubernetes-on-call"* ]]
-  [[ "$output" != *"is out"* ]]
+  [[ "$output" == *"labctl path start kubernetes-on-call"* ]] || false
+  [[ "$output" != *"is out"* ]] || false
 }
 
 @test "a later attach says when a newer release is out" {
@@ -133,7 +133,7 @@ labctl start" ]
   git -C "$WORK/next" push -q origin stable
   run sh "$CLONE/.devcontainer/welcome.sh"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"SnowOps Labs 1.9.0 is out, and this codespace has 1.8.0"* ]]
+  [[ "$output" == *"SnowOps Labs 1.9.0 is out, and this codespace has 1.8.0"* ]] || false
 }
 
 @test "a later attach without a network or on main says nothing about releases" {
@@ -141,11 +141,11 @@ labctl start" ]
   rm -rf "$WORK/origin.git"
   run sh "$CLONE/.devcontainer/welcome.sh"
   [ "$status" -eq 0 ]
-  [[ "$output" != *"is out"* ]]
+  [[ "$output" != *"is out"* ]] || false
   echo "1.9.0-dev" >"$CLONE/LAB_VERSION"
   run sh "$CLONE/.devcontainer/welcome.sh"
   [ "$status" -eq 0 ]
-  [[ "$output" != *"is out"* ]]
+  [[ "$output" != *"is out"* ]] || false
 }
 
 @test "a later attach with the cluster down says how to start it" {
@@ -153,7 +153,7 @@ labctl start" ]
   printf '#!/bin/sh\nexit 1\n' >"$WORK/bin/timeout"
   run sh "$CLONE/.devcontainer/welcome.sh"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Start it with: labctl start"* ]]
+  [[ "$output" == *"Start it with: labctl start"* ]] || false
 }
 
 @test "each start serves the dashboard in the background" {

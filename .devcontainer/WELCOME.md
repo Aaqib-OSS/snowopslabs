@@ -8,7 +8,7 @@ few minutes. The terminal below shows each step, then your brief.
 
 ## Your first ten minutes
 
-When the brief is there, type these in a terminal (the **+** opens a new one):
+When the brief is there, type these in the terminal below:
 
 ```bash
 kubectl get pods -A          # 1. look: which pod is not healthy?
