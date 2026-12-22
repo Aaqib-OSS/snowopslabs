@@ -152,6 +152,10 @@ squash merge removes the release commit, so the workflow fails and says to run
    and the `Release` workflow runs the macOS tests, checks that `LAB_VERSION`
    matches the tag, runs goreleaser, builds the four targets, and opens a GitHub Release **as a
    draft**.
+   A macOS test that fails stops it. When GitHub has no Mac available the
+   release goes on with the warning "Not tested on macOS"; check that the macOS
+   suites passed on `main` or run them by hand before you publish
+   ([Testing](docs/TESTING.md#macos)).
 5. Review the draft (notes, artifacts, checksums), then publish it. The
    [`Stable` workflow](.github/workflows/stable.yaml) then fast-forwards the
    `stable` branch to the tag, which is what learners clone and merge, and

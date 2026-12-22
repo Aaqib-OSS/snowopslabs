@@ -29,10 +29,13 @@ env:
   NODE_VERSION: '22'
 
 jobs:
-  # The macOS suites must pass before anything is published.
+  # A macOS test that fails stops the release. No Mac available does not.
   macos-tests:
-    name: macOS tests
-    uses: ./.github/workflows/macos.yaml
+    name: macOS
+    permissions:
+      contents: read
+      actions: write # start the macOS run
+    uses: ./.github/workflows/macos-gate.yaml
     with:
       gates: false
       ref: refs/tags/${{ inputs.tag || github.ref_name }}

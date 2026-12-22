@@ -212,7 +212,8 @@ commit with -s (DCO) → open a PR → CI green → CODEOWNERS review → mainta
   race detector, the per-package coverage gate, the changed-lines gate,
   test-check, golangci-lint, gosec, govulncheck, a fuzz smoke run, bats,
   shellcheck, the portability gate, TypeScript strict, vitest, Playwright, the
-  license scan, and content validation. None of them are advisory.
+  license scan, and content validation. None of them are advisory. When GitHub
+  has no Mac available the macOS suites show a warning and run again nightly.
 - A maintainer or domain code owner reviews; the **lead maintainer** holds final
   merge authority on engine/SDK/schema changes (see [GOVERNANCE.md](GOVERNANCE.md)).
 

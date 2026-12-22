@@ -390,6 +390,24 @@ Also running against a real cluster:
   the developer's machine. Its harness contract is pinned by
   `src/test/shell/release_acceptance.bats`.
 
+### macOS
+
+`.github/workflows/macos.yaml` runs the Go and shell suites on a Mac: on a push
+to `main`, nightly, before a release, and on a pull request that touches Go,
+shell or install files. It is a run of its own, started and watched by
+`scripts/ci-macos.sh`, because GitHub often has no Mac to give and a job that
+waits for one is then cancelled, which fails its workflow.
+
+| The macOS run | CI and Release |
+|---|---|
+| passes | pass |
+| has a failing test, or stops after it started | fail |
+| gets no Mac within 20 minutes | pass with the warning "Not tested on macOS" |
+
+A pull request from a fork cannot start a run, so it gets the warning, and the
+suites run when it merges. To run them by hand:
+`gh workflow run macos.yaml -f ref=<branch, tag or commit>`.
+
 ### Keeping the tests honest
 
 | Check | When | Run it |

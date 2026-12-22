@@ -49,6 +49,7 @@ jobs:
     permissions:
       contents: write # create the draft Release and upload artifacts
       id-token: write # the Release workflow signs checksums.txt keylessly
+      actions: write # and starts the macOS suites
     uses: ./.github/workflows/release.yaml
     with:
       tag: ${{ needs.tag.outputs.tag }}

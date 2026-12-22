@@ -1,12 +1,14 @@
 # CI - every gate that must hold before a change merges.
 #
-# Nothing here is advisory: each job fails the build. The test layers and the
+# Nothing here is advisory: each job fails the build. The one exception is a
+# Mac that GitHub cannot provide, which is a warning (macos-gate.yaml). The test layers and the
 # gates on a change are defined in docs/TESTING.md; the quality bar per task is
 # the Definition of Done in docs/AGENT-CONTEXT.md.
 #
 # macOS runners are scarce, so the macOS suites (macos.yaml) run on a push to
 # main, nightly, on a manual run, and on a pull request only when it touches
-# Go, shell or install files. The Release workflow runs them before publishing.
+# Go, shell or install files. A pull request from a fork gets them when it
+# merges. The Release workflow runs them before publishing.
 # Every other job runs on every change.
 #
 # Path filters are deliberately absent from the Linux jobs. In a repo this interconnected (Go reads
@@ -25,9 +27,10 @@ on:
     - cron: '17 3 * * *'
   workflow_dispatch:
 
-# A new push supersedes an in-flight run of the same ref.
+# A new push supersedes an in-flight run of the same ref, except on main, where
+# every commit keeps its own result.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -67,7 +70,7 @@ jobs:
               # A new branch has an all-zero "before"; compare with main then.
               case "$BASE" in ''|0000000000000000000000000000000000000000) BASE="$(git merge-base origin/main "$HEAD")" ;; esac
               if git diff --name-only "$BASE" "$HEAD" | grep -Eq \
-                '\.(go|sh|bats)$|^src/(go\.mod|go\.sum)$|^install\.sh$|^Makefile$|^src/make/|^make/|^scripts/|^src/engine/|^platform/|^runtimes/|^config/versions\.env$|^\.github/workflows/(ci|macos)\.yaml$'; then
+                '\.(go|sh|bats)$|^src/(go\.mod|go\.sum)$|^install\.sh$|^Makefile$|^src/make/|^make/|^scripts/|^src/engine/|^platform/|^runtimes/|^config/versions\.env$|^\.github/workflows/(ci|macos|macos-gate)\.yaml$'; then
                 run=true
               fi
               ;;
@@ -79,7 +82,12 @@ jobs:
     name: macOS
     needs: changes
     if: needs.changes.outputs.macos == 'true'
-    uses: ./.github/workflows/macos.yaml
+    permissions:
+      contents: read
+      actions: write # start the macOS run
+    uses: ./.github/workflows/macos-gate.yaml
+    with:
+      ref: ${{ github.event_name == 'pull_request' && github.ref || github.sha }}
 
   # ── The change itself ──────────────────────────────────────────────────────
 

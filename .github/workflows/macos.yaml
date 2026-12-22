@@ -1,15 +1,15 @@
 # macOS tests - the Go and shell suites on a macOS runner.
 #
 # Golden rule 1: macOS and Linux, always. A macOS-only portability regression
-# must fail here, not in a user's terminal. GitHub's macOS runners queue for a
-# long time at busy hours, so CI calls this workflow only when it matters (a
-# push to main, the nightly run, a manual run, or a pull request that touches
-# Go, shell or install files), and the Release workflow calls it before it
-# publishes anything.
+# must fail here, not in a user's terminal. At busy hours GitHub has no Mac to
+# give and cancels the job, which would fail the workflow it belongs to. So CI
+# and Release do not call this one: macos-gate.yaml starts it as a run of its
+# own and reports the result.
 name: macOS tests
+run-name: macOS tests of ${{ inputs.ref || github.ref_name }}
 
 on:
-  workflow_call:
+  workflow_dispatch:
     inputs:
       gates:
         description: run the changed-lines gates against origin/main (off for a release)
@@ -17,7 +17,7 @@ on:
         type: boolean
         default: true
       ref:
-        description: the ref to test (empty means the ref that triggered the caller)
+        description: the ref to test (empty means the branch it runs on)
         required: false
         type: string
         default: ''
