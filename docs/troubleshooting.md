@@ -17,7 +17,8 @@ page collects them by symptom. `labctl doctor` checks your machine, and
 | A `snowops://` link does nothing, or the browser says no app opens it | The handler is not registered. Run `./install.sh` in your clone again and read its last lines: it says when it skipped the link (WSL, or Linux with no desktop) and why. On WSL, run the command the page shows instead. |
 | `… is not a lab link` | The link is not `snowops://start/<fault>`. labctl runs nothing from it. Start the fault with `labctl start <fault>` instead. |
 | `the lab recorded in ~/.snowops/lab-dir … is gone` | You moved or deleted your clone. Run `./install.sh` in its new place. |
-| `labctl is X but the lab in … is Y` | Your clone moved to another release (for example after `git merge origin/stable`). Run `./install.sh` in the clone to get the matching labctl. |
+| `labctl is X but the lab in … is Y. Bring the lab up to X` | labctl was upgraded (for example with `brew upgrade snowopslabs`) and the lab was not. Run `labctl get --upgrade`. |
+| `labctl is X but the lab in … is Y. Upgrade labctl to match it` | Your clone moved to a newer release (for example after `git merge origin/stable`). Run the command it prints: `brew upgrade snowopslabs` for a Homebrew install, `./install.sh` in the clone otherwise. |
 | `this labctl is a development build of commit X, but the lab in … is at commit Y` | You built `labctl` from source and the clone has moved on. Run `make cli-install` in the clone. |
 | `this labctl is a development build, so it cannot be checked against the lab` | The build carries no commit (it was built outside a git checkout), so `labctl` cannot compare it with the clone. Run `make cli-install` in the clone. |
 | `… is development content` | You cloned `main`. Clone `--branch stable`, or `git switch stable`, then `./install.sh`. |

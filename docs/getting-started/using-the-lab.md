@@ -150,6 +150,20 @@ git merge origin/stable      # your changes are kept; git stops on a conflict
 ./install.sh                 # the labctl that matches
 ```
 
+With labctl from the one-line installer, run it again: it installs the latest
+labctl and moves the lab in `~/snowopslabs` to the same release.
+
+```bash
+curl -fsSL https://labs.snowops.net/install.sh | sh
+```
+
+With labctl from Homebrew, upgrade labctl first and bring the lab after it:
+
+```bash
+brew upgrade snowopslabs
+labctl get --upgrade         # your edits are kept; it stops if one is in the way
+```
+
 If you have uncommitted changes, commit or stash them first. When labctl and
 your clone come from different releases, every command says so and prints the
 fix. Each [release](https://github.com/snowops-oss/snowopslabs/releases) says

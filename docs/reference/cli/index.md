@@ -71,6 +71,8 @@ Outside a clone, `install.sh` puts the latest `labctl` release in
 `~/.local/bin`, with no sudo, then runs [`labctl get`](lifecycle.md#get),
 which clones the `stable` branch (the latest release) to `~/snowopslabs` and
 records it in `~/.snowops/lab-dir`. `SNOWOPS_VERSION=X.Y.Z` picks another release.
+Run it again to upgrade: it installs the latest `labctl` and moves a lab
+already in `~/snowopslabs` to that release with `labctl get --upgrade`.
 
 Run from a clone instead, `install.sh` puts the `labctl` release named by the
 clone's `LAB_VERSION` in `~/.local/bin` and records the clone:
@@ -80,7 +82,12 @@ git clone --branch stable https://github.com/snowops-oss/snowopslabs.git
 cd snowopslabs && ./install.sh
 ```
 
-Re-run it in the lab after upgrading it (`git merge origin/stable`). The
+Re-run it in the lab after upgrading it (`git merge origin/stable`).
+
+With Homebrew on macOS or Linux, `brew install snowops-oss/tap/snowopslabs` installs
+labctl, and `labctl start` offers to download the lab. After
+`brew upgrade snowopslabs`, `labctl get --upgrade` brings the lab to the same
+release. The
 per-OS guides are under [Getting started](../../getting-started/macos.md).
 
 `labctl` finds the lab in this order: `--project-dir`; the clone around the

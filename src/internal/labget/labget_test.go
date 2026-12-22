@@ -262,3 +262,162 @@ func TestGet_Context(t *testing.T) {
 		})
 	}
 }
+
+// releasedLab is a lab cloned at release 1.14.0, and the repository it came
+// from, which has since published 1.15.0 with a change to LAB_VERSION and
+// scenarios/a.yaml.
+func releasedLab(t *testing.T) (lab, repo string) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	src := t.TempDir()
+	mkLab(t, src)
+	write := func(dir, f, data string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, f), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(src, "LAB_VERSION", "1.14.0\n")
+	write(src, "scenarios/a.yaml", "old\n")
+	write(src, "runtimes/k3d.env", "x\n")
+	git(t, src, "init", "-q", "-b", StableBranch)
+	git(t, src, "add", ".")
+	git(t, src, "commit", "-qm", "release 1.14.0")
+	git(t, src, "tag", "-a", "-m", "release", "v1.14.0")
+	repo = filepath.Join(t.TempDir(), "lab.git")
+	if out, err := exec.Command("git", "clone", "-q", "--bare", src, repo).CombinedOutput(); err != nil { //nolint:gosec // test fixture
+		t.Fatalf("git clone --bare: %v\n%s", err, out)
+	}
+	lab = filepath.Join(t.TempDir(), "snowopslabs")
+	if out, err := exec.Command("git", "clone", "-q", "--branch", StableBranch, repo, lab).CombinedOutput(); err != nil { //nolint:gosec // test fixture
+		t.Fatalf("git clone: %v\n%s", err, out)
+	}
+	write(src, "LAB_VERSION", "1.15.0\n")
+	write(src, "scenarios/a.yaml", "new\n")
+	git(t, src, "commit", "-qam", "release 1.15.0")
+	git(t, src, "tag", "-a", "-m", "release", "v1.15.0")
+	git(t, src, "push", "-q", repo, "v1.15.0")
+	return lab, repo
+}
+
+// Upgrade moves a clean lab to the release, and keeps an edit git can carry.
+func TestUpgrade_MovesToRelease(t *testing.T) {
+	lab, repo := releasedLab(t)
+	if err := os.WriteFile(filepath.Join(lab, "runtimes", "k3d.env"), []byte("mine\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, progress bytes.Buffer
+	if err := Upgrade(t.Context(), toolchain.NewExec(), Options{Dir: lab, RepoURL: repo, Out: &out, Err: &progress}, "1.15.0"); err != nil {
+		t.Fatalf("Upgrade: %v\n%s%s", err, out.String(), progress.String())
+	}
+	if got, _ := os.ReadFile(filepath.Join(lab, "LAB_VERSION")); string(got) != "1.15.0\n" {
+		t.Errorf("LAB_VERSION = %q, want 1.15.0", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(lab, "runtimes", "k3d.env")); string(got) != "mine\n" {
+		t.Errorf("the user's edit was lost: %q", got)
+	}
+	if !strings.Contains(out.String(), "The lab in "+lab+" is now 1.15.0.") {
+		t.Errorf("output does not say the lab moved:\n%s", out.String())
+	}
+}
+
+// An edit to a file the release changes stops the upgrade with the way on,
+// and leaves the lab and the edit as they were.
+func TestUpgrade_EditInTheWay(t *testing.T) {
+	lab, repo := releasedLab(t)
+	if err := os.WriteFile(filepath.Join(lab, "scenarios", "a.yaml"), []byte("mine\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := Upgrade(t.Context(), toolchain.NewExec(), Options{Dir: lab, RepoURL: repo}, "1.15.0")
+	if err == nil {
+		t.Fatal("Upgrade succeeded over an edit the release changes")
+	}
+	for _, want := range []string{"cannot move to 1.15.0 on its own", "git stash", "git merge v1.15.0"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error lacks %q:\n%v", want, err)
+		}
+	}
+	if got, _ := os.ReadFile(filepath.Join(lab, "LAB_VERSION")); string(got) != "1.14.0\n" {
+		t.Errorf("LAB_VERSION = %q, want the lab left on 1.14.0", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(lab, "scenarios", "a.yaml")); string(got) != "mine\n" {
+		t.Errorf("the user's edit was lost: %q", got)
+	}
+}
+
+func TestUpgrade_Refused(t *testing.T) {
+	lab := t.TempDir()
+	mkLab(t, lab)
+	if err := os.WriteFile(filepath.Join(lab, "LAB_VERSION"), []byte("1.14.0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name    string
+		dir     string
+		fake    *toolchain.Fake
+		wantErr []string
+	}{
+		{name: "a folder with no lab", dir: t.TempDir(), fake: toolchain.NewFake(),
+			wantErr: []string{"holds no lab", "labctl get"}},
+		{name: "no git", dir: lab, fake: &toolchain.Fake{Available: map[string]string{}},
+			wantErr: []string{"git is not installed"}},
+		{name: "a failed download", dir: lab,
+			fake:    toolchain.NewFake().WhenArgsContainStderr("fetch", "", "fatal: couldn't find remote ref v1.15.0", 128),
+			wantErr: []string{"downloading release 1.15.0 from " + RepoURL + " failed", "couldn't find remote ref", "labctl get --upgrade again"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := Upgrade(t.Context(), tt.fake, Options{Dir: tt.dir}, "1.15.0")
+			if err == nil {
+				t.Fatal("Upgrade succeeded")
+			}
+			for _, want := range tt.wantErr {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error lacks %q:\n%v", want, err)
+				}
+			}
+		})
+	}
+}
+
+// A lab already on the release runs no git, and the commands are the tag's
+// fetch and a fast-forward to it.
+func TestUpgrade_Commands(t *testing.T) {
+	lab := t.TempDir()
+	mkLab(t, lab)
+	if err := os.WriteFile(filepath.Join(lab, "LAB_VERSION"), []byte("1.14.0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := toolchain.NewFake()
+	var out bytes.Buffer
+	if err := Upgrade(t.Context(), f, Options{Dir: lab, Out: &out}, "1.14.0"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Calls()) != 0 || !strings.Contains(out.String(), "is already 1.14.0") {
+		t.Errorf("calls = %q, output %q; want none and the lab named as current", f.CallStrings(), out.String())
+	}
+	if err := Upgrade(t.Context(), f, Options{Dir: lab}, "1.15.0"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"/usr/bin/git -C " + lab + " fetch --no-tags " + RepoURL + " tag v1.15.0",
+		"/usr/bin/git -C " + lab + " merge --ff-only v1.15.0",
+	}
+	if got := f.CallStrings(); !slices.Equal(got, want) {
+		t.Errorf("calls = %q, want %q", got, want)
+	}
+}
+
+func TestUpgrade_Context(t *testing.T) {
+	lab := t.TempDir()
+	mkLab(t, lab)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	f := toolchain.NewFake().WhenArgsContainBlock("fetch", time.Minute)
+	err := Upgrade(ctx, f, Options{Dir: lab}, "1.15.0")
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "run labctl get --upgrade again") {
+		t.Fatalf("err = %v, want context.Canceled with the retry", err)
+	}
+}

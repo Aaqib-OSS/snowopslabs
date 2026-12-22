@@ -201,3 +201,45 @@ func TestAnsweredYes_EnterIsYesAndEndOfInputIsNo(t *testing.T) {
 		}
 	}
 }
+
+// `labctl get --upgrade` needs a release labctl, and leaves a lab that is
+// already on that release as it is.
+func TestGet_Upgrade(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		version string
+		wantErr string
+		wantOut string
+	}{
+		{name: "a development build refuses", version: "dev", wantErr: "development build (dev), so it has no release"},
+		{name: "a lab already on the release", version: "1.14.0", wantOut: "is already 1.14.0"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			home, _ := noLabMachine(t)
+			lab := filepath.Join(home, "snowopslabs")
+			for _, sub := range []string{"scenarios", "runtimes"} {
+				if err := os.MkdirAll(filepath.Join(lab, sub), 0o750); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(lab, "LAB_VERSION"), []byte("1.14.0\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("SNOWOPS_LAB_DIR", lab)
+			saved := rootCmd.Version
+			rootCmd.Version = tt.version
+			t.Cleanup(func() { rootCmd.Version = saved })
+
+			out, err := typeAt(t, false, "", "get", "--upgrade")
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(out+err.Error(), tt.wantErr) {
+					t.Fatalf("err = %v, want %q\n%s", err, tt.wantErr, out)
+				}
+				return
+			}
+			if err != nil || !strings.Contains(out, tt.wantOut) {
+				t.Fatalf("labctl get --upgrade: %v, want %q in:\n%s", err, tt.wantOut, out)
+			}
+		})
+	}
+}

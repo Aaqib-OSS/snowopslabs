@@ -92,3 +92,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GORELEASER_CURRENT_TAG: ${{ env.TAG }}
+
+      # The Stable workflow commits this cask to snowops-oss/homebrew-tap when
+      # the draft is published, so brew never offers a release whose download
+      # links do not work yet.
+      - name: Attach the Homebrew cask to the draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$TAG" src/dist/homebrew/Casks/snowopslabs.rb --clobber

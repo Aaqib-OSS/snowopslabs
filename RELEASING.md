@@ -15,6 +15,13 @@ A release is two things that must match:
   embedded, one archive per platform. [`install.sh`](install.sh), run from a
   clone, downloads the archive named by `LAB_VERSION`.
 
+- **The Homebrew cask** (`brew install snowops-oss/tap/snowopslabs`): goreleaser
+  writes it, the `Release` workflow attaches it to the draft as `labctl.rb`,
+  and the [`Stable` workflow](.github/workflows/stable.yaml) commits it to
+  [snowops-oss/homebrew-tap](https://github.com/snowops-oss/homebrew-tap) when
+  the release is published. It needs the `HOMEBREW_TAP_GITHUB_TOKEN` Actions
+  secret: a fine-grained token with Contents read and write on the tap only.
+
 The `stable` branch always points at the latest published release: the README
 tells learners to clone it and upgrade by merging `origin/stable`.
 
@@ -135,8 +142,9 @@ squash merge removes the release commit, so the workflow fails and says to run
    draft**.
 5. Review the draft (notes, artifacts, checksums), then publish it. The
    [`Stable` workflow](.github/workflows/stable.yaml) then fast-forwards the
-   `stable` branch to the tag, which is what learners clone and merge. A
-   pre-release does not move `stable`.
+   `stable` branch to the tag, which is what learners clone and merge, and
+   commits the release's cask to the Homebrew tap. A pre-release moves
+   neither.
 6. labs.snowops.net picks up the new release's docs, catalog and notes on its
    next daily sync, or straight away if you run that sync by hand (see
    [The website](#the-website)).
