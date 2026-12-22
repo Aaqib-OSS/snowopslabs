@@ -204,3 +204,35 @@ lib() {
   [ "$status" -eq 0 ]
   [ ! -e "$SNOWOPS_HOME/clusters/lab.env" ]
 }
+
+# The kernel's table, as it looks on a machine whose proxy holds 127.0.0.2:443
+# (0x01BB). Nothing answers on 127.0.0.1, so only the table shows the port.
+proc_net() {
+  mkdir -p "$STUB_DIR/proc_net"
+  {
+    echo '  sl  local_address rem_address   st'
+    echo '   0: 0200007F:01BB 00000000:0000 0A'
+    echo '   1: 0100007F:C350 0100007F:20FB 01'
+  } >"$STUB_DIR/proc_net/tcp"
+  export PROC_NET="$STUB_DIR/proc_net"
+}
+
+@test "a port someone listens on at another address is not free" {
+  proc_net
+  run lib port_free 443
+  [ "$status" -ne 0 ]
+}
+
+@test "an open connection is not a listener" {
+  proc_net
+  run lib port_listening 50000
+  [ "$status" -ne 0 ]
+}
+
+@test "the lab moves off a port held at another address" {
+  proc_net
+  run lib pick_port 443 8443
+  [ "$status" -eq 0 ]
+  [ "$output" != 443 ]
+  [ "$output" -ge 8443 ]
+}
