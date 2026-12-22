@@ -1,0 +1,61 @@
+# macOS gate - runs macos.yaml and reports it to the workflow that calls this.
+#
+# A failing test fails the caller. When GitHub has no Mac to give, the caller
+# gets a warning and goes on, so a commit is red only when something is wrong
+# with it. scripts/ci-macos.sh has the rules.
+name: macOS gate
+
+on:
+  workflow_call:
+    inputs:
+      gates:
+        description: run the changed-lines gates against origin/main (off for a release)
+        required: false
+        type: boolean
+        default: true
+      ref:
+        description: the ref to test
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: write # start, cancel and delete the macOS run
+
+jobs:
+  tests:
+    name: tests
+    runs-on: ubuntu-latest
+    # Longer than the wait for a machine plus the 90 minutes macos.yaml allows.
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+    steps:
+      - name: A pull request from a fork cannot start a run
+        if: env.FORK == 'true'
+        run: echo "::warning title=Not tested on macOS::The macOS suites run when this is merged to main."
+
+      - uses: actions/checkout@v4
+        if: env.FORK != 'true'
+
+      - name: Start the macOS suites
+        id: start
+        if: env.FORK != 'true'
+        env:
+          BRANCH: ${{ github.head_ref || github.event.repository.default_branch }}
+          REF: ${{ inputs.ref }}
+          GATES: ${{ inputs.gates }}
+        run: echo "run=$(scripts/ci-macos.sh start "$BRANCH" "$REF" "$GATES")" >>"$GITHUB_OUTPUT"
+
+      - name: Wait for them
+        if: env.FORK != 'true'
+        env:
+          RUN: ${{ steps.start.outputs.run }}
+        run: scripts/ci-macos.sh wait "$RUN"
+
+      - name: Stop them when this run is cancelled
+        if: cancelled() && steps.start.outputs.run != ''
+        env:
+          RUN: ${{ steps.start.outputs.run }}
+        run: gh run cancel "$RUN" --repo "$GITHUB_REPOSITORY"
