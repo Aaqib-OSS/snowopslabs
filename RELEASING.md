@@ -30,6 +30,9 @@ A release is two things that must match:
   workflow publishes that entry as `io.github.snowops-oss/snowopslabs` when the
   release is published. It signs in with the workflow's own identity, so there
   is no secret to keep. What both files say is in [`packaging/mcp`](packaging/mcp).
+  Two directories read the repository itself, from `main`: Glama
+  ([`glama.json`](glama.json) names who may edit the listing) and the Cursor
+  directory ([`packaging/cursor`](packaging/cursor)).
 
 The `stable` branch always points at the latest published release: the README
 tells learners to clone it and upgrade by merging `origin/stable`.

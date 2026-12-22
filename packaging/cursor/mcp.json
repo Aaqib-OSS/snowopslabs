@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "snowops-labs": {
+      "command": "labctl",
+      "args": [
+        "mcp"
+      ]
+    }
+  }
+}

@@ -84,3 +84,9 @@ this_target() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"It runs on macOS and Linux"* ]] || { echo "$output"; false; }
 }
+
+@test "the Cursor plugin starts the server the docs describe" {
+  plugin="$ROOT/packaging/cursor"
+  [ "$(jq -r .name "$plugin/.cursor-plugin/plugin.json")" = snowops-labs ]
+  [ "$(jq -c '.mcpServers["snowops-labs"]' "$plugin/mcp.json")" = '{"command":"labctl","args":["mcp"]}' ]
+}

@@ -62,6 +62,9 @@ Leave the assistant open while it does. The next ones use the lab you have. Then
 For a harder one, ask for a surprise incident: neither you nor the assistant is
 told what it is.
 
+Fixed your first one? [Tell us how it went](https://github.com/snowops-oss/snowopslabs/discussions)
+and help pick the track that comes after Kubernetes.
+
 ## What it can do
 
 It can list incidents, start one, check it, reveal a hint, undo it and read the
