@@ -25,8 +25,8 @@ labctl ui --ui-dir src/ui/dist        # serve the UI live from disk during devel
 | `--tls-key` | - | TLS private key (PEM) |
 | `--tls-self-signed` | `false` | serve HTTPS with a self-signed certificate for this machine's host name and addresses. It is made once, kept in `~/.snowops/state/<cluster>/tls/`, and replaced when it would expire within a week or no longer covers an address. Cannot be combined with `--tls-cert` |
 
-`labctl ui kubeconfig [--address <ip>]` writes the lab's kubeconfig for another
-machine to stdout; see [Running a shared team server](#running-a-shared-team-server).
+`labctl ui kubeconfig [--address <ip>]` writes the lab's admin kubeconfig for
+another machine to stdout, for an operator; see [Running a shared team server](#running-a-shared-team-server).
 
 The server refuses a network-exposed bind while authentication is off, because
 that would put cluster-control endpoints on the network. On a network bind it
@@ -116,11 +116,45 @@ labctl users add <name> --role operator --password '<password>'
 labctl users add <name> --role participant                         # prompts for the password
 LABCTL_PASSWORD='<password>' labctl users add <name> --role participant # scripted
 labctl users list                                                  # names and roles, never hashes
+labctl users kubeconfig <name> > <name>.kubeconfig                 # a participant's own cluster access
 labctl users remove <name>
 ```
 
 Password precedence for `users add`: `--password`, then `LABCTL_PASSWORD`, then
 an stdin prompt.
+
+### `labctl users kubeconfig`
+
+Writes a kubeconfig for one participant to stdout. It holds a token for a
+ServiceAccount of their own, `participant-<name>` in the `lab-participants`
+namespace, so a cluster that keeps an audit log names the person. It works for a
+k3d lab only, as `labctl ui kubeconfig` does.
+
+| Flag | Default | Description |
+|---|---|---|
+| `--address` | the first address `labctl ui` prints | this machine's address that participants reach the cluster on |
+| `--duration` | `12h` | how long the token works, at least `10m`. Running the command again issues another |
+
+The user name must be one Kubernetes accepts: lower-case letters, digits, `-`
+and `.`. The rules are in
+[`platform/_rbac/participant.yaml`](../../../platform/_rbac/participant.yaml):
+
+| Where | A participant can |
+|---|---|
+| The namespace of each deployed app | change what an app is made of: workloads, Services, ConfigMaps, Secrets, NetworkPolicies, RBAC, certificates; run commands in its pods |
+| A namespace an incident is fixed in | the same, for as long as the incident is active. In the `postgres` namespace, only run commands and read the app's credentials |
+| `monitoring` | port-forward |
+| Everywhere else | read nodes, pods, logs, events, workloads and networking, but no Secret, ConfigMap or PrometheusRule |
+
+A fault's record is a ConfigMap in `kube-system` and its alert is a
+PrometheusRule, so a participant can read neither. Access is given in the
+namespaces that exist when the command runs: deploy the apps and write the
+kubeconfigs before you inject, and run the command for any one participant again
+after deploying another app.
+
+`labctl users remove` deletes the ServiceAccount. Its tokens stop working within
+about ten seconds, the time the API server remembers a token it has accepted.
+If the cluster does not answer, it prints the command that does it later.
 
 Enable auth:
 
@@ -158,9 +192,9 @@ One machine runs the lab and serves it to everyone: the web UI and API over
 HTTPS with logins, and the cluster's API for `kubectl`. It is the setup a
 [game day](../../game-day.md) uses. It serves **one team on one cluster**:
 everyone shares the lab, one incident runs at a time, and nothing is isolated
-between users. A participant can read everything an operator can, and anyone
-with the kubeconfig below is a cluster admin. Two teams that compete need a
-lab each.
+between users. In the UI a participant can read everything an operator can. In
+the cluster each participant has an account of their own that can change the
+apps and not the platform. Two teams that compete need a lab each.
 
 SnowOps Labs ships no container image or Helm chart for `labctl` itself; the
 `incluster` [runtime profile](../../runtime-profiles.md) points the lab at a
@@ -176,6 +210,9 @@ labctl users add <facilitator> --role operator
 labctl users add <participant> --role participant   # once per participant
 labctl users list
 ```
+
+Use lower-case letters, digits, `-` and `.` in a participant's name, which their
+cluster account takes too (step 3).
 
 A running server picks up `users.yaml` changes within a second, so people can
 be added or removed while it runs. Sessions survive a restart.
@@ -209,13 +246,13 @@ command under `tmux` or `nohup`: the server stops when it exits.
 **3. Give people `kubectl`.** The k3d cluster's API listens on every interface
 of the lab machine, but its certificate does not name the machine's address,
 so the kubeconfig names the address and checks the certificate against
-`kubernetes`, a name it does carry. `labctl ui kubeconfig` writes that file.
-Give it the address in the first URL `labctl ui` printed, or leave `--address`
-out to use that address:
+`kubernetes`, a name it does carry. With the apps deployed, write one file per
+participant. Give it the address in the first URL `labctl ui` printed, or leave
+`--address` out to use that address:
 
 ```bash
-labctl ui kubeconfig --address <lab machine address> > team.kubeconfig
-kubectl --kubeconfig team.kubeconfig get nodes
+labctl users kubeconfig <participant> --address <lab machine address> > <participant>.kubeconfig
+kubectl --kubeconfig <participant>.kubeconfig get nodes
 ```
 
 The command checks that the cluster's API answers at the address before it
@@ -223,9 +260,14 @@ prints anything, and stops with an error when the cluster is not running or
 the address is not one of the machine's. It reads the lab's own kubeconfig
 and works for a k3d lab only.
 
-Share `team.kubeconfig` with participants. It holds the cluster's admin
-credentials, so treat it like a password and delete it after the session.
-Each participant runs `export KUBECONFIG=$PWD/team.kubeconfig`.
+Send each person their own file, the way you send their password: whoever has it
+acts as them. They run `export KUBECONFIG=$PWD/<participant>.kubeconfig`.
+[`labctl users kubeconfig`](#labctl-users-kubeconfig) lists what it can reach.
+The token stops working after 12 hours; `--duration` changes that.
+
+An operator on another machine uses `labctl ui kubeconfig` instead, with the same
+`--address`. That file holds the cluster's admin credentials, so do not give it
+to participants.
 
 **4. Dashboards.** Lab hostnames end in `.localhost` by default, which every
 browser resolves to its own machine, so `grafana.<cluster>.localhost` works
@@ -289,5 +331,5 @@ curl -s --cacert server.crt -b cookies https://<lab machine address>:3939/api/v2
 `auth/me` answers `{"authEnabled":true,"authenticated":true,"user":"<name>","role":"participant"}`.
 
 **Stopping.** Ctrl-C stops the server. `labctl users remove <name>` ends a
-person's access to the UI on their next request; deleting `team.kubeconfig`
-from every machine ends their cluster access.
+person's access to the UI on their next request, and their kubeconfig within
+seconds.

@@ -325,6 +325,10 @@ case "$*" in
   *"get ns"*"jsonpath={.status.phase}"*) printf '%s' "${NS_PHASE-}" ;;
   *"get ns"*) [ -z "${NS_PHASE-}" ] && exit 1 ;;
 
+  # PARTICIPANTS says the lab has given out a participant kubeconfig
+  "get namespace lab-participants") [ -n "${PARTICIPANTS-}" ] || exit 1 ;;
+  *"create rolebinding lab-participants"*) echo "kind: RoleBinding" ;;
+
   # liveness-checks-dependency: MAINT_POLICY says the maintenance policy is in
   # the database's namespace; HEALTH_ENV_NOW is the app's HEALTH_CHECK_DATABASE
   *"-n postgres get networkpolicy db-maintenance-window"*) [ -n "${MAINT_POLICY-}" ] || exit 1 ;;
@@ -1383,6 +1387,60 @@ opened='["Ingress"]|[{"from":[{"namespaceSelector":{}}]}]'
 @test "network-blackhole: resolve also removes the policy under the name older labs carry" {
   resolve network-blackhole
   assert_called kubectl "delete networkpolicy labfault-network-blackhole -n shop --ignore-not-found"
+}
+
+# ── Participants of a team server ─────────────────────────────────────────────
+
+# Each fault worked on outside the app's namespace, where, and with what role.
+participant_grants() {
+  cat <<'EOF'
+noisy-neighbor|labfault-batch|lab-participant-app
+rbac-forbidden-serviceaccount|ops|lab-participant-app
+webhook-cert-expired|pod-policy|lab-participant-app
+postgres-too-many-clients|postgres|lab-participant-database
+EOF
+}
+
+# inject_target <fault> - inject with the namespace the engine passes.
+inject_target() {
+  if [ "$1" = noisy-neighbor ]; then
+    TARGET_NAMESPACE=labfault-batch TARGET_WORKLOAD=report-batch inject "$1"
+  else
+    inject "$1"
+  fi
+}
+
+@test "a fault fixed outside the app's namespace gives participants access there" {
+  while IFS='|' read -r fault namespace role; do
+    reset_calls
+    PARTICIPANTS=yes inject_target "$fault"
+    [ "$status" -eq 0 ] || { echo "$fault: $output"; return 1; }
+    assert_called kubectl "-n $namespace create rolebinding lab-participants --clusterrole=$role --group=system:serviceaccounts:lab-participants" ||
+      { echo "$fault"; return 1; }
+    assert_called kubectl "-n $namespace apply -f -" || { echo "$fault"; return 1; }
+  done < <(participant_grants)
+}
+
+@test "a lab with no participants gets no grant" {
+  while IFS='|' read -r fault _; do
+    inject_target "$fault"
+    refute_called kubectl "rolebinding lab-participants" || { echo "$fault"; return 1; }
+  done < <(participant_grants)
+}
+
+@test "a grant that fails does not fail the inject or name the fault" {
+  while IFS='|' read -r fault namespace _; do
+    PARTICIPANTS=yes FAIL_ON="-n $namespace apply -f -" inject_target "$fault"
+    [ "$status" -eq 0 ] || { echo "$fault: $output"; return 1; }
+    [[ "$output" == *"Note: participants could not be given access"* ]] || { echo "$fault: $output"; return 1; }
+    [[ "$output" != *labfault* ]] || { echo "$fault: $output"; return 1; }
+  done < <(participant_grants)
+}
+
+@test "postgres-too-many-clients: resolve takes the participants' access to the database away" {
+  PARTICIPANTS=yes resolve postgres-too-many-clients
+  assert_success
+  assert_called kubectl "-n postgres delete rolebinding lab-participants --ignore-not-found"
 }
 
 # ── noisy-neighbor ────────────────────────────────────────────────────────────

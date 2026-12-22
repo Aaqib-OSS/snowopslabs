@@ -17,6 +17,8 @@ LIB="$(cd "$SCRIPT_DIR/../_lib" && pwd)"
 . "$LIB/render.sh"
 # shellcheck source=incidents/_lib/workload.sh
 . "$LIB/workload.sh"
+# shellcheck source=incidents/_lib/participants.sh
+. "$LIB/participants.sh"
 
 # A webhook of this name is the fault when the record says so, and somebody
 # else's when it does not.
@@ -151,6 +153,7 @@ render() {
 }
 echo "Rolling out the pod labelling policy to $NS..."
 render "$SCRIPT_DIR/manifests/webhook.yaml" | kubectl apply -f - >/dev/null
+grant_participants "$WEBHOOK_NS"
 kubectl -n "$WEBHOOK_NS" create secret tls "$SERVICE-tls" --cert="$TMP/tls.crt" --key="$TMP/tls.key" \
   --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 kubectl -n "$WEBHOOK_NS" rollout status "deploy/$SERVICE" --timeout=180s >/dev/null 2>&1 ||

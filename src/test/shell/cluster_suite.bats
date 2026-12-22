@@ -46,11 +46,25 @@ case "$*" in
     [ ! -f "$LAB/warmed" ] || [ -z "$LEAK_NS" ] || touch "$LAB/leaked"
     touch "$LAB/warmed"
     ;;
+  "users kubeconfig"*) echo "participant kubeconfig" ;;
+  "users remove"*) [ "${REVOKE_LEAVES_ACCESS:-no}" = yes ] || touch "$LAB/revoked" ;;
   "traffic start"*) touch "$LAB/traffic" ;;
   "traffic stop") rm -f "$LAB/traffic" ;;
 esac
 STUB
   stub_script kubectl <<'STUB'
+# A participant's kubeconfig reaches the app until the user is removed, and
+# whatever PARTICIPANT_READS names.
+case "${KUBECONFIG:-}" in
+  */participant.kubeconfig)
+    printf '%s\n' "$*" >>"$LAB/as-participant"
+    [ ! -f "$LAB/revoked" ] || exit 1
+    case "$*" in
+      *"get configmaps") [ "${PARTICIPANT_READS:-}" = records ]; exit $? ;;
+      "auth can-i list prometheusrules.monitoring.coreos.com -A") [ "${PARTICIPANT_READS:-}" = rules ]; exit $? ;;
+    esac
+    ;;
+esac
 case "$*" in
   "get namespaces -o name")
     printf 'namespace/default\nnamespace/go-api\n'
@@ -134,6 +148,38 @@ STUB
   run "$RUN" incident network-blackhole
   [ "$status" -ne 0 ]
   [[ "$output" == *"does not pass on the fixed lab"* ]] || false
+}
+
+@test "SOLVE_AS=participant fixes the fault with a participant's kubeconfig and then revokes it" {
+  SOLVE_AS=participant run "$RUN" incident network-blackhole
+  assert_success
+  [[ "$output" == *"PASS  a participant cannot read the fault's record or alert rule"* ]] || false
+  [[ "$output" == *"PASS  a removed participant's kubeconfig is refused"* ]] || false
+  grep -q -- "-n go-api delete networkpolicy default-deny-ingress" "$LAB/as-participant"
+  # Access is given in the namespaces that exist, so after the prerequisites.
+  [ "$(calls_for labctl | grep -n "users kubeconfig" | head -1 | cut -d: -f1)" -gt \
+    "$(calls_for labctl | grep -n -- "--deploy-prereqs" | head -1 | cut -d: -f1)" ]
+}
+
+@test "SOLVE_AS=participant fails when a participant can read the record or the alert rule" {
+  for reads in records rules; do
+    rm -f "$LAB"/*
+    PARTICIPANT_READS=$reads SOLVE_AS=participant run "$RUN" incident network-blackhole
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"FAIL  a participant can read the"* ]] || false
+  done
+}
+
+@test "SOLVE_AS=participant fails when a removed participant keeps access" {
+  REVOKE_LEAVES_ACCESS=yes SOLVE_AS=participant run "$RUN" incident network-blackhole
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"a removed participant's kubeconfig still works"* ]] || false
+}
+
+@test "without SOLVE_AS no participant is made" {
+  run "$RUN" incident network-blackhole
+  assert_success
+  refute_called labctl "users"
 }
 
 # A scenario item lives in a scratch checkout, so the test controls its solve.

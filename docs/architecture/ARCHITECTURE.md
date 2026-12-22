@@ -373,6 +373,10 @@ Server mode is opt-in but hardened by default:
 - Rate limiting and constant-time comparison on the auth path.
 - Role separation: `participant` is refused every mutation an `operator` may
   make.
+- In the cluster, `labctl users kubeconfig` gives each participant a
+  ServiceAccount token bound to the roles in `platform/_rbac/participant.yaml`:
+  they can change the apps' namespaces and read the rest, without Secrets,
+  ConfigMaps or PrometheusRules.
 
 **Planned, not built.** Do not rely on these:
 

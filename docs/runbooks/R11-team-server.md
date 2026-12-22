@@ -86,15 +86,21 @@ $ curl -s --cacert server.crt -b cookies -X POST https://<LAN address>:3939/api/
 **Expect:** both answer `403 forbidden_role`.
 
 **8. kubectl for participants.** Follow step 3 of the guide on the lab machine
-(`labctl ui kubeconfig --address <LAN address> > team.kubeconfig`), copy
-`team.kubeconfig` to the second machine, and run:
+(`labctl users kubeconfig <participant-1> --address <LAN address> > <participant-1>.kubeconfig`,
+and the same for `<participant-2>`), copy the files to the second machine, and
+run:
 
 ```bash
-$ KUBECONFIG=team.kubeconfig kubectl get nodes
+$ export KUBECONFIG=<participant-1>.kubeconfig
+$ kubectl get nodes
+$ kubectl auth can-i patch deployments -n <app>
+$ kubectl auth can-i patch deployments -n monitoring
+$ kubectl auth can-i get configmaps -n kube-system
+$ kubectl auth can-i list prometheusrules.monitoring.coreos.com -A
 ```
 
 **Expect:** every node `Ready`, with no TLS error and no
-`--insecure-skip-tls-verify`.
+`--insecure-skip-tls-verify`; then `yes`, `no`, `no`, `no`.
 
 **9. Dashboards.** Run the three port-forwards of step 4 of the guide with that
 kubeconfig.
@@ -112,7 +118,10 @@ $ labctl users remove <participant-1>
 ```
 
 **Expect:** `users remove` prints `Ended 1 login session of "<participant-1>"`
-(nothing, if step 6 logged that cookie out). A second later `<participant-3>` can log in with step 5 of the guide, and
+(nothing, if step 6 logged that cookie out) and
+`Revoked the kubeconfig of "<participant-1>"`. Ten seconds later, `kubectl get nodes` with that
+kubeconfig answers `You must be logged in to the server`, and
+`<participant-2>`'s still lists the nodes. A second later `<participant-3>` can log in with step 5 of the guide, and
 `auth/me` with `<participant-1>`'s cookies answers `"authenticated":false`. The
 server log shows `users file reloaded`.
 
@@ -121,7 +130,7 @@ server log shows `users file reloaded`.
 | Symptom | Cause |
 |---|---|
 | The browser on another machine cannot connect | The lab machine's firewall blocks port 3939, or it is on another network |
-| `kubectl` reports `x509: certificate is valid for ... not <address>` | The kubeconfig was not made with `labctl ui kubeconfig`, so `tls-server-name: kubernetes` is missing |
+| `kubectl` reports `x509: certificate is valid for ... not <address>` | The kubeconfig was not made with `labctl users kubeconfig` or `labctl ui kubeconfig`, so `tls-server-name: kubernetes` is missing |
 | `curl: (60) SSL certificate problem` | `server.crt` was not passed with `--cacert`, or the certificate was replaced since it was copied |
 
 ## Teardown
@@ -132,8 +141,7 @@ $ labctl users remove <participant-3>
 $ labctl users remove <facilitator>
 ```
 
-Stop the server with Ctrl-C and delete `team.kubeconfig` and `server.crt` from
-the second machine.
+Stop the server with Ctrl-C and delete `server.crt` from the second machine.
 
 ## Results
 

@@ -10,6 +10,8 @@ LIB="$(cd "$SCRIPT_DIR/../_lib" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 # shellcheck source=incidents/_lib/state.sh
 . "$LIB/state.sh"
+# shellcheck source=incidents/_lib/participants.sh
+. "$LIB/participants.sh"
 
 SECRET="$(fault_state_get "$FAULT" secret)"
 SECRET_EXISTED="$(fault_state_get "$FAULT" secret-existed)"
@@ -58,6 +60,7 @@ else
   fi
 fi
 
+revoke_participants "${POSTGRES_NAMESPACE:-postgres}"
 fault_state_clear "$FAULT"
 # Drop the labfault-* annotations an earlier drill may have left behind.
 # shellcheck source=incidents/_lib/marks.sh

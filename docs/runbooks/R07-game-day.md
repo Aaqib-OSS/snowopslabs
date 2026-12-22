@@ -14,7 +14,7 @@ review that shows only the session.
 
 - R11 passed and its server is running, with its `<facilitator>`,
   `<participant-1>` and `<participant-2>` accounts.
-- `team.kubeconfig` on a participant machine.
+- `<participant-2>.kubeconfig` on a participant machine.
 
 ## Steps
 
