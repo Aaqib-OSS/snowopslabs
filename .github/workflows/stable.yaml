@@ -47,17 +47,17 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -eu
-          gh release download "$TAG" --repo "$REPO" --pattern labctl.rb --dir cask
+          gh release download "$TAG" --repo "$REPO" --pattern snowopslabs.rb --dir cask
           git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/snowops-oss/homebrew-tap.git" tap
           mkdir -p tap/Casks
-          cp cask/labctl.rb tap/Casks/labctl.rb
+          cp cask/snowopslabs.rb tap/Casks/snowopslabs.rb
           cd tap
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add Casks/labctl.rb
+          git add Casks/snowopslabs.rb
           if git diff --cached --quiet; then
             echo "The tap already has the cask for $TAG."
             exit 0
           fi
-          git commit -m "labctl ${TAG#v}"
+          git commit -m "snowopslabs ${TAG#v}"
           git push origin HEAD

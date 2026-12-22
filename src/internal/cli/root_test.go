@@ -131,7 +131,7 @@ func TestVersionSkew(t *testing.T) {
 		{name: "release equal", binary: "1.5.0", content: "1.5.0"},
 		{name: "release equal with a v prefix", binary: "v1.5.0", content: "1.5.0"},
 		{name: "labctl older than the lab", binary: "1.4.0", content: "1.5.0",
-			want: []string{"labctl is 1.4.0", "is 1.5.0", "Upgrade labctl to match it", "brew upgrade labctl"}},
+			want: []string{"labctl is 1.4.0", "is 1.5.0", "Upgrade labctl to match it", "brew upgrade snowopslabs"}},
 		{name: "labctl newer than the lab", binary: "1.6.0", content: "1.5.0",
 			want: []string{"labctl is 1.6.0", "is 1.5.0", "Bring the lab up to 1.6.0", "labctl get --upgrade"}},
 		{name: "labctl newer by a two-digit minor", binary: "1.10.0", content: "1.9.0", want: []string{"labctl get --upgrade"}},
@@ -150,7 +150,7 @@ func TestVersionSkew(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := versionSkew(tt.binary, tt.commit, tt.content, tt.head, "/lab", "brew upgrade labctl")
+			got := versionSkew(tt.binary, tt.commit, tt.content, tt.head, "/lab", "brew upgrade snowopslabs")
 			if tt.want == nil && got != "" {
 				t.Fatalf("versionSkew = %q, want no warning", got)
 			}
@@ -187,8 +187,9 @@ func TestReleaseNewer(t *testing.T) {
 	}
 }
 
-// labctlUpgrade names brew for a labctl Homebrew installed, reached through
-// the symlink brew puts on PATH, and install.sh in the lab for any other.
+// labctlUpgrade names brew for a labctl the snowopslabs cask installed,
+// reached through the symlink brew puts on PATH, and install.sh in the lab for
+// any other, including the unrelated labctl formula in homebrew-core.
 func TestLabctlUpgrade(t *testing.T) {
 	prefix := t.TempDir()
 	link := func(t *testing.T, target string) string {
@@ -210,13 +211,13 @@ func TestLabctlUpgrade(t *testing.T) {
 		exe  func(t *testing.T) string
 		want string
 	}{
-		{name: "a Homebrew cask", want: "brew upgrade labctl",
+		{name: "the snowopslabs cask", want: "brew upgrade snowopslabs",
 			exe: func(t *testing.T) string {
-				return link(t, filepath.Join(prefix, "Caskroom", "labctl", "1.15.0", "labctl"))
+				return link(t, filepath.Join(prefix, "Caskroom", "snowopslabs", "1.15.0", "labctl"))
 			}},
-		{name: "a Homebrew formula", want: "brew upgrade labctl",
+		{name: "another project's labctl formula", want: "cd /lab && ./install.sh",
 			exe: func(t *testing.T) string {
-				return link(t, filepath.Join(prefix, "Cellar", "labctl", "1.15.0", "bin", "labctl"))
+				return link(t, filepath.Join(prefix, "Cellar", "labctl", "0.1.126", "bin", "labctl"))
 			}},
 		{name: "install.sh in ~/.local/bin", want: "cd /lab && ./install.sh",
 			exe: func(*testing.T) string { return filepath.Join(prefix, ".local", "bin", "labctl") }},

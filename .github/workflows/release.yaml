@@ -99,4 +99,4 @@ jobs:
       - name: Attach the Homebrew cask to the draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "$TAG" src/dist/homebrew/Casks/labctl.rb --clobber
+        run: gh release upload "$TAG" src/dist/homebrew/Casks/snowopslabs.rb --clobber

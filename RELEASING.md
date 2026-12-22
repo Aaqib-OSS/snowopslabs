@@ -15,7 +15,7 @@ A release is two things that must match:
   embedded, one archive per platform. [`install.sh`](install.sh), run from a
   clone, downloads the archive named by `LAB_VERSION`.
 
-- **The Homebrew cask** (`brew install snowops-oss/tap/labctl`): goreleaser
+- **The Homebrew cask** (`brew install snowops-oss/tap/snowopslabs`): goreleaser
   writes it, the `Release` workflow attaches it to the draft as `labctl.rb`,
   and the [`Stable` workflow](.github/workflows/stable.yaml) commits it to
   [snowops-oss/homebrew-tap](https://github.com/snowops-oss/homebrew-tap) when

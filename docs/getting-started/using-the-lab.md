@@ -153,7 +153,7 @@ git merge origin/stable      # your changes are kept; git stops on a conflict
 With labctl from Homebrew, upgrade labctl first and bring the lab after it:
 
 ```bash
-brew upgrade labctl
+brew upgrade snowopslabs
 labctl get --upgrade         # your edits are kept; it stops if one is in the way
 ```
 

@@ -46,7 +46,7 @@ from any directory. A folder that already holds a lab is recorded as it is.
 
 With --upgrade it moves the lab labctl uses (or the one --dir names) to the
 release of this labctl, keeping your own edits. Run it after upgrading
-labctl, for example with brew upgrade labctl.`,
+labctl, for example with brew upgrade snowopslabs.`,
 	Example: `  labctl get
   labctl get --dir ~/src/snowopslabs
   labctl get --upgrade`,

@@ -93,11 +93,11 @@ any directory. `install.sh` runs it when piped into `sh` outside a clone.
   release of this labctl: it fetches the tag `v<version>` and fast-forwards
   the lab to it. Your uncommitted edits are kept; when one is in a file the
   release changes, nothing changes and it says how to stash it and merge. Run
-  it after `brew upgrade labctl`. A development build of labctl refuses, as it
+  it after `brew upgrade snowopslabs`. A development build of labctl refuses, as it
   is no release.
 - When labctl and the lab come from different releases, every command says
   which one is behind: `labctl get --upgrade` when the lab is, and the upgrade
-  for how labctl was installed when labctl is (`brew upgrade labctl` for a
+  for how labctl was installed when labctl is (`brew upgrade snowopslabs` for a
   Homebrew install, `./install.sh` in the lab otherwise).
 - A folder that already holds a lab is recorded as it is, and nothing is
   downloaded. A folder that holds anything else is refused.

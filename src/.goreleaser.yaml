@@ -75,13 +75,14 @@ signs:
       - ${artifact}
     output: true
 
-# The Homebrew cask (brew install snowops-oss/tap/labctl) is written to
-# dist/homebrew/Casks/labctl.rb and not pushed here: the release is still a
+# The Homebrew cask (brew install snowops-oss/tap/snowopslabs) is written to
+# dist/homebrew/Casks/snowopslabs.rb and not pushed here: the release is still a
 # draft, so its download links do not work yet. The Release workflow attaches
 # the cask to the draft, and the Stable workflow commits it to the tap once
 # the release is published.
 homebrew_casks:
-  - name: labctl
+  # Named after the product: homebrew-core already has an unrelated labctl.
+  - name: snowopslabs
     ids:
       - labctl
     binaries:
@@ -94,7 +95,7 @@ homebrew_casks:
     caveats: |
       Run labctl start: it downloads the lab to ~/snowopslabs and installs
       Docker, k3d, kubectl and helm if they are missing.
-      After brew upgrade labctl, bring the lab to the same release with:
+      After brew upgrade snowopslabs, bring the lab to the same release with:
         labctl get --upgrade
     skip_upload: true
     repository:

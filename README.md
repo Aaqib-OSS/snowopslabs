@@ -213,12 +213,14 @@ On Windows, open your WSL2 distro (Ubuntu) and run both commands there.
 On macOS or Linux with [Homebrew](https://brew.sh):
 
 ```bash
-brew install snowops-oss/tap/labctl
+brew install snowops-oss/tap/snowopslabs
 labctl start
 ```
 
-`labctl start` offers to download the lab to `~/snowopslabs`. After
-`brew upgrade labctl`, run `labctl get --upgrade` to bring the lab to the same
+The package is `snowopslabs` and installs the `labctl` command; the `labctl`
+formula in Homebrew itself is an unrelated tool. `labctl start` offers to
+download the lab to `~/snowopslabs`. After
+`brew upgrade snowopslabs`, run `labctl get --upgrade` to bring the lab to the same
 release. Homebrew does not register `snowops://` links; `install.sh` does.
 
 ### Prefer to clone it yourself?

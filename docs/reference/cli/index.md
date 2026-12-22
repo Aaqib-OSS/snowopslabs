@@ -82,9 +82,9 @@ cd snowopslabs && ./install.sh
 
 Re-run it in the lab after upgrading it (`git merge origin/stable`).
 
-With Homebrew on macOS or Linux, `brew install snowops-oss/tap/labctl` installs
+With Homebrew on macOS or Linux, `brew install snowops-oss/tap/snowopslabs` installs
 labctl, and `labctl start` offers to download the lab. After
-`brew upgrade labctl`, `labctl get --upgrade` brings the lab to the same
+`brew upgrade snowopslabs`, `labctl get --upgrade` brings the lab to the same
 release. The
 per-OS guides are under [Getting started](../../getting-started/macos.md).
 

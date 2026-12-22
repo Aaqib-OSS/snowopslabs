@@ -9,7 +9,7 @@ curl -fsSL https://labs.snowops.net/install.sh | sh
 labctl start
 ```
 
-With Homebrew, `brew install snowops-oss/tap/labctl` installs labctl instead of
+With Homebrew, `brew install snowops-oss/tap/snowopslabs` installs labctl instead of
 the first command.
 
 The rest of this page says what you need and what these two commands do.

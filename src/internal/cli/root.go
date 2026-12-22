@@ -488,14 +488,14 @@ func releaseParts(v string) ([3]int, bool) {
 }
 
 // labctlUpgrade is the command that upgrades the labctl at exe the way it was
-// installed: Homebrew keeps its install under a Caskroom or Cellar folder, and
-// install.sh in the lab installs every other release build.
+// installed: the snowopslabs Homebrew cask keeps it under Caskroom/snowopslabs,
+// and install.sh in the lab installs every other release build.
 func labctlUpgrade(exe, root string) string {
 	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = resolved
 	}
-	if p := filepath.ToSlash(exe); strings.Contains(p, "/Caskroom/") || strings.Contains(p, "/Cellar/") {
-		return "brew upgrade labctl"
+	if strings.Contains(filepath.ToSlash(exe), "/Caskroom/snowopslabs/") {
+		return "brew upgrade snowopslabs"
 	}
 	return fmt.Sprintf("cd %s && ./install.sh", root)
 }
