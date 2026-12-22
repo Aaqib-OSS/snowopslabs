@@ -266,8 +266,8 @@ func pinsWorkload(cmd *cobra.Command) bool {
 // skipSharedInit reports whether a command runs without the setup in
 // PersistentPreRunE (config, scriptExec and the engines). These commands
 // diagnose a broken environment (doctor), need no config (help, completion,
-// validate, labctl on its own), download the lab (get), or operate directly on
-// the run store.
+// validate, labctl on its own), download the lab (get), run labctl again for each
+// request (mcp), or operate directly on the run store.
 //
 // Run-store commands are skipped only under `runs`: other commands
 // with those names, such as `scenario list`, need the engines.
@@ -276,7 +276,7 @@ func skipSharedInit(cmd *cobra.Command) bool {
 		return true // the no-argument screen
 	}
 	switch cmd.Name() {
-	case "completion", "help", "doctor", "runs", "validate", "get":
+	case "completion", "help", "doctor", "runs", "validate", "get", "mcp":
 		return true
 	case "list", "logs", "cancel", "recover":
 		p := cmd.Parent()
@@ -314,7 +314,7 @@ const (
 // first, then the lab's day-to-day commands, then the rest.
 var helpGroups = []helpGroup{
 	{groupStart, "Start here:", []string{"start", "incident", "scenario", "path", "ui", "doctor", "status"}},
-	{groupLab, "Your lab:", []string{"reset", "teardown", "results", "app", "traffic", "get", "usage"}},
+	{groupLab, "Your lab:", []string{"reset", "teardown", "results", "app", "traffic", "get", "mcp", "usage"}},
 	{groupGameDay, "Game days:", []string{"challenge", "users"}},
 	{groupAdvanced, "Advanced:", []string{"lab", "runtime", "platform", "service", "hosts", "setup-tools", "compare", "runs"}},
 	{groupAuthor, "Author:", []string{"validate"}},

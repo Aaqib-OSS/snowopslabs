@@ -4,8 +4,9 @@
 # release workflow does (goreleaser), runs the clone's ./install.sh against that
 # local build, then runs the README's first-lab steps from the home directory,
 # outside the clone, so labctl must find the lab install.sh recorded: doctor,
-# init (tools, Docker preflight, cluster, platform, health gate), a scenario
-# with --deploy-prereqs, status and teardown.
+# init (tools, Docker preflight, cluster, platform, health gate), an incident
+# played through labctl mcp the way an assistant does, a scenario with
+# --deploy-prereqs, status and teardown.
 #
 # The codespaces job builds .devcontainer/ with the devcontainer CLI and lets
 # its own setup run install.sh and labctl start, as a new codespace does, then
@@ -28,6 +29,8 @@ on:
       - src/internal/service/admission/**
       - src/internal/cli/init_cmd.go
       - src/internal/cli/start.go
+      - src/internal/cli/mcp.go
+      - src/internal/mcpserver/**
       - src/internal/cli/doctor.go
       - src/internal/cli/prereqs.go
       - .devcontainer/**
@@ -94,6 +97,12 @@ jobs:
       - name: labctl init
         working-directory: /home/runner
         run: labctl init
+
+      - name: Play an incident through labctl mcp
+        working-directory: src
+        run: >-
+          SNOWOPS_LIVE_LABCTL="$(command -v labctl)"
+          go test -count=1 -v -timeout 20m -run TestLive_ ./internal/mcpserver
 
       - name: Run a scenario the way the README does
         working-directory: /home/runner

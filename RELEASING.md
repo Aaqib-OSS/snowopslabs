@@ -22,6 +22,18 @@ A release is two things that must match:
   the release is published. It needs the `HOMEBREW_TAP_GITHUB_TOKEN` Actions
   secret: a fine-grained token with Contents read and write on the tap only.
 
+- **The MCP bundle** (`snowops-labs.mcpb`): `labctl mcp` for all four targets in
+  one download that Claude Desktop installs. The `Release` workflow packs it
+  from the archives with [`scripts/mcp-bundle.sh`](scripts/mcp-bundle.sh) and
+  attaches it to the draft with `server.json`, the entry for the
+  [MCP Registry](https://registry.modelcontextprotocol.io). The `Stable`
+  workflow publishes that entry as `io.github.snowops-oss/snowopslabs` when the
+  release is published. It signs in with the workflow's own identity, so there
+  is no secret to keep. What both files say is in [`packaging/mcp`](packaging/mcp).
+  Two directories read the repository itself, from `main`: Glama
+  ([`glama.json`](glama.json) names who may edit the listing) and the Cursor
+  directory ([`packaging/cursor`](packaging/cursor)).
+
 The `stable` branch always points at the latest published release: the README
 tells learners to clone it and upgrade by merging `origin/stable`.
 
@@ -143,8 +155,8 @@ squash merge removes the release commit, so the workflow fails and says to run
 5. Review the draft (notes, artifacts, checksums), then publish it. The
    [`Stable` workflow](.github/workflows/stable.yaml) then fast-forwards the
    `stable` branch to the tag, which is what learners clone and merge, and
-   commits the release's cask to the Homebrew tap. A pre-release moves
-   neither.
+   commits the release's cask to the Homebrew tap and publishes the MCP Registry
+   entry. A pre-release does none of them.
 6. labs.snowops.net picks up the new release's docs, catalog and notes on its
    next daily sync, or straight away if you run that sync by hand (see
    [The website](#the-website)).

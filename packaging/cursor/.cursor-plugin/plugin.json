@@ -1,0 +1,24 @@
+{
+  "name": "snowops-labs",
+  "displayName": "SnowOps Labs",
+  "description": "Learn platform engineering by fixing things that are really broken. SnowOps Labs builds a real platform on your computer, breaks it the way production breaks, and lets your AI assistant coach you: the symptom first, a hint when you ask, and a check of your fix on the live system. You do the fixing, so it sticks. Kubernetes is the first track, with more to come. Free and open source. After your first fix, tell us how it went and help pick the next track: https://github.com/snowops-oss/snowopslabs/discussions",
+  "version": "1.0.0",
+  "author": {
+    "name": "SnowOps Labs",
+    "url": "https://labs.snowops.net"
+  },
+  "homepage": "https://labs.snowops.net",
+  "repository": "https://github.com/snowops-oss/snowopslabs",
+  "license": "Apache-2.0",
+  "keywords": [
+    "platform-engineering",
+    "devops",
+    "sre",
+    "kubernetes",
+    "learning",
+    "hands-on-labs",
+    "incident-response",
+    "troubleshooting"
+  ],
+  "logo": "https://raw.githubusercontent.com/snowops-oss/snowopslabs/main/docs/assets/brand/mark.png"
+}

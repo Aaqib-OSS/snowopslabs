@@ -73,6 +73,7 @@ src/go.mod                      module github.com/snowops-oss/snowopslabs
 src/cmd/labctl/main.go          entrypoint, nothing else
 src/internal/cli/               cobra commands - thin, parse + call service
 src/internal/httpapi/           REST/WS/SSE - thin, decode + call service
+src/internal/mcpserver/         MCP tools for an AI assistant - each runs one labctl command
 src/internal/service/           use-cases (the only place invariants live)
 src/internal/run/               durable run engine
 src/internal/store/             SQLite persistence + migrations

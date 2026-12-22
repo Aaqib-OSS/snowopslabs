@@ -36,6 +36,7 @@ func TestSkipSharedInit_LeafNameCollisions(t *testing.T) {
 		{"usage show skips", newTree("usage", "show"), true},
 		{"top-level status does NOT skip", &cobra.Command{Use: "status"}, false},
 		{"doctor skips", &cobra.Command{Use: "doctor"}, true},
+		{"mcp skips", &cobra.Command{Use: "mcp"}, true},
 		{"validate skips", &cobra.Command{Use: "validate"}, true},
 		{"scenario up does NOT skip", newTree("scenario", "up"), false},
 	}
@@ -55,7 +56,7 @@ func TestSkipSharedInit_RealTree(t *testing.T) {
 	// for top-level commands).
 	allowedSkips := map[string]bool{
 		"completion": true, "help": true, "doctor": true,
-		"runs": true, "validate": true, "get": true,
+		"runs": true, "validate": true, "get": true, "mcp": true,
 		"runs list": true, "runs logs": true, "runs cancel": true, "runs recover": true,
 		"usage": true, "usage on": true, "usage off": true, "usage status": true, "usage show": true,
 	}

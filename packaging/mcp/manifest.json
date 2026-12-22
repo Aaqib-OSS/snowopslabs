@@ -1,0 +1,48 @@
+{
+  "manifest_version": "0.3",
+  "name": "snowops-labs",
+  "display_name": "SnowOps Labs",
+  "version": "0.0.0",
+  "description": "Learn platform engineering by fixing real incidents, with your AI assistant as the coach.",
+  "long_description": "Learn platform engineering by fixing things that are really broken. SnowOps Labs builds a real platform on your computer, breaks it the way production breaks, and lets your AI assistant coach you: the symptom first, a hint when you ask, and a check of your fix on the live system. You do the fixing, so it sticks.\n\nKubernetes is the first track, with more to come. Free and open source. After your first fix, tell us how it went and help pick the next track: https://github.com/snowops-oss/snowopslabs/discussions\n\nThe lab needs 2 CPUs and 4 GB of memory for Docker and about 10 GB of disk. The first incident downloads the lab to ~/snowopslabs, installs Docker, k3d, kubectl and helm if they are missing, and takes 5 to 10 minutes.",
+  "author": {
+    "name": "SnowOps Labs",
+    "url": "https://labs.snowops.net"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/snowops-oss/snowopslabs.git"
+  },
+  "homepage": "https://labs.snowops.net",
+  "support": "https://github.com/snowops-oss/snowopslabs/issues",
+  "icon": "icon.png",
+  "server": {
+    "type": "binary",
+    "entry_point": "server/labctl.sh",
+    "mcp_config": {
+      "command": "/bin/sh",
+      "args": ["${__dirname}/server/labctl.sh", "mcp"]
+    }
+  },
+  "tools": [
+    { "name": "list_incidents", "description": "List the incidents the lab can start" },
+    { "name": "start_incident", "description": "Break the lab so you can practise fixing it" },
+    { "name": "check_incident", "description": "Check your fix against the live cluster" },
+    { "name": "get_hint", "description": "Reveal the next hint, recorded with your result" },
+    { "name": "reset_incident", "description": "Undo the incident without solving it" },
+    { "name": "lab_status", "description": "Say whether the lab is healthy" }
+  ],
+  "prompts": [
+    {
+      "name": "practise",
+      "description": "Start an incident in your lab and be coached through fixing it",
+      "arguments": ["level"],
+      "text": "Start a SnowOps Labs incident for me at ${arguments.level} level and coach me through it. Give me the symptom, let me do the fixing, and check my work."
+    }
+  ],
+  "keywords": ["kubernetes", "devops", "sre", "platform-engineering", "learning", "incident-response"],
+  "license": "Apache-2.0",
+  "compatibility": {
+    "platforms": ["darwin", "linux"]
+  }
+}
