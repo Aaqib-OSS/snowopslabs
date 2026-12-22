@@ -114,6 +114,13 @@ labctl start" ]
   run sh "$CLONE/.devcontainer/welcome.sh"
   [ "$status" -ne 0 ]
   [ -f "$HOME/.snowops/welcome-pending" ]
+  [[ "$output" == *"no incident until the build finishes"*"labctl start"* ]] || false
+}
+
+@test "the welcome page does not say an incident is running before the build ends" {
+  page="$ROOT/.devcontainer/WELCOME.md"
+  ! grep -q 'already running' "$page"
+  grep -qF 'labctl incident status` says how far the build is' "$page"
 }
 
 @test "a later attach shows the incident and what is next, and injects nothing" {

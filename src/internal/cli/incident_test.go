@@ -338,7 +338,7 @@ func TestIncident_Failures(t *testing.T) {
 		args    []string
 		wantErr string
 	}{
-		{"hint with nothing injected", nil, []string{"incident", "hint"}, "no incident is active"},
+		{"hint with nothing injected", nil, []string{"incident", "hint"}, "No incident is active. Inject one with"},
 		{"resolve with nothing injected", nil, []string{"incident", "resolve"}, "pass a fault name to force-resolve"},
 		{"inject with neither a name nor --random", nil, []string{"incident", "inject"}, "pass exactly one of a fault name or --random"},
 		{"inject with both a name and --random", nil, []string{"incident", "inject", labtest.Fault, "--random"}, "pass exactly one of a fault name or --random"},

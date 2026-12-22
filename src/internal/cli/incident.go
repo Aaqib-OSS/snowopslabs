@@ -263,7 +263,7 @@ var incidentStatusCmd = &cobra.Command{
 		}
 		res, err := incEng.Status(context.Background(), newCheckRunner(), "")
 		if errors.Is(err, incident.ErrNoActive) {
-			fmt.Println("No incident is active. Inject one with: labctl incident inject --random")
+			fmt.Println(noIncidentMessage(cmd.Context(), incEng, cfg.StateDir))
 			return nil
 		}
 		if err != nil {
@@ -429,6 +429,9 @@ var incidentHintCmd = &cobra.Command{
 			fmt.Println(err.Error())
 			fmt.Println("Still stuck? labctl incident solution shows the full walkthrough.")
 			return nil
+		}
+		if errors.Is(err, incident.ErrNoActive) {
+			return errors.New(noIncidentMessage(cmd.Context(), incEng, cfg.StateDir))
 		}
 		if err != nil {
 			return err

@@ -56,12 +56,17 @@ The incident defaults to crashloop-bad-config. See the others with
 
 // runStart is `labctl start`. An unknown fault fails before anything touches
 // the cluster.
-func runStart(cmd *cobra.Command, name string) error {
+func runStart(cmd *cobra.Command, name string) (err error) {
 	f, err := incEng.Get(name)
 	if err != nil {
 		return err
 	}
 	ctx, out := cmd.Context(), cmd.OutOrStdout()
+	marker, err := markStart(ctx, cfg.StateDir)
+	if err != nil {
+		return err
+	}
+	defer func() { marker.end(err == nil) }()
 
 	// runInit gets no args: init's would name platform targets.
 	startStep(out, 1, "The lab")

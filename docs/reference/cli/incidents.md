@@ -32,6 +32,11 @@ in JSON; an unknown value is an error that lists the valid ones.
 list the same way, answering 400 `invalid_request` for an unknown value. The
 values are in [Track, level and minutes](../scenario-schema.md#track-level-and-minutes).
 
+With no incident active, `status` and `hint` say why. Usually nothing was
+injected, and they name the command that does it. While `labctl start` is still
+building the lab in another terminal they say so, and how long it has run; if
+it failed or was stopped, they say to run `labctl start` again.
+
 ## Room to inject
 
 `labctl incident inject` runs the same capacity check as `scenario up`: a fault

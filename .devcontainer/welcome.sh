@@ -17,7 +17,11 @@ if [ -f "$marker" ]; then
   fi
   printf 'Building your lab. This takes a few minutes, the first time only.\n'
   # The marker goes last: a build cut short by a closed tab goes on next visit.
-  labctl start
+  if ! labctl start; then
+    printf '\nThere is no incident until the build finishes. It keeps what is already built. To go on:\n'
+    printf '  labctl start\n'
+    exit 1
+  fi
   rm -f "$marker"
   exit 0
 fi

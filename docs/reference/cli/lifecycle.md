@@ -35,6 +35,11 @@ It prints four numbered steps, and every step is safe to re-run:
    `labctl incident resolve`, and says that once `incident status` reports
    the incident resolved, it shows what to try next.
 
+One `start` runs at a time on a lab: a second one stops and says the first is
+still running. Until step 3 is done, `labctl incident status` in another
+terminal says the lab is still being built. After a `start` that failed or was
+stopped, it says to run `start` again.
+
 The longer route, with the same result, is `labctl start` for the lab, then
 `labctl app deploy <app>` and `labctl incident inject <fault>`.
 
