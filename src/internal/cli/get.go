@@ -24,6 +24,9 @@ const labDirName = "snowopslabs"
 
 var (
 	getDir string
+	// getUpgrade makes `labctl get` move the recorded lab to this labctl's
+	// release instead of downloading one.
+	getUpgrade bool
 	// startYes makes `labctl start` download a missing lab without asking.
 	startYes bool
 	// labRepoURL is the repository `labctl get` clones; tests point it at a
@@ -41,13 +44,18 @@ var getCmd = &cobra.Command{
 ~/snowopslabs, or the folder --dir names, and records it so labctl finds it
 from any directory. A folder that already holds a lab is recorded as it is.
 
-Upgrade the lab later the way you would any clone: git merge origin/stable,
-then ./install.sh in it to get the matching labctl.`,
+With --upgrade it moves the lab labctl uses (or the one --dir names) to the
+release of this labctl, keeping your own edits. Run it after upgrading
+labctl, for example with brew upgrade labctl.`,
 	Example: `  labctl get
-  labctl get --dir ~/src/snowopslabs`,
+  labctl get --dir ~/src/snowopslabs
+  labctl get --upgrade`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		dir := getDir
+		if getUpgrade {
+			return upgradeLab(cmd, dir)
+		}
 		if dir == "" {
 			var err error
 			if dir, err = defaultLabDir(); err != nil {
@@ -74,6 +82,26 @@ func getLab(cmd *cobra.Command, dir string) error {
 		Out: cmd.OutOrStdout(), Err: cmd.ErrOrStderr(),
 	})
 	return err
+}
+
+// upgradeLab moves the lab in dir, or the one labctl finds, to the release
+// this labctl is. A development build is no release, so it has none to move to.
+func upgradeLab(cmd *cobra.Command, dir string) error {
+	if dir == "" {
+		var err error
+		if dir, err = config.FindLab(projectDir); err != nil {
+			return err
+		}
+	}
+	version := strings.TrimPrefix(cmd.Root().Version, "v")
+	if isDevBuild(version) {
+		return fmt.Errorf("this labctl is a development build (%s), so it has no release to move the lab to.\n"+
+			"Build labctl from the lab instead: cd %s && make cli-install", version, dir)
+	}
+	return labget.Upgrade(cmd.Context(), toolchain.NewExec(), labget.Options{
+		Dir: dir, RepoURL: labRepoURL, GOOS: runtime.GOOS,
+		Out: cmd.OutOrStdout(), Err: cmd.ErrOrStderr(),
+	}, version)
 }
 
 // offerLab is what `labctl start` does when there is no lab: with --yes it
@@ -124,6 +152,7 @@ func homeRelative(path string) string {
 
 func init() {
 	getCmd.Flags().StringVar(&getDir, "dir", "", "folder to put the lab in (default ~/snowopslabs)")
+	getCmd.Flags().BoolVar(&getUpgrade, "upgrade", false, "move the lab to the release of this labctl instead of downloading one")
 	startCmd.Flags().BoolVarP(&startYes, "yes", "y", false, "download the lab to ~/snowopslabs without asking when there is none")
 	rootCmd.AddCommand(getCmd)
 }

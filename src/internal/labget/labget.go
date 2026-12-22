@@ -26,6 +26,9 @@ const StableBranch = "stable"
 // cloneTimeout bounds one clone, which downloads the whole repository.
 const cloneTimeout = 15 * time.Minute
 
+// upgradeTimeout bounds fetching and applying one release.
+const upgradeTimeout = 5 * time.Minute
+
 // Options says where the lab goes.
 type Options struct {
 	// Dir is the folder the lab is cloned into.
@@ -108,6 +111,64 @@ func clone(ctx context.Context, r toolchain.Runner, o Options, dir string, out, 
 		return fmt.Errorf("downloading the lab from %s failed: %w.\n"+
 			"Check your connection, then run labctl get again", url, err)
 	}
+}
+
+// Upgrade moves the lab in o.Dir to release version (X.Y.Z): it fetches the
+// tag vX.Y.Z from the repository and fast-forwards the lab to it. Git keeps
+// the user's own edits, or stops before changing anything when they are in
+// the way.
+func Upgrade(ctx context.Context, r toolchain.Runner, o Options, version string) error {
+	out, errOut := orDiscard(o.Out), orDiscard(o.Err)
+	dir, err := filepath.Abs(o.Dir)
+	if err != nil {
+		return fmt.Errorf("resolving %s: %w", o.Dir, err)
+	}
+	if !config.IsLab(dir) {
+		return fmt.Errorf("%s holds no lab (it has no scenarios/ and runtimes/); download one with: labctl get", dir)
+	}
+	if config.LabVersion(dir) == version {
+		fmt.Fprintf(out, "The lab in %s is already %s.\n", dir, version)
+		return nil
+	}
+	git, err := r.LookPath("git")
+	if err != nil {
+		return GitMissing(o.GOOS)
+	}
+	url := o.RepoURL
+	if url == "" {
+		url = RepoURL
+	}
+	tag := "v" + version
+	ctx, cancel := context.WithTimeout(ctx, upgradeTimeout)
+	defer cancel()
+
+	fmt.Fprintf(out, "Moving the lab in %s to release %s...\n", dir, version)
+	_, err = r.Run(ctx, toolchain.Command{
+		Path:   git,
+		Args:   []string{"-C", dir, "fetch", "--no-tags", url, "tag", tag},
+		Stdout: errOut,
+		Stderr: errOut,
+	})
+	switch {
+	case err == nil:
+	case ctx.Err() != nil:
+		return fmt.Errorf("downloading release %s: %w; run labctl get --upgrade again to retry", version, ctx.Err())
+	default:
+		return fmt.Errorf("downloading release %s from %s failed: %w.\n"+
+			"Check your connection, then run labctl get --upgrade again", version, url, err)
+	}
+	if _, err := r.Run(ctx, toolchain.Command{
+		Path:   git,
+		Args:   []string{"-C", dir, "merge", "--ff-only", tag},
+		Stdout: errOut,
+		Stderr: errOut,
+	}); err != nil {
+		return fmt.Errorf("the lab in %s cannot move to %s on its own: %w.\n"+
+			"Your own commits or edits there are in the way. Keep them with git stash (or commit them), then run:\n"+
+			"  cd %s && git merge %s", dir, version, err, dir, tag)
+	}
+	fmt.Fprintf(out, "The lab in %s is now %s.\n", dir, version)
+	return nil
 }
 
 // GitMissing is the error for a machine without git, with the command that

@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"runtime/debug"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -101,7 +102,7 @@ get graded on. A challenge is a timed incident, scored.`,
 		slog.Debug("config loaded", "root", cfg.ProjectRoot, "profile", cfg.Profile, "cluster", cfg.ClusterName)
 		binary := cmd.Root().Version
 		if msg := versionSkew(binary, buildCommit(binary), config.LabVersion(cfg.ProjectRoot),
-			config.LabCommit(cfg.ProjectRoot), cfg.ProjectRoot); msg != "" {
+			config.LabCommit(cfg.ProjectRoot), cfg.ProjectRoot, labctlUpgrade(executable(), cfg.ProjectRoot)); msg != "" {
 			fmt.Fprintln(cmd.ErrOrStderr(), msg)
 		}
 		legacyState := filepath.Join(cfg.ProjectRoot, ".labctl")
@@ -422,11 +423,12 @@ func Execute(version string) {
 }
 
 // versionSkew warns when the labctl binary and the lab at root (its
-// LAB_VERSION) belong to different releases, and says how to bring them in
-// step. A development build carries a commit instead of a release, so it is
-// compared by commit: commit is the one labctl was built from and head the one
-// the lab has checked out. It says nothing for a lab without LAB_VERSION.
-func versionSkew(binary, commit, lab, head, root string) string {
+// LAB_VERSION) belong to different releases, and says how to bring the older
+// one forward: labctl get --upgrade for the lab, upgrade for labctl. A
+// development build carries a commit instead of a release, so it is compared
+// by commit: commit is the one labctl was built from and head the one the lab
+// has checked out. It says nothing for a lab without LAB_VERSION.
+func versionSkew(binary, commit, lab, head, root, upgrade string) string {
 	binary = strings.TrimPrefix(binary, "v")
 	lab = strings.TrimPrefix(lab, "v")
 	if lab == "" {
@@ -444,8 +446,67 @@ func versionSkew(binary, commit, lab, head, root string) string {
 			"or build labctl from this checkout:\n"+
 			"  cd %s && make cli-install", binary, root, lab, root, root)
 	}
-	return fmt.Sprintf("Warning: labctl is %s but the lab in %s is %s. Install the labctl that matches it:\n"+
-		"  cd %s && ./install.sh", binary, root, lab, root)
+	if releaseNewer(binary, lab) {
+		return fmt.Sprintf("Warning: labctl is %s but the lab in %s is %s. Bring the lab up to %s:\n"+
+			"  labctl get --upgrade", binary, root, lab, binary)
+	}
+	return fmt.Sprintf("Warning: labctl is %s but the lab in %s is %s. Upgrade labctl to match it:\n"+
+		"  %s", binary, root, lab, upgrade)
+}
+
+// releaseNewer reports whether release a (X.Y.Z) is newer than release b.
+// A version that does not parse is never newer.
+func releaseNewer(a, b string) bool {
+	pa, okA := releaseParts(a)
+	pb, okB := releaseParts(b)
+	if !okA || !okB {
+		return false
+	}
+	for i := range pa {
+		if pa[i] != pb[i] {
+			return pa[i] > pb[i]
+		}
+	}
+	return false
+}
+
+// releaseParts splits X.Y.Z into its three numbers.
+func releaseParts(v string) ([3]int, bool) {
+	var parts [3]int
+	fields := strings.Split(v, ".")
+	if len(fields) != len(parts) {
+		return parts, false
+	}
+	for i, f := range fields {
+		n, err := strconv.Atoi(f)
+		if err != nil {
+			return parts, false
+		}
+		parts[i] = n
+	}
+	return parts, true
+}
+
+// labctlUpgrade is the command that upgrades the labctl at exe the way it was
+// installed: Homebrew keeps its install under a Caskroom or Cellar folder, and
+// install.sh in the lab installs every other release build.
+func labctlUpgrade(exe, root string) string {
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	if p := filepath.ToSlash(exe); strings.Contains(p, "/Caskroom/") || strings.Contains(p, "/Cellar/") {
+		return "brew upgrade labctl"
+	}
+	return fmt.Sprintf("cd %s && ./install.sh", root)
+}
+
+// executable is the path of the running labctl, or "" when the OS cannot say.
+func executable() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return exe
 }
 
 // devSkew is the warning for a development build of labctl, or "" when the

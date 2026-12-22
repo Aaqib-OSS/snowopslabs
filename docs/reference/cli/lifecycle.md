@@ -8,7 +8,7 @@ Building the lab, checking the machine, and reading back what labctl did.
 |---|---|
 | `labctl start [fault]` | Start here. From nothing to a first broken app to fix, with no choices: builds a small lab (the cluster and ingress) if the cluster does not answer, deploys the app the incident needs, injects it and prints the brief. Scenarios add what they need later. See [`start`](#start). |
 | `labctl open-link <url>` | Runs a `snowops://start/<fault>` link from a web page: shows the command, waits for Enter, then runs `labctl start <fault>`. `install.sh` registers it as the link handler. See [`open-link`](#open-link). |
-| `labctl get` | Download the lab to `~/snowopslabs` (or `--dir`) and record it, so labctl finds it from any directory. See [`get`](#get). |
+| `labctl get` | Download the lab to `~/snowopslabs` (or `--dir`) and record it, so labctl finds it from any directory. `--upgrade` moves the lab to the release of this labctl instead. See [`get`](#get). |
 | `labctl start --full` | The same as `start`, and the lab also gets metrics and Grafana. A bigger lab that takes longer to start. On a lean lab that is already running, it adds what is missing. See [Lean lab](#lean-lab). |
 | `labctl teardown` | Deactivate scenarios and incidents, destroy apps, remove the platform, delete the cluster. Asks first; `--yes` skips the question (a script needs it). |
 | `labctl reset` | Put the lab back to what `labctl start` builds and keep the cluster: undo the active incident, deactivate scenarios, stop traffic, and remove the apps and platform components start does not build. It lists what it keeps and removes, then asks you to confirm (`--yes` skips the question). See [`reset`](#reset). |
@@ -79,7 +79,7 @@ the command that replaces them. See [RFC 0004](../../rfcs/0004-one-lifecycle.md)
 
 ### `get`
 
-`labctl get [--dir <folder>]` downloads the lab and records it in
+`labctl get [--dir <folder>] [--upgrade]` downloads the lab and records it in
 `~/.snowops/lab-dir`, the file `install.sh` writes, so labctl finds it from
 any directory. `install.sh` runs it when piped into `sh` outside a clone.
 
@@ -88,7 +88,17 @@ any directory. `install.sh` runs it when piped into `sh` outside a clone.
   the folder `--dir` names. `stable` is the latest release.
 - The folder is a normal clone on the `stable` branch: upgrade it with
   `git pull` (or `git merge origin/stable`), then `./install.sh` in it for
-  the matching labctl. A labctl older than the lab says so on every command.
+  the matching labctl.
+- `--upgrade` moves the lab labctl uses (or the one `--dir` names) to the
+  release of this labctl: it fetches the tag `v<version>` and fast-forwards
+  the lab to it. Your uncommitted edits are kept; when one is in a file the
+  release changes, nothing changes and it says how to stash it and merge. Run
+  it after `brew upgrade labctl`. A development build of labctl refuses, as it
+  is no release.
+- When labctl and the lab come from different releases, every command says
+  which one is behind: `labctl get --upgrade` when the lab is, and the upgrade
+  for how labctl was installed when labctl is (`brew upgrade labctl` for a
+  Homebrew install, `./install.sh` in the lab otherwise).
 - A folder that already holds a lab is recorded as it is, and nothing is
   downloaded. A folder that holds anything else is refused.
 - A new lab gets its `.env` from `config/.env.example`, as `install.sh` does.

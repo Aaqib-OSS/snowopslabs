@@ -130,7 +130,11 @@ func TestVersionSkew(t *testing.T) {
 	}{
 		{name: "release equal", binary: "1.5.0", content: "1.5.0"},
 		{name: "release equal with a v prefix", binary: "v1.5.0", content: "1.5.0"},
-		{name: "release older", binary: "1.4.0", content: "1.5.0", want: []string{"labctl is 1.4.0", "is 1.5.0", "./install.sh"}},
+		{name: "labctl older than the lab", binary: "1.4.0", content: "1.5.0",
+			want: []string{"labctl is 1.4.0", "is 1.5.0", "Upgrade labctl to match it", "brew upgrade labctl"}},
+		{name: "labctl newer than the lab", binary: "1.6.0", content: "1.5.0",
+			want: []string{"labctl is 1.6.0", "is 1.5.0", "Bring the lab up to 1.6.0", "labctl get --upgrade"}},
+		{name: "labctl newer by a two-digit minor", binary: "1.10.0", content: "1.9.0", want: []string{"labctl get --upgrade"}},
 		{name: "release against development content", binary: "1.5.0", content: "1.6.0-dev",
 			want: []string{"development content (1.6.0-dev)", "make cli-install"}},
 		{name: "lab without LAB_VERSION", binary: "1.5.0"},
@@ -146,7 +150,7 @@ func TestVersionSkew(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := versionSkew(tt.binary, tt.commit, tt.content, tt.head, "/lab")
+			got := versionSkew(tt.binary, tt.commit, tt.content, tt.head, "/lab", "brew upgrade labctl")
 			if tt.want == nil && got != "" {
 				t.Fatalf("versionSkew = %q, want no warning", got)
 			}
@@ -157,6 +161,71 @@ func TestVersionSkew(t *testing.T) {
 				if !strings.Contains(got, sub) {
 					t.Errorf("warning %q lacks %q", got, sub)
 				}
+			}
+		})
+	}
+}
+
+func TestReleaseNewer(t *testing.T) {
+	tests := []struct {
+		a, b string
+		want bool
+	}{
+		{"1.15.0", "1.14.0", true},
+		{"1.10.0", "1.9.0", true},
+		{"2.0.0", "1.99.9", true},
+		{"1.14.1", "1.14.0", true},
+		{"1.14.0", "1.14.0", false},
+		{"1.9.0", "1.10.0", false},
+		{"1.14", "1.13.0", false},
+		{"1.x.0", "1.13.0", false},
+	}
+	for _, tt := range tests {
+		if got := releaseNewer(tt.a, tt.b); got != tt.want {
+			t.Errorf("releaseNewer(%q, %q) = %v, want %v", tt.a, tt.b, got, tt.want)
+		}
+	}
+}
+
+// labctlUpgrade names brew for a labctl Homebrew installed, reached through
+// the symlink brew puts on PATH, and install.sh in the lab for any other.
+func TestLabctlUpgrade(t *testing.T) {
+	prefix := t.TempDir()
+	link := func(t *testing.T, target string) string {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		bin := filepath.Join(t.TempDir(), "labctl")
+		if err := os.Symlink(target, bin); err != nil {
+			t.Fatal(err)
+		}
+		return bin
+	}
+	tests := []struct {
+		name string
+		exe  func(t *testing.T) string
+		want string
+	}{
+		{name: "a Homebrew cask", want: "brew upgrade labctl",
+			exe: func(t *testing.T) string {
+				return link(t, filepath.Join(prefix, "Caskroom", "labctl", "1.15.0", "labctl"))
+			}},
+		{name: "a Homebrew formula", want: "brew upgrade labctl",
+			exe: func(t *testing.T) string {
+				return link(t, filepath.Join(prefix, "Cellar", "labctl", "1.15.0", "bin", "labctl"))
+			}},
+		{name: "install.sh in ~/.local/bin", want: "cd /lab && ./install.sh",
+			exe: func(*testing.T) string { return filepath.Join(prefix, ".local", "bin", "labctl") }},
+		{name: "an unknown path", want: "cd /lab && ./install.sh", exe: func(*testing.T) string { return "" }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := labctlUpgrade(tt.exe(t), "/lab"); got != tt.want {
+				t.Errorf("labctlUpgrade = %q, want %q", got, tt.want)
 			}
 		})
 	}
