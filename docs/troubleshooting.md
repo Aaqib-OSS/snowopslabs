@@ -61,6 +61,16 @@ page collects them by symptom. `labctl doctor` checks your machine, and
 | A pod you just started resolves names or connects where a NetworkPolicy should block it | On k3s the policy controller starts enforcing on a new pod a moment after it starts, so a test in its first second gets through. Wait a few seconds first: `kubectl run … -- sh -c 'sleep 5; nslookup <name>'`. |
 | With `LABCTL_AUTH=true`, every login answers `internal_error` and the server log says `auth enabled but the lab database did not open` | Sessions are kept in `~/.snowops/snowops.db`, and the server could not open it. The `run store unavailable` line above it in the log says why: most often the database was written by a newer `labctl` (upgrade this one) or the directory is not writable. Fix that and restart `labctl ui`. |
 
+## AI assistant (MCP)
+
+| Symptom | Cause and fix |
+|---|---|
+| The assistant says it cannot start `labctl`, or `spawn labctl ENOENT` | A desktop app does not see your terminal's `PATH`. Run `command -v labctl` in a terminal and put the full path it prints in the configuration, in place of `labctl`. |
+| `unknown command "mcp" for "labctl"` | This labctl is older than 1.16. Upgrade it: `brew upgrade snowopslabs`, or run the install command again. |
+| The assistant says the lab is still being built | A first lab takes 5 to 10 minutes. Keep the assistant open and ask it to check again. If you closed it, the build stopped: run `labctl start`, or ask it to start the incident again. It carries on from where it was. |
+| `the lab build stopped before the incident was ready` | The lines after it are labctl's own error, with the command that fixes it. Run that in a terminal, then ask the assistant to start the incident again. |
+| The assistant fixed the incident itself | It used its own shell, not this server. Tell it to coach and not to change the cluster, then start another incident. |
+
 ## Windows (WSL2)
 
 For a complete troubleshooting guide organized by symptom (covering browser

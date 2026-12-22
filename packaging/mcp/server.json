@@ -1,0 +1,20 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.snowops-oss/snowopslabs",
+  "title": "SnowOps Labs",
+  "description": "Practise fixing a broken Kubernetes lab on your own computer, coached by your assistant.",
+  "version": "0.0.0",
+  "websiteUrl": "https://labs.snowops.net",
+  "repository": {
+    "url": "https://github.com/snowops-oss/snowopslabs",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "mcpb",
+      "identifier": "",
+      "fileSha256": "",
+      "transport": { "type": "stdio" }
+    }
+  ]
+}

@@ -28,6 +28,9 @@ existing one. Smaller known problems are tracked as
   `labctl compare` runs one scenario against two apps.
 - **CLI and web UI.** Every operation is cancellable and recorded, and the
   dashboard is built into the binary.
+- **Your AI assistant as coach.** `labctl mcp` lets Claude, Cursor, VS Code and
+  other MCP clients start an incident, check your fix and give recorded hints,
+  with no tool that applies the fix.
 - **Team game days.** A shared in-cluster server with users, roles and a
   leaderboard, installed in one step, with a guide to running a game day.
   Logins survive a restart, results export from the CLI, and a result card

@@ -1,0 +1,153 @@
+$ labctl incident list -o json
+[
+  {
+    "name": "demo-fault",
+    "displayName": "Demo fault",
+    "description": "demo-app is broken",
+    "verified": false,
+    "category": "workload",
+    "severity": "low",
+    "track": "kubernetes",
+    "level": "intermediate",
+    "target": {
+      "namespace": "demo-app",
+      "workload": "demo-app"
+    },
+    "prerequisites": {
+      "apps": [
+        "demo-app"
+      ]
+    },
+    "requirements": {},
+    "detection": {
+      "name": "marker-gone",
+      "type": "script",
+      "script": "checks/resolved.sh",
+      "timeoutSeconds": 5
+    },
+    "active": false
+  }
+]
+
+$ labctl start --yes demo-fault
+
+Step 1 of 4: The lab
+The lab is already running.
+
+Step 2 of 4: The apps
+
+Step 3 of 4: The fault
+inject demo-fault started (run <run>). Following output - Ctrl-C stops it.
+
+Run <run> - incident.inject demo-fault (<state>)
+
+
+Succeeded in <dur>.
+
+Step 4 of 4: Your brief
+
+Your first incident: Demo fault
+  demo-app is broken
+
+Find out why and fix it, with kubectl, the way you would at work.
+  labctl incident hint      a hint when you are stuck (they get more specific)
+  labctl incident status    checks whether your fix worked
+  labctl ui                 the same incident in your browser, with the guide
+  labctl incident resolve   gives up and puts the app back
+
+When incident status says resolved, it shows what to try next.
+
+$ labctl incident list -o json
+[
+  {
+    "name": "demo-fault",
+    "displayName": "Demo fault",
+    "description": "demo-app is broken",
+    "verified": false,
+    "category": "workload",
+    "severity": "low",
+    "track": "kubernetes",
+    "level": "intermediate",
+    "target": {
+      "namespace": "demo-app",
+      "workload": "demo-app"
+    },
+    "prerequisites": {
+      "apps": [
+        "demo-app"
+      ]
+    },
+    "requirements": {},
+    "detection": {
+      "name": "marker-gone",
+      "type": "script",
+      "script": "checks/resolved.sh",
+      "timeoutSeconds": 5
+    },
+    "active": true
+  }
+]
+
+$ labctl incident status
+Incident:  demo-fault
+Injected:  <time> (<dur> ago)
+
+NOT RESOLVED - detection check "marker-gone" fails (bash: exit status 1)
+Keep digging, or: labctl incident hint
+
+$ labctl incident hint
+Hint 1 of 3:
+
+look at the pods
+
+$ labctl incident status
+Incident:  demo-fault
+Injected:  <time> (<dur> ago)
+
+RESOLVED - detection check "marker-gone" passes. Fixed in <dur>. Nice work.
+It was: demo-fault - Demo fault
+
+Like finding these? The Kubernetes Incident Response Field Guide has the fix for more of them: https://labs.snowops.net/#updates
+
+Next:
+  labctl incident inject --random    # another incident, picked at random
+  labctl scenario up demo-scenario   # a scenario: build and get graded
+  labctl ui                          # the same in your browser
+
+$ labctl start --yes demo-fault
+
+Step 1 of 4: The lab
+The lab is already running.
+
+Step 2 of 4: The apps
+
+Step 3 of 4: The fault
+inject demo-fault started (run <run>). Following output - Ctrl-C stops it.
+
+Run <run> - incident.inject demo-fault (<state>)
+
+
+Succeeded in <dur>.
+
+Step 4 of 4: Your brief
+
+Your first incident: Demo fault
+  demo-app is broken
+
+Find out why and fix it, with kubectl, the way you would at work.
+  labctl incident hint      a hint when you are stuck (they get more specific)
+  labctl incident status    checks whether your fix worked
+  labctl ui                 the same incident in your browser, with the guide
+  labctl incident resolve   gives up and puts the app back
+
+When incident status says resolved, it shows what to try next.
+
+$ labctl incident resolve
+resolve demo-fault started (run <run>). Following output - Ctrl-C stops it.
+
+Run <run> - incident.resolve demo-fault (<state>)
+
+
+Succeeded in <dur>.
+
+Incident demo-fault resolved via its resolve.sh. The lab should be healthy again.

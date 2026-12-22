@@ -379,7 +379,8 @@ Also running against a real cluster:
 - **Onboarding** (`.github/workflows/onboarding.yaml`), on every pull request
   that touches it and nightly: a fresh Ubuntu runner builds a release
   snapshot, runs the clone's `./install.sh`, then `labctl doctor`, `labctl
-  init` and a scenario from the home directory. macOS and WSL2 are covered by
+  init`, an incident played through `labctl mcp`
+  (`src/internal/mcpserver/live_test.go`) and a scenario from the home directory. macOS and WSL2 are covered by
   hand in [R14](runbooks/R14-fresh-machine-onboarding.md).
 - **Nightly kind** (`.github/workflows/e2e-kind.yaml`): activates
   `env-promotion`, promotes a release through its environments, verifies, and

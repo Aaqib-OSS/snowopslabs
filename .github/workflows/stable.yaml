@@ -6,8 +6,8 @@
 # offered once the maintainer has reviewed it. The push is a fast-forward; a
 # release that does not descend from the current stable (a hotfix of an older
 # line) fails here and is moved by hand. The same release's Homebrew cask is
-# then committed to snowops-oss/homebrew-tap, for the latest release only.
-# See RELEASING.md.
+# then committed to snowops-oss/homebrew-tap, and its MCP server entry published
+# to the MCP Registry, for the latest release only. See RELEASING.md.
 name: Stable
 
 on:
@@ -61,3 +61,40 @@ jobs:
           fi
           git commit -m "snowopslabs ${TAG#v}"
           git push origin HEAD
+
+  mcp-registry:
+    name: publish to the MCP Registry
+    needs: stable
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # proves to the registry that this is snowops-oss
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.28
+    steps:
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Download and verify mcp-publisher
+        run: |
+          set -eu
+          archive=mcp-publisher_linux_amd64.tar.gz
+          base="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl -fsSLO "$base/$archive"
+          curl -fsSLO "$base/$archive.sigstore.json"
+          cosign verify-blob "$archive" \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          tar -xzf "$archive" mcp-publisher
+
+      - name: Publish the release's entry
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          gh release download "$TAG" --repo "$REPO" --pattern server.json
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish

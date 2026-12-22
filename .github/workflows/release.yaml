@@ -100,3 +100,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "$TAG" src/dist/homebrew/Casks/snowopslabs.rb --clobber
+
+      # One download that adds the lab to an assistant, and the registry entry
+      # that points at it. The Stable workflow publishes the entry with the
+      # release, when its download link works.
+      - name: Attach the MCP bundle to the draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          scripts/mcp-bundle.sh "${TAG#v}" src/dist
+          gh release upload "$TAG" src/dist/snowops-labs.mcpb src/dist/server.json --clobber

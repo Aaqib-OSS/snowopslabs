@@ -53,6 +53,14 @@ take the next incidents in order:
 labctl path start kubernetes-on-call
 ```
 
+Use Claude, Cursor, VS Code or another AI assistant? It can
+[coach you through an incident](docs/getting-started/ai-assistant.md): it starts
+one, checks your fix and gives hints, and you do the fixing.
+
+```bash
+claude mcp add --scope user snowops-labs -- labctl mcp
+```
+
 ## What you need
 
 2 CPUs and 4 GB of memory for Docker, about 10 GB of free disk, and `git`.
@@ -339,6 +347,7 @@ in [Usage counts](docs/reference/usage-counts.md).
 |---|---|
 | [Getting started: macOS](docs/getting-started/macos.md) · [Linux](docs/getting-started/linux.md) · [WSL2](docs/getting-started/wsl.md) · [Codespaces](docs/getting-started/codespaces.md) | Installing and running on your OS, or in the browser |
 | [Using the lab](docs/getting-started/using-the-lab.md) | Everyday commands, changing the lab, upgrading, configuration, uninstalling |
+| [Use the lab from your AI assistant](docs/getting-started/ai-assistant.md) | Add `labctl mcp` to Claude, Cursor, VS Code, Codex or Gemini CLI |
 | [Scenario catalog](docs/scenarios.md) | Every scenario, what it teaches and what it needs |
 | [Incident library](docs/incidents.md) | Every incident, what breaks and the challenges built on them |
 | [Running a game day](docs/game-day.md) | A team session on one shared lab: setup, rounds, rescue and review |
