@@ -7,7 +7,8 @@
 #
 # Outside a clone it installs the latest labctl release, then downloads the
 # lab (the stable branch, the latest release) to ~/snowopslabs with
-# `labctl get`, which records it.
+# `labctl get`, which records it. Run again, it upgrades labctl and moves a
+# lab already in ~/snowopslabs to that release with `labctl get --upgrade`.
 #
 #   git clone --branch stable https://github.com/snowops-oss/snowopslabs.git
 #   cd snowopslabs && ./install.sh
@@ -260,11 +261,28 @@ clone_lab() {
   say "Your lab is $dir; labctl uses it from any directory."
 }
 
+# upgrade_lab moves a lab that was already in ~/snowopslabs to the labctl
+# release just installed, so running the one-liner again upgrades both. A lab
+# git cannot move keeps working, and labctl warns until it is upgraded.
+upgrade_lab() {
+  [ -n "$lab_existed" ] || return 0
+  "$BIN_DIR/labctl" get --help 2>/dev/null </dev/null | grep -q -- '--upgrade' || return 0
+  say ""
+  "$BIN_DIR/labctl" get --upgrade --dir "$lab" </dev/null ||
+    say "Your lab stays on its release, for the reason above. When that is sorted, run: labctl get --upgrade"
+}
+
 # standalone installs the latest labctl and downloads the lab with it.
 standalone() {
   command -v git >/dev/null 2>&1 ||
     fail "git is needed to download the lab. Install it with: $(git_fix), then run this again"
   check_docker
+
+  lab="$HOME/snowopslabs"
+  lab_existed=""
+  if [ -d "$lab/scenarios" ] && [ -d "$lab/runtimes" ]; then
+    lab_existed=1
+  fi
 
   version="$(latest_version)"
   install_labctl "$version"
@@ -278,6 +296,7 @@ standalone() {
     clone_lab
   fi
   LAB_DIR="$(cat "$STATE_HOME/lab-dir")"
+  upgrade_lab
 
   show_path_hint
   register_link "$os"

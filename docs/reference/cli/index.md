@@ -71,6 +71,8 @@ Outside a clone, `install.sh` puts the latest `labctl` release in
 `~/.local/bin`, with no sudo, then runs [`labctl get`](lifecycle.md#get),
 which clones the `stable` branch (the latest release) to `~/snowopslabs` and
 records it in `~/.snowops/lab-dir`. `SNOWOPS_VERSION=X.Y.Z` picks another release.
+Run it again to upgrade: it installs the latest `labctl` and moves a lab
+already in `~/snowopslabs` to that release with `labctl get --upgrade`.
 
 Run from a clone instead, `install.sh` puts the `labctl` release named by the
 clone's `LAB_VERSION` in `~/.local/bin` and records the clone:

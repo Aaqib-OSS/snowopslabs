@@ -47,7 +47,16 @@ release() {
 #!/bin/sh
 if [ "\${1:-}" = get ]; then
   [ -z "\${LABCTL_NO_GET:-}" ] || { echo 'Error: unknown command "get" for "labctl"' >&2; exit 1; }
-  [ "\${2:-}" != --help ] || exit 0
+  if [ "\${2:-}" = --help ]; then
+    [ -n "\${LABCTL_NO_UPGRADE:-}" ] || echo "      --upgrade   move the lab to the release of this labctl"
+    exit 0
+  fi
+  if [ "\${2:-}" = --upgrade ]; then
+    echo "\$*" >"$WORK/upgrade-args"
+    [ "\${UPGRADE_EXIT:-0}" = 0 ] || { echo "Error: the lab cannot move on its own" >&2; exit 1; }
+    echo "The lab is now 9.9.9."
+    exit 0
+  fi
   mkdir -p "\$HOME/snowopslabs/scenarios" "\$HOME/snowopslabs/runtimes" "\$HOME/.snowops"
   echo "\$HOME/snowopslabs" >"\$HOME/.snowops/lab-dir"
   echo "Your lab is \$HOME/snowopslabs; labctl uses it from any directory."
@@ -244,6 +253,44 @@ piped() {
   [ ! -e "$WORK/git-args" ]
   [[ "$output" == *"already holds a lab"* ]] || false
   [ "$(cat "$HOME/.snowops/lab-dir")" = "$HOME/snowopslabs" ]
+}
+
+@test "piped again over an existing lab moves it to the new release" {
+  stubs
+  release v1
+  mkdir -p "$HOME/snowopslabs/scenarios" "$HOME/snowopslabs/runtimes"
+  piped
+  [ "$status" -eq 0 ]
+  [ "$(cat "$WORK/upgrade-args")" = "get --upgrade --dir $HOME/snowopslabs" ]
+  [[ "$output" == *"The lab is now 9.9.9."*"Next:"* ]] || false
+}
+
+@test "a first piped install does not upgrade the lab it has just downloaded" {
+  stubs
+  release v1
+  piped
+  [ "$status" -eq 0 ]
+  [ ! -e "$WORK/upgrade-args" ]
+}
+
+@test "a lab that cannot move leaves the install working, with the way on" {
+  stubs
+  release v1
+  mkdir -p "$HOME/snowopslabs/scenarios" "$HOME/snowopslabs/runtimes"
+  UPGRADE_EXIT=1 piped
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Your lab stays on its release"*"labctl get --upgrade"* ]] || false
+  [ "$("$HOME/.local/bin/labctl")" = "labctl v1" ]
+  [[ "$(printf '%s\n' "$output" | tail -1)" == "  labctl start "* ]] || false
+}
+
+@test "a labctl without get --upgrade leaves an existing lab as it is" {
+  stubs
+  release v1
+  mkdir -p "$HOME/snowopslabs/scenarios" "$HOME/snowopslabs/runtimes"
+  LABCTL_NO_UPGRADE=1 piped
+  [ "$status" -eq 0 ]
+  [ ! -e "$WORK/upgrade-args" ]
 }
 
 @test "piped on Windows outside WSL it says to use WSL2" {
