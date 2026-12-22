@@ -19,6 +19,7 @@ version="$(tr -d '[:space:]' <"$LAB_DIR/LAB_VERSION")"
 case "${SNOWOPS_VERSION:-}:$version" in
   :*-*)
     echo "==> $version is development content: building labctl from source"
+    "$LAB_DIR/.devcontainer/toolchain.sh"
     make -C "$LAB_DIR" cli-install
     if [ ! -f "$LAB_DIR/.env" ]; then
       cp "$LAB_DIR/config/.env.example" "$LAB_DIR/.env"

@@ -24,15 +24,21 @@ SnowOps Labs with nothing installed on your own computer.
 2. Keep the 2-core machine type and create the codespace. Pick 4 cores
    instead if you plan to run the heavier scenarios (Kafka, service mesh,
    GitOps).
-3. Wait. While VS Code loads, the setup runs `./install.sh` and then
+3. If VS Code asks whether you trust the authors of this folder, choose
+   **Trust Folder & Continue**: the terminal needs it.
+4. Wait. While VS Code loads, the setup runs `./install.sh` and then
    `labctl start` in the creation log: it builds a lean lab (the cluster and
    ingress), deploys an app and breaks it. The first run takes about five to
    ten minutes.
 
+The page that opens beside the terminal, [WELCOME.md](../../.devcontainer/WELCOME.md),
+has your first commands and what to do after them.
+
 A codespace created on `main` (for example from the repository's **Code**
 button) is development content with no labctl release, so the setup builds
 `labctl` from that clone with `make cli-install` instead of running
-`./install.sh`. That adds a few minutes to the first run.
+`./install.sh`. It installs Go and Node for that, which adds a few minutes to
+the first run.
 
 When it finishes, the first terminal shows your incident: what is broken and
 the commands that help (`labctl incident hint`, `labctl incident status`).
@@ -101,12 +107,15 @@ labctl start
 ```
 
 It restarts the cluster and waits until it is healthy, keeping your apps and
-scenarios. A stopped codespace uses no core hours, but its disk counts
+scenarios. The terminal greets you with the state of your incident and what to
+do next. A stopped codespace uses no core hours, but its disk counts
 against your storage allowance until you delete the codespace.
 
 ## Upgrade
 
-The codespace is a clone of this repository on `stable`. Upgrade it as on any
+GitHub reopens a codespace as you left it, on the release it was created with.
+When a newer one is out, the terminal says so each time you come back. The
+codespace is a clone of this repository on `stable`, so upgrade it as on any
 machine ([Using the lab](using-the-lab.md#upgrade)):
 
 ```bash

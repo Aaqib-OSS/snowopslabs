@@ -4,13 +4,9 @@
   "name": "SnowOps Labs",
   "image": "mcr.microsoft.com/devcontainers/base:3.0.9-ubuntu24.04",
   // Docker runs inside the codespace, so the lab's k3d cluster lives there too.
-  // Go and Node build labctl from source when the codespace is on main.
+  // On main, setup.sh adds Go and Node to build labctl (toolchain.sh).
   "features": {
-    "ghcr.io/devcontainers/features/docker-in-docker:4.1.3": {},
-    "ghcr.io/devcontainers/features/go:1.4.0": {},
-    "ghcr.io/devcontainers/features/node:2.1.1": {
-      "version": "22"
-    }
+    "ghcr.io/devcontainers/features/docker-in-docker:4.1.3": {}
   },
   // The lean lab labctl start builds fits a 2-core codespace, which uses half
   // the free core hours of a 4-core one. Pick 4 cores (16 GB) when creating it
@@ -50,9 +46,17 @@
   },
   "customizations": {
     "codespaces": {
-      "openFiles": ["docs/getting-started/codespaces.md"]
+      "openFiles": [".devcontainer/WELCOME.md"]
     },
     "vscode": {
+      // Open on the rendered welcome page and the terminal, nothing else.
+      "settings": {
+        "workbench.editorAssociations": {
+          "**/.devcontainer/WELCOME.md": "vscode.markdown.preview.editor"
+        },
+        "workbench.startupEditor": "none",
+        "workbench.secondarySideBar.defaultVisibility": "hidden"
+      },
       "extensions": ["ms-kubernetes-tools.vscode-kubernetes-tools"]
     }
   }
