@@ -232,6 +232,10 @@ case needs; a test fails any view test that stubs the `api/client` module.
 - **`chromium`** runs against the built SPA served by `vite preview`, with the
   API stubbed in `e2e/fixtures.ts`. The stubs are checked against the client's
   TypeScript types, and a request with no stub fails the journey.
+  `game-day.spec.ts` walks a silent round in two browsers, an operator's and a
+  participant's, over one round held in memory. It fails if the fault is named
+  to the participant before the check passes, or if a round the operator ended
+  counts on the leaderboard. The server's side of both rules is tested in Go.
 - **`real`** runs against the real `labctl` binary. `e2e/real/start-lab.sh`
   builds it and starts `labctl ui` over a private copy of the fixture lab,
   with the stand-in `kubectl`, `helm` and `docker` on its `PATH` and an empty
