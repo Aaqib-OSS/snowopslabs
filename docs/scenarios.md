@@ -36,6 +36,11 @@ is on 8080, and on WSL or in Codespaces a browser may need more:
 | `env-promotion` | Delivery | beginner | 30m | Build versioned images and promote one from dev to staging to prod | 2.4 GB |
 | `mesh-traffic-management` | Networking | advanced | 40m | Run an Istio canary: weighted split, header-matched fault, STRICT mTLS | 2.8 GB |
 | `gateway-api-migration` | Networking | advanced | 60m | Move a live shop from an Ingress to Gateway API: route, TLS, weighted split, cross-namespace grant, cut-over with no failed requests | 2.8 GB |
+| `cilium-network-policy` | Networking | intermediate | 45m | Read who talks to whom in Hubble, close a namespace, allow one HTTP method and path, and find the call you broke | 3.3 GB |
+| `cni-from-scratch` | Networking | advanced | 45m | Bring a cluster that has no network up yourself: install Cilium to a brief, prove traffic across nodes, retire kube-proxy | 2.5 GB |
+| `pod-traffic-encryption` | Networking | intermediate | 35m | Read a secret off the wire with tcpdump, then encrypt pod and node traffic with WireGuard and look again | 4.0 GB |
+| `cluster-edge-routing` | Networking | advanced | 60m | Leave the cluster from one fixed address, and announce a Service to an outside router over BGP with the caller's address kept | 4.0 GB |
+| `service-across-clusters` | Networking | advanced | 50m | Join a second Cilium cluster, share Services between the two, keep traffic at home and watch it fail over | 4.6 GB |
 | `security-compliance` | Security | advanced | 60m | Take Kyverno policies from Audit to Enforce and issue a certificate with cert-manager | 3.1 GB |
 | `secrets-management` | Security | intermediate | 35m | Rotate a Vault secret into a running pod through External Secrets, with no restart | 2.7 GB |
 | `supply-chain-security` | Security | advanced | 50m | Scan an image with Trivy, sign it with cosign, and admit only signed images with Kyverno | 2.7 GB |
@@ -645,6 +650,144 @@ ingress class stops activation with a message naming the two it supports.
 - Find the Service Envoy Gateway made for the Gateway:
   `kubectl -n envoy-gateway-system get svc -l gateway.envoyproxy.io/owning-gateway-name=shop`
 - Read why a route is refused: `kubectl -n gw-shop describe httproute ops`
+
+---
+
+### Network Policy with Cilium and Hubble (`cilium-network-policy`)
+
+**Category:** networking · **Network plugin:** Cilium
+
+Runs on a cluster built with Cilium: set `PROFILE=kind` and `CNI_PROVIDER=cilium`
+in `.env` ([Network plugin](runtime-profiles.md#network-plugin)).
+
+**What labctl stages:**
+- Namespace `np-shop`: the orders service with an API on 8080 and a stock feed on
+  9090, the storefront, and `stock-sync`, a client nobody wrote down
+- Namespace `np-other`: another team's crawler, which reads the same orders API
+- Hubble's flow metrics in Prometheus and a Grafana dashboard
+  (`cilium-network-policy`) of requests, drops and refusals
+
+**What you do:** read the flow log, deny all traffic in and out of the namespace
+while DNS keeps working, let the storefront `GET /orders` and have Cilium answer
+403 to any other method or path, then find the call your policies broke in
+Hubble's drops and allow that call and no more.
+
+**Prerequisites:**
+- Platform: network/cilium, ingress, monitoring/metrics, monitoring/grafana
+
+**Checks (7):** Cilium and the shop are ready · Hubble's metrics reach
+Prometheus · the crawler and a pod with no policy of its own are refused, and
+that pod can still resolve names · the storefront gets 200 for `GET /orders` and
+403 for the rest · stock-sync reads its feed and nothing else · refused traffic
+shows in Prometheus.
+
+Every refusal is checked next to a request that must succeed, so a service that
+is down does not pass as a closed one.
+
+---
+
+### Install the Network Plugin Yourself (`cni-from-scratch`)
+
+**Category:** networking · **Network plugin:** yours to install
+
+Runs on a cluster that has none: set `PROFILE=kind`, `CNI_PROVIDER=none` and
+`AGENTS=2` in `.env`. On any other cluster the scenario stops before it changes
+anything. `labctl start` stops after it has built such a cluster; go on with
+`labctl scenario up cni-from-scratch`.
+
+**What labctl stages:** a web app with a replica for each worker, a client, and
+the ConfigMap `network-brief` in namespace `net-lab`: which pod range to use, how
+many addresses each node gets, and that kube-proxy is to go. All pods wait.
+
+**What you do:** read from a node why it is `NotReady`, install Cilium with Helm
+to the brief, prove that pods reach each other across nodes and by Service name,
+delete kube-proxy and clear the iptables rules it leaves.
+
+**Checks (4):** every node is Ready and CoreDNS runs · each node holds a /25 of
+the range and its pods use it · the client reaches the web pod on each worker and
+the Service by name · no kube-proxy and none of its Service rules on any node,
+while a cluster IP and a node port still answer.
+
+`labctl scenario down` removes Cilium from the cluster and its nodes and puts
+kube-proxy back, so you can start again from a cluster without a network.
+
+---
+
+### Encrypt Pod and Node Traffic (`pod-traffic-encryption`)
+
+**Category:** networking · **Network plugin:** Cilium
+
+Needs `PROFILE=kind`, `CNI_PROVIDER=cilium` and `AGENTS=2`.
+
+**What labctl stages:** two calls a second between the two workers in namespace
+`enc-bank`, each with a marked header: `teller` to `ledger` between pods, and
+`backup-agent` to `vault` between host-network pods, which use the nodes' own
+addresses.
+
+**What you do:** capture the wire and read both headers in clear text, turn on
+WireGuard in the running Cilium release, find that the host-network header is
+still readable, and turn on node encryption too.
+
+**Checks (5):** Cilium and the ledger are ready · an eight-second capture on the
+teller's node holds WireGuard packets and not the teller's header · every agent
+has a peer for each other node · the same capture for the host-network call.
+
+A capture counts only when the client's calls are answered and packets were seen,
+so a broken call does not pass as an encrypted one. `labctl scenario down` puts
+Cilium back to the lab's settings.
+
+---
+
+### Cluster Edge: Fixed Exit Address and BGP (`cluster-edge-routing`)
+
+**Category:** networking · **Network plugin:** Cilium
+
+Needs `PROFILE=kind`, `CNI_PROVIDER=cilium` and `AGENTS=2`.
+
+**What labctl stages:**
+- Two containers beside the cluster, on the nodes' Docker network: an FRR router
+  that learns routes over BGP only, and a partner API that lets in one address
+- Namespace `edge-shop`: `checkout`, which the partner refuses, and `catalog`, a
+  LoadBalancer Service without an address
+- The ConfigMap `network-brief` with every address and AS number you need
+
+**What you do:** send checkout's traffic to the partner out through one labelled
+node with a `CiliumEgressGatewayPolicy`, give catalog an address from the
+assigned pool, open a BGP session to the router and announce the address, and
+keep the caller's own address with `externalTrafficPolicy: Local`.
+
+**Checks (6):** Cilium and the shop are ready · the partner lets checkout in from
+the allowed address while it runs on another node, and still refuses catalog ·
+catalog has an address from the pool · the router has a BGP route to it, through
+the nodes that run catalog and no others · a request from the router reaches
+catalog with the router's own address.
+
+`labctl scenario down` removes the two containers, the node label and the Cilium
+objects labelled `app.kubernetes.io/part-of=cluster-edge-routing`.
+
+---
+
+### Share Services Between Two Clusters (`service-across-clusters`)
+
+**Category:** networking · **Network plugin:** Cilium
+
+Needs `PROFILE=kind` and `CNI_PROVIDER=cilium`. The second cluster takes about
+1.5 GB of its own.
+
+**What labctl stages:** a second kind cluster, `<your cluster>-west`, with its
+own Cilium, pod range and cluster ID, and namespace `mesh-shop` in both. Here
+`stock` is a Service without a pod and `catalog` runs; the west cluster runs
+both. The west cluster's kubeconfig is in the lab's state directory.
+
+**What you do:** connect your Cilium release to the west one, share `stock` so
+that its name here reaches the pod there, share `catalog`, and keep its traffic
+local until the local pod is gone.
+
+**Checks (4):** Cilium is ready · each cluster's agents report the other one as
+ready · stock answers here from the west cluster's pod · catalog answers only from
+home, with the west pod standing by as a backend.
+
+`labctl scenario down` deletes the west cluster and disconnects yours.
 
 ---
 

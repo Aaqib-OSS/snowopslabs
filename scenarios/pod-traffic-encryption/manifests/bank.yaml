@@ -1,0 +1,198 @@
+# Two calls that cross from one node to another every second, each carrying a
+# marker you can look for on the wire: teller to ledger between pods, and
+# backup-agent to vault between host-network pods, which use the nodes' own IPs.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: enc-bank
+  labels:
+    app.kubernetes.io/part-of: pod-traffic-encryption
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ledger
+  namespace: enc-bank
+spec:
+  selector:
+    matchLabels:
+      app: ledger
+  template:
+    metadata:
+      labels:
+        app: ledger
+        side: server
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: api
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          args: [netexec, --http-port=8080, --udp-port=-1]
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /hostname
+              port: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ledger
+  namespace: enc-bank
+spec:
+  selector:
+    app: ledger
+  ports:
+    - port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vault
+  namespace: enc-bank
+spec:
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: vault
+  template:
+    metadata:
+      labels:
+        app: vault
+        side: server
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      terminationGracePeriodSeconds: 1
+      # Beside ledger, so both calls cross between the same two nodes.
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app: ledger
+      containers:
+        - name: api
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          args: [netexec, --http-port=18080, --udp-port=-1]
+          ports:
+            - containerPort: 18080
+          readinessProbe:
+            httpGet:
+              path: /hostname
+              port: 18080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vault
+  namespace: enc-bank
+spec:
+  clusterIP: None
+  selector:
+    app: vault
+  ports:
+    - port: 18080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: teller
+  namespace: enc-bank
+spec:
+  selector:
+    matchLabels:
+      app: teller
+  template:
+    metadata:
+      labels:
+        app: teller
+    spec:
+      terminationGracePeriodSeconds: 1
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  side: server
+      containers:
+        - name: client
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          command: [sh, -c]
+          args:
+            - |
+              while true; do
+                code=$(curl -s -m 2 -o /dev/null -w '%{http_code}' -H 'X-Account: POD-SECRET-4417' http://ledger:8080/hostname)
+                echo "$(date -u +%T) ledger -> $code"
+                sleep 1
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backup-agent
+  namespace: enc-bank
+spec:
+  selector:
+    matchLabels:
+      app: backup-agent
+  template:
+    metadata:
+      labels:
+        app: backup-agent
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      terminationGracePeriodSeconds: 1
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  side: server
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app: teller
+      containers:
+        - name: client
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          command: [sh, -c]
+          args:
+            - |
+              while true; do
+                code=$(curl -s -m 2 -o /dev/null -w '%{http_code}' -H 'X-Backup: NODE-SECRET-9031' http://vault.enc-bank.svc.cluster.local:18080/hostname)
+                echo "$(date -u +%T) vault -> $code"
+                sleep 1
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi

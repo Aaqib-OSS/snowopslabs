@@ -1,0 +1,150 @@
+apiVersion: scenario.snowops.net/v2
+name: cluster-edge-routing
+displayName: "Cluster Edge: Fixed Exit Address and BGP"
+description: "Connect a cluster to a network that has rules of its own. A partner outside the cluster lets in one source address, and a router outside it learns routes over BGP only. You send one app's traffic out through a fixed node with a Cilium egress gateway, give another app an external address, announce it to the router, and keep the caller's address on every request. A real FRR router and the partner's allow list decide whether it worked."
+category: networking
+track: kubernetes
+level: advanced
+minutes: 60
+prerequisites:
+  platform:
+    - network/cilium
+  apps: []
+# Memory for this scenario's own workloads: two small pods, and the router and
+# partner containers beside the cluster.
+requirements:
+  memory: 150Mi
+  agents: 2
+runtimes:
+  - kind
+
+objectives:
+  - "Find which address the partner sees now, and why the node a pod lands on decides it"
+  - "Route one app's traffic to one destination through a chosen node with a CiliumEgressGatewayPolicy"
+  - "Give a LoadBalancer Service an address from a pool, and announce it to an outside router over BGP"
+  - "Keep the caller's own address with externalTrafficPolicy: Local, and see the router drop the nodes that have no pod"
+
+stages:
+  - name: shop
+    description: checkout, which calls the partner every two seconds, and catalog behind a LoadBalancer Service with no address
+    components:
+      - name: shop
+        type: manifest
+        path: manifests/shop.yaml
+  - name: outside
+    description: An FRR router and the partner's API as containers next to the cluster, and the ConfigMap network-brief with their addresses
+    components:
+      - name: edge
+        type: script
+        script: scripts/stage-edge.sh
+        uninstallScript: scripts/unstage-edge.sh
+
+checks:
+  - name: cilium-ready
+    type: kubectl
+    resource: daemonset/cilium
+    namespace: kube-system
+    jsonpath: "{.status.numberReady}"
+    operator: ">="
+    value: "1"
+    remediation: "This drill needs a cluster whose network plugin is Cilium, chosen when the cluster is built. Set PROFILE=kind, CNI_PROVIDER=cilium and AGENTS=2 in .env, then: labctl reset --rebuild"
+
+  - name: shop-ready
+    type: kubectl
+    resource: deployment/catalog
+    namespace: edge-shop
+    jsonpath: "{.status.readyReplicas}"
+    operator: ">="
+    value: "1"
+    remediation: "The catalog pod is still starting. Look: kubectl -n edge-shop get pods -o wide"
+
+  - name: partner-lets-checkout-in
+    type: script
+    script: checks/partner-lets-checkout-in.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Label the node whose address the partner allows, then send checkout's traffic to the partner through it: snippet 1, with the partner's address from network-brief."
+
+  - name: catalog-has-address
+    type: kubectl
+    resource: service/catalog
+    namespace: edge-shop
+    jsonpath: "{.status.loadBalancer.ingress[0].ip}"
+    operator: contains
+    value: "192.0.2."
+    pending: true
+    remediation: "The Service waits for an address. Give Cilium the pool the network team assigned: labctl scenario render cluster-edge-routing manifests/address-pool.yaml | kubectl apply -f -"
+
+  - name: router-learned-service
+    type: script
+    script: checks/router-learned-service.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Set up the BGP session and announce the Service (snippet 3). If the router lists more nodes than run catalog, set externalTrafficPolicy: Local."
+
+  - name: customer-address-kept
+    type: script
+    script: checks/customer-address-kept.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Keep the caller's address: kubectl -n edge-shop patch svc catalog -p '{\"spec\":{\"externalTrafficPolicy\":\"Local\"}}' && sleep 5 && docker exec $(kubectl -n edge-shop get cm network-brief -o jsonpath='{.data.router-container}') vtysh -c 'show ip route bgp'"
+
+references:
+  - label: "Cilium - Egress gateway"
+    url: "https://docs.cilium.io/en/stable/network/egress-gateway/egress-gateway/"
+    note: "The policy's selectors, and what happens to the traffic when no gateway node matches."
+  - label: "Cilium - BGP control plane resources"
+    url: "https://docs.cilium.io/en/stable/network/bgp-control-plane/bgp-control-plane-v2/"
+    note: "Cluster config, peer config and advertisement, and how the labels join them."
+  - label: "Cilium - LoadBalancer IP address management"
+    url: "https://docs.cilium.io/en/stable/network/lb-ipam/"
+    note: "Pools, and how a Service asks for one address in particular."
+  - label: "Kubernetes - External traffic policy"
+    url: "https://kubernetes.io/docs/tasks/access-application-cluster/create-external-load-balancer/#preserving-the-client-source-ip"
+    note: "What Local keeps, and what it costs in balance between nodes."
+
+snippets:
+  - label: "1. One app out through one node"
+    description: "The selector picks the pods and destinationCIDRs the traffic. The node comes from a label you put on it. Replace <partner-ip> with the value in network-brief."
+    path: manifests/egress-gateway.yaml
+    exercise: true
+  - label: "2. A pool of external addresses"
+    description: "The range the network team gave the cluster. Cilium takes an address from it for every Service of type LoadBalancer."
+    path: manifests/address-pool.yaml
+    exercise: true
+  - label: "3. The BGP session and what is announced on it"
+    description: "Three objects joined by name and label: the cluster config dials the router, the peer config picks advertisements by label, and the advertisement picks Services by label. Replace <router-ip>."
+    path: manifests/bgp.yaml
+    exercise: true
+
+explore:
+  commands:
+    - label: "1. Read what the network team tells you"
+      command: "kubectl -n edge-shop get configmap network-brief -o jsonpath='{.data}' | tr ',' '\\n'"
+    - label: "2. See the partner refuse checkout, and the address it saw"
+      command: "kubectl -n edge-shop logs deploy/checkout --tail=3 && kubectl get nodes -o wide"
+    - label: "3. Label the node the partner allows as the way out"
+      command: "kubectl label node $(kubectl get nodes -o wide --no-headers | grep -w $(kubectl -n edge-shop get cm network-brief -o jsonpath='{.data.partner-allows}') | cut -d' ' -f1) snowops.net/egress=true"
+    - label: "4. Send checkout's traffic to the partner through it (snippet 1)"
+      command: "labctl scenario render cluster-edge-routing manifests/egress-gateway.yaml | sed \"s/<partner-ip>/$(kubectl -n edge-shop get cm network-brief -o jsonpath='{.data.partner-ip}')/\" | kubectl apply -f - && sleep 8 && kubectl -n edge-shop logs deploy/checkout --tail=2"
+    - label: "5. Give catalog an external address (snippet 2)"
+      command: "labctl scenario render cluster-edge-routing manifests/address-pool.yaml | kubectl apply -f - && sleep 3 && kubectl -n edge-shop get svc catalog"
+    - label: "6. Ask for it from the router, which has no route to it yet"
+      command: "docker exec $(kubectl -n edge-shop get cm network-brief -o jsonpath='{.data.router-container}') wget -T 3 -O - http://$(kubectl -n edge-shop get svc catalog -o jsonpath='{.status.loadBalancer.ingress[0].ip}')/clientip"
+    - label: "7. Open the BGP session and announce the Service (snippet 3)"
+      command: "labctl scenario render cluster-edge-routing manifests/bgp.yaml | sed \"s/<router-ip>/$(kubectl -n edge-shop get cm network-brief -o jsonpath='{.data.router-ip}')/\" | kubectl apply -f -"
+    - label: "8. Give the session ten seconds, read it and the routes on the router, then run command 6 again"
+      command: "sleep 10; docker exec $(kubectl -n edge-shop get cm network-brief -o jsonpath='{.data.router-container}') vtysh -c 'show bgp summary' -c 'show ip route bgp'"
+    - label: "9. Keep the caller's address and look at the routes, then run command 6 again: the answer names the router"
+      command: "kubectl -n edge-shop patch svc catalog -p '{\"spec\":{\"externalTrafficPolicy\":\"Local\"}}' && sleep 5 && docker exec $(kubectl -n edge-shop get cm network-brief -o jsonpath='{.data.router-container}') vtysh -c 'show ip route bgp'"
+    - label: "10. Grade it"
+      command: "labctl scenario verify cluster-edge-routing"
+  tips:
+    - "Runs on a lab built with Cilium, because a cluster's network plugin cannot be swapped later: set PROFILE=kind, CNI_PROVIDER=cilium and AGENTS=2 in .env, then 'labctl reset --rebuild'. That replaces the lab you have now."
+    - "Traffic that leaves the cluster carries the address of the node the pod runs on. An allow list with one address works until the pod moves, so the way out has to be fixed, not the pod."
+    - "Label the gateway node before you apply the policy. A policy whose nodeSelector matches nothing does not fall back to the old way out: Cilium drops the traffic."
+    - "Keep destinationCIDRs narrow. With 0.0.0.0/0 every call checkout makes to the outside takes a detour through one node, and that node becomes something you can lose."
+    - "An external address and a route to it are two things. After the pool, kubectl shows the address and nobody can reach it. The BGP announcement tells the network where it is."
+    - "Every node announces the Service at first, and the router spreads traffic over all of them. A node without a catalog pod passes the request on and puts its own address on it, so the app loses the caller's."
+    - "With externalTrafficPolicy: Local only nodes with a ready pod announce the address. Watch the router's routes shrink when you set it, and grow when you scale catalog."
+    - "Tear down with 'labctl scenario down cluster-edge-routing': the containers, the node label and every object labelled app.kubernetes.io/part-of=cluster-edge-routing go."

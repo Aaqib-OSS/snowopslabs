@@ -1,0 +1,15 @@
+# Your side of the connection: an API server that shows this cluster's
+# Services to the other one, and the address of theirs. Both clusters already
+# trust the same certificate authority, so no keys are exchanged here.
+clustermesh:
+  useAPIServer: true
+  apiserver:
+    service:
+      type: NodePort
+      nodePort: 32379
+  config:
+    enabled: true
+    clusters:
+      west:
+        ips: ["<west-ip>"]
+        port: 32379

@@ -1,0 +1,29 @@
+{
+  "vars": {
+    "DomainSuffix": "snowops.localhost",
+    "IngressClass": "traefik",
+    "IngressURLSuffix": "snowops.localhost",
+    "LokiRetentionPeriod": "168h",
+    "MonitoringNamespace": "monitoring",
+    "SinceActivation": "1m",
+    "WorkloadMetric": "http_server_request_duration_seconds",
+    "WorkloadName": "go-api",
+    "WorkloadNamespace": "go-api",
+    "WorkloadPort": "8080",
+    "WorkloadService": "go-api.go-api.svc.cluster.local"
+  },
+  "prometheusURL": "http://prometheus.snowops.localhost",
+  "kubectl": {
+    "get daemonset/cilium --namespace kube-system -o jsonpath={.status.numberReady}": {
+      "out": "3"
+    },
+    "get deployment/ledger --namespace enc-bank -o jsonpath={.status.readyReplicas}": {
+      "out": "1"
+    }
+  },
+  "http": {},
+  "results": {
+    "cilium-ready": true,
+    "ledger-ready": true
+  }
+}

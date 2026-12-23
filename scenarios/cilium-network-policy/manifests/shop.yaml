@@ -1,0 +1,195 @@
+# The shop: orders serves customers on 8080 and its stock feed on 9090.
+# storefront and stock-sync call it every second or two and log each answer.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: np-shop
+  labels:
+    app.kubernetes.io/part-of: cilium-network-policy
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders
+  namespace: np-shop
+spec:
+  selector:
+    matchLabels:
+      app: orders
+  template:
+    metadata:
+      labels:
+        app: orders
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: api
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          args: [netexec, --http-port=8080, --udp-port=-1]
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /hostname
+              port: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+        - name: stock-feed
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          args: [netexec, --http-port=9090, --udp-port=-1]
+          ports:
+            - containerPort: 9090
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: orders
+  namespace: np-shop
+spec:
+  selector:
+    app: orders
+  ports:
+    - name: api
+      port: 8080
+    - name: stock-feed
+      port: 9090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: storefront
+  namespace: np-shop
+spec:
+  selector:
+    matchLabels:
+      app: storefront
+  template:
+    metadata:
+      labels:
+        app: storefront
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: client
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          command: [sh, -c]
+          args:
+            - |
+              while true; do
+                code=$(curl -s -m 2 -o /dev/null -w '%{http_code}' http://orders:8080/orders)
+                echo "$(date -u +%T) GET /orders -> $code"
+                sleep 1
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stock-sync
+  namespace: np-shop
+spec:
+  selector:
+    matchLabels:
+      app: stock-sync
+  template:
+    metadata:
+      labels:
+        app: stock-sync
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: client
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          command: [sh, -c]
+          args:
+            - |
+              while true; do
+                code=$(curl -s -m 2 -o /dev/null -w '%{http_code}' http://orders:9090/stock)
+                echo "$(date -u +%T) sync -> $code"
+                sleep 2
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+---
+# Another team's namespace. Its crawler calls the shop's API, and its web
+# server is somewhere a compromised shop pod could send data to.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: np-other
+  labels:
+    app.kubernetes.io/part-of: cilium-network-policy
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crawler
+  namespace: np-other
+spec:
+  selector:
+    matchLabels:
+      app: crawler
+  template:
+    metadata:
+      labels:
+        app: crawler
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: client
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          command: [sh, -c]
+          args:
+            - |
+              while true; do
+                code=$(curl -s -m 2 -o /dev/null -w '%{http_code}' http://orders.np-shop:8080/orders)
+                echo "$(date -u +%T) crawl -> $code"
+                sleep 5
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+        - name: web
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          args: [netexec, --http-port=8080, --udp-port=-1]
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: np-other
+spec:
+  selector:
+    app: crawler
+  ports:
+    - port: 8080

@@ -1,0 +1,100 @@
+# A two-replica web app, one per worker, and a client. All of them stay Pending
+# until the cluster has a network plugin.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: net-lab
+  labels:
+    app.kubernetes.io/part-of: cni-from-scratch
+---
+# What the network team has decided for this cluster.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: network-brief
+  namespace: net-lab
+data:
+  plugin: "Cilium from the Helm charts at https://helm.cilium.io as release cilium in kube-system"
+  pod-range: "10.60.0.0/16"
+  addresses-per-node: "a /25 block of that range"
+  services: "answered by Cilium; kube-proxy and its iptables rules are to go"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: net-lab
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      terminationGracePeriodSeconds: 1
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: web
+      containers:
+        - name: web
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          args: [netexec, --http-port=8080, --udp-port=-1]
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /hostname
+              port: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: net-lab
+spec:
+  type: NodePort
+  selector:
+    app: web
+  ports:
+    - port: 80
+      targetPort: 8080
+      nodePort: 30060
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: client
+  namespace: net-lab
+spec:
+  selector:
+    matchLabels:
+      app: client
+  template:
+    metadata:
+      labels:
+        app: client
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: shell
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          args: [pause]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi

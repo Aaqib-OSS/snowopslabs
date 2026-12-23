@@ -1,0 +1,17 @@
+# Cilium for the cluster in network-brief. k8sServiceHost and k8sServicePort
+# are the API server's own address: with no kube-proxy, nothing answers on the
+# kubernetes Service until Cilium runs.
+k8sServiceHost: <api-server-host>
+k8sServicePort: "6443"
+kubeProxyReplacement: true
+
+# Cilium's operator hands each node a block out of this range.
+ipam:
+  mode: cluster-pool
+  operator:
+    clusterPoolIPv4PodCIDRList: ["10.60.0.0/16"]
+    clusterPoolIPv4MaskSize: 25
+
+# One replica is enough for a lab.
+operator:
+  replicas: 1

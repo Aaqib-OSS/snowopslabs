@@ -1,0 +1,151 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "links": [],
+  "schemaVersion": 39,
+  "tags": [
+    "cilium",
+    "hubble",
+    "network-policy"
+  ],
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "title": "Network Policy with Cilium",
+  "uid": "cilium-network-policy",
+  "panels": [
+    {
+      "title": "Refused by policy, per second",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum by (source_workload, destination_workload) (rate(hubble_drop_total{reason=\"POLICY_DENIED\",destination_workload=\"orders\"}[1m]))",
+          "legendFormat": "{{source_workload}} to {{destination_workload}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "pps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "description": "Packets Cilium dropped because no rule allows them, by who sent them and to whom. After the default deny, one line is a client the shop needs."
+    },
+    {
+      "title": "Connections allowed to orders, per second",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum by (source_workload) (rate(hubble_flows_processed_total{type=\"PolicyVerdict\",verdict=~\"FORWARDED|REDIRECTED\",destination_workload=\"orders\"}[1m]))",
+          "legendFormat": "{{source_workload}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "description": "Policy decisions that let a new connection in. The storefront and the stock sync should be the only two lines once you are done."
+    },
+    {
+      "title": "HTTP answers on the orders API, per second",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum by (method, status) (rate(hubble_http_requests_total{destination_workload=\"orders\"}[1m]))",
+          "legendFormat": "{{method}} {{status}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "description": "Only a port with an http rule goes through the proxy that counts these, so the panel is empty until you write one. 403 is a request no rule matched."
+    },
+    {
+      "title": "DNS queries, per second",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum by (qtypes) (rate(hubble_dns_queries_total[1m]))",
+          "legendFormat": "{{qtypes}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "description": "Lookups seen by the DNS rule in the default deny. Zero while the clients are failing means the policy forgot port 53."
+    }
+  ]
+}

@@ -1,0 +1,130 @@
+apiVersion: scenario.snowops.net/v2
+name: pod-traffic-encryption
+displayName: "Encrypt Pod and Node Traffic"
+description: "Read a secret off the network, then make it unreadable. Two clients send a marked header to another node every second. You capture the wire with tcpdump and find both headers in clear text, turn on WireGuard in Cilium for pod traffic, see that host-network pods are still exposed, and close that gap too. The checks run their own capture, so they pass only when the packets on the wire are encrypted."
+category: networking
+track: kubernetes
+level: intermediate
+minutes: 35
+prerequisites:
+  platform:
+    - network/cilium
+  apps: []
+# Memory for this scenario's own workloads: four small agnhost pods and the
+# tcpdump pod a check starts.
+requirements:
+  memory: 150Mi
+  agents: 2
+runtimes:
+  - kind
+
+objectives:
+  - "Capture traffic between two nodes with tcpdump and read an HTTP header out of it"
+  - "Turn on WireGuard in the running Cilium release without breaking the calls that cross nodes"
+  - "Tell pod encryption from node encryption, and find the traffic the first one leaves in the clear"
+  - "Prove the result from the wire and from the agents, not from a Helm value"
+
+stages:
+  - name: plaintext
+    description: Cilium without encryption, and two calls that cross between the worker nodes every second
+    components:
+      - name: cilium-plaintext
+        type: script
+        script: scripts/restore-plaintext.sh
+        uninstallScript: scripts/restore-plaintext.sh
+      - name: bank
+        type: manifest
+        path: manifests/bank.yaml
+      - name: pods-ready
+        type: script
+        script: scripts/wait-ready.sh
+
+checks:
+  - name: cilium-ready
+    type: kubectl
+    resource: daemonset/cilium
+    namespace: kube-system
+    jsonpath: "{.status.numberReady}"
+    operator: ">="
+    value: "1"
+    remediation: "This drill needs a cluster whose network plugin is Cilium, chosen when the cluster is built. Set PROFILE=kind, CNI_PROVIDER=cilium and AGENTS=2 in .env, then: labctl reset --rebuild"
+
+  - name: ledger-ready
+    type: kubectl
+    resource: deployment/ledger
+    namespace: enc-bank
+    jsonpath: "{.status.readyReplicas}"
+    operator: ">="
+    value: "1"
+    remediation: "The ledger pod is still starting. Look: kubectl -n enc-bank get pods -o wide"
+
+  - name: pod-traffic-encrypted
+    type: script
+    script: checks/pod-traffic-encrypted.sh
+    timeoutSeconds: 120
+    pending: true
+    remediation: "Turn on WireGuard for the running release and wait for the agents: command 3 below, or snippet 1 as a values file."
+
+  - name: every-node-has-peers
+    type: script
+    script: checks/every-node-has-peers.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Ask each agent what it encrypts and with whom: kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg encrypt status"
+
+  - name: node-traffic-encrypted
+    type: script
+    script: checks/node-traffic-encrypted.sh
+    timeoutSeconds: 120
+    pending: true
+    remediation: "Host-network pods use the node's address, which pod encryption leaves alone. Add encryption.nodeEncryption=true to the same release: command 6."
+
+references:
+  - label: "Cilium - WireGuard transparent encryption"
+    url: "https://docs.cilium.io/en/stable/security/network/encryption-wireguard/"
+    note: "What is encrypted, what is not, and the table of cases with node encryption on."
+  - label: "Kubernetes - Debugging nodes with kubectl"
+    url: "https://kubernetes.io/docs/tasks/debug/debug-cluster/kubectl-node-debug/"
+    note: "How kubectl debug node gives you a shell in the node's network."
+  - label: "tcpdump - manual"
+    url: "https://www.tcpdump.org/manpages/tcpdump.1.html"
+    note: "-A prints the payload as text, -i picks the interface, -n skips name lookups."
+
+snippets:
+  - label: "1. Encryption settings as Helm values"
+    description: "The same change as command 3, as a file for a release kept in Git. WireGuard needs no secret: every agent makes its own keys."
+    path: manifests/encryption-values.yaml
+    exercise: true
+    apply: "helm upgrade cilium ... --reuse-values -f -   (command 3 in full)"
+  - label: "2. Pod traffic and node traffic"
+    description: "Which address a packet carries decides which switch covers it."
+    yaml: |
+      # pod IP  -> pod IP on another node:    encryption.enabled=true
+      # node IP -> node IP (host network):    encryption.nodeEncryption=true as well
+      # pod IP  -> outside the cluster:       never; use TLS
+
+explore:
+  commands:
+    - label: "1. See which nodes the calls cross between"
+      command: "kubectl -n enc-bank get pods -o wide"
+    - label: "2. Read both headers off the wire on the teller's node, for ten seconds"
+      command: "kubectl debug node/$(kubectl -n enc-bank get pod -l app=teller -o jsonpath='{.items[0].spec.nodeName}') -n enc-bank -i -q --image=nicolaka/netshoot:v0.13 --profile=netadmin -- sh -c \"timeout 10 tcpdump -i eth0 -n -A 2>/dev/null | grep -aoE 'X-(Account|Backup): [A-Z0-9-]+' | sort | uniq -c\""
+    - label: "3. Turn on WireGuard for pod traffic, keeping every other setting"
+      command: "helm upgrade cilium cilium --repo https://helm.cilium.io --version $(sed -n 's/^CILIUM_CHART_VERSION=//p' {{.ProjectRoot}}/config/versions.env) -n kube-system --reuse-values --set encryption.enabled=true --set encryption.type=wireguard && kubectl -n kube-system rollout status ds/cilium"
+    - label: "4. Ask an agent what it encrypts, and count its peers"
+      command: "kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg encrypt status"
+    - label: "5. See what the wire carries now: WireGuard is UDP port 51871 (run command 2 again as well)"
+      command: "kubectl debug node/$(kubectl -n enc-bank get pod -l app=teller -o jsonpath='{.items[0].spec.nodeName}') -n enc-bank -i -q --image=nicolaka/netshoot:v0.13 --profile=netadmin -- timeout 5 tcpdump -i eth0 -n -c 5 udp port 51871"
+    - label: "6. Encrypt traffic between the nodes themselves too"
+      command: "helm upgrade cilium cilium --repo https://helm.cilium.io --version $(sed -n 's/^CILIUM_CHART_VERSION=//p' {{.ProjectRoot}}/config/versions.env) -n kube-system --reuse-values --set encryption.nodeEncryption=true && kubectl -n kube-system rollout status ds/cilium"
+    - label: "7. Grade it: the checks capture the wire again"
+      command: "labctl scenario verify pod-traffic-encryption"
+  tips:
+    - "Runs on a lab built with Cilium, because a cluster's network plugin cannot be swapped later: set PROFILE=kind, CNI_PROVIDER=cilium and AGENTS=2 in .env, then 'labctl reset --rebuild'. That replaces the lab you have now."
+    - "Start with the capture. Everything after it is judged by the same command, so you know what clear text looks like before you hide it."
+    - "Before you turn encryption on, pod traffic between nodes is wrapped in VXLAN (UDP 8472). A tunnel is not encryption: the header is still there to read."
+    - "Traffic between two pods on the same node never reaches eth0, so WireGuard does not touch it. The lab keeps each client and its server on different nodes for that reason."
+    - "--reuse-values keeps the settings the release already has. Without it, helm goes back to the chart's defaults and you lose the kube-proxy replacement on the way."
+    - "After command 3 the backup header is still readable. The backup agent runs on the host network, so its packets carry the node's address, and pod encryption covers pod addresses only."
+    - "Cilium leaves control-plane nodes out of node encryption by default, so a node that cannot decrypt cannot be cut off from the API server. Both workers here are covered."
+    - "Tear down with 'labctl scenario down pod-traffic-encryption'. It removes the bank and puts Cilium back to the lab's own settings, without encryption."
