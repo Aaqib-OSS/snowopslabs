@@ -1,0 +1,193 @@
+# The company's own DNS server outside the cluster's DNS, an orders service
+# that moved to a new name, and two clients that look names up.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dns-lab
+  labels:
+    app.kubernetes.io/part-of: cluster-dns-routing
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: corp-dns
+  namespace: dns-lab
+data:
+  Corefile: |
+    corp.internal:53 {
+        log
+        hosts {
+            10.99.0.10 ledger.corp.internal
+            10.99.0.11 hr.corp.internal
+        }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: corp-dns
+  namespace: dns-lab
+spec:
+  selector:
+    matchLabels:
+      app: corp-dns
+  template:
+    metadata:
+      labels:
+        app: corp-dns
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: coredns
+          image: registry.k8s.io/coredns/coredns:v1.14.6
+          args: [-conf, /etc/coredns/Corefile]
+          ports:
+            - containerPort: 53
+              protocol: UDP
+            - containerPort: 53
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: 53
+          volumeMounts:
+            - name: config
+              mountPath: /etc/coredns
+          resources:
+            requests:
+              cpu: 10m
+              memory: 24Mi
+            limits:
+              memory: 96Mi
+      volumes:
+        - name: config
+          configMap:
+            name: corp-dns
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: corp-dns
+  namespace: dns-lab
+spec:
+  selector:
+    app: corp-dns
+  ports:
+    - name: dns
+      port: 53
+      protocol: UDP
+    - name: dns-tcp
+      port: 53
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders
+  namespace: dns-lab
+spec:
+  selector:
+    matchLabels:
+      app: orders
+  template:
+    metadata:
+      labels:
+        app: orders
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: api
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          args: [netexec, --http-port=8080, --udp-port=-1]
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /hostname
+              port: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: orders
+  namespace: dns-lab
+spec:
+  selector:
+    app: orders
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+# Calls the ledger by its company name and orders by the name it had before
+# the move, which is compiled into the app.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: billing
+  namespace: dns-lab
+spec:
+  selector:
+    matchLabels:
+      app: billing
+  template:
+    metadata:
+      labels:
+        app: billing
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: client
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          command: [sh, -c]
+          args:
+            - |
+              while true; do
+                ledger=$(dig +short +time=1 +tries=1 ledger.corp.internal | head -1)
+                orders=$(curl -s -m 2 -o /dev/null -w '%{http_code}' http://orders.shop.legacy/hostname)
+                echo "$(date -u +%T) ledger.corp.internal -> ${ledger:-not found}   orders.shop.legacy -> $orders"
+                sleep 5
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+---
+# Looks up an outside name over and over, the way a busy API client does.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: exporter
+  namespace: dns-lab
+spec:
+  selector:
+    matchLabels:
+      app: exporter
+  template:
+    metadata:
+      labels:
+        app: exporter
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: client
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          command: [sh, -c]
+          args:
+            - |
+              while true; do
+                curl -s -m 3 -o /dev/null http://hr.corp.internal/
+                sleep 10
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi

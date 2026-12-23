@@ -41,6 +41,9 @@ is on 8080, and on WSL or in Codespaces a browser may need more:
 | `pod-traffic-encryption` | Networking | intermediate | 35m | Read a secret off the wire with tcpdump, then encrypt pod and node traffic with WireGuard and look again | 4.0 GB |
 | `cluster-edge-routing` | Networking | advanced | 60m | Leave the cluster from one fixed address, and announce a Service to an outside router over BGP with the caller's address kept | 4.0 GB |
 | `service-across-clusters` | Networking | advanced | 50m | Join a second Cilium cluster, share Services between the two, keep traffic at home and watch it fail over | 4.6 GB |
+| `trace-dropped-packets` | Networking | advanced | 40m | Narrow a timeout down to one direction between nodes, capture the packet on both ends, and fix the rule that eats it at its source | 3.3 GB |
+| `cluster-dns-routing` | Networking | intermediate | 35m | Forward a zone from CoreDNS, keep an old name alive with a rewrite, and see what ndots costs | 2.5 GB |
+| `second-pod-network` | Networking | advanced | 35m | Give pods a second interface with Multus and macvlan, and keep DNS and the default route where they were | 3.3 GB |
 | `security-compliance` | Security | advanced | 60m | Take Kyverno policies from Audit to Enforce and issue a certificate with cert-manager | 3.1 GB |
 | `secrets-management` | Security | intermediate | 35m | Rotate a Vault secret into a running pod through External Secrets, with no restart | 2.7 GB |
 | `supply-chain-security` | Security | advanced | 50m | Scan an image with Trivy, sign it with cosign, and admit only signed images with Kyverno | 2.7 GB |
@@ -788,6 +791,74 @@ ready · stock answers here from the west cluster's pod · catalog answers only 
 home, with the west pod standing by as a backend.
 
 `labctl scenario down` deletes the west cluster and disconnects yours.
+
+---
+
+### Trace a Dropped Packet (`trace-dropped-packets`)
+
+**Category:** networking · **Runtime:** kind with its own network plugin
+
+Needs `PROFILE=kind` and `AGENTS=2`.
+
+**What labctl stages:** namespace `trace-lab` with a ledger pod and a till that
+calls it on each worker, and an agent on every node, installed by another team.
+Half of one till's calls time out, while every pod is Ready and no NetworkPolicy
+exists.
+
+**What you do:** call the pods by address to find the one direction that fails,
+capture the packet on both nodes with `kubectl debug`, find the firewall rule by
+its counter and the agent that keeps writing it, and correct the agent's
+configuration.
+
+**Checks (3):** both ledgers are ready · every till reaches every ledger, on new
+connections · an address outside the pod network is still refused, so removing
+the agent or its rule does not pass.
+
+`labctl scenario down` stops the agent and takes its chain off the nodes.
+
+---
+
+### Teach Cluster DNS New Names (`cluster-dns-routing`)
+
+**Category:** networking · **Runtime:** kind, whose CoreDNS configuration is a
+ConfigMap you own (`PROFILE=kind`)
+
+**What labctl stages:** namespace `dns-lab` with a DNS server that owns
+`corp.internal`, the `orders` service, `billing`, which looks up a company name
+and calls orders by its old one, and `exporter`, which looks up outside names all
+day. The original CoreDNS configuration is kept in the namespace.
+
+**What you do:** add a server block to CoreDNS that forwards `corp.internal`,
+rewrite `orders.shop.legacy` to the Service it became, and lower `ndots` for the
+exporter.
+
+**Checks (4):** every CoreDNS pod still answers for the cluster's own names ·
+every one of them forwards the company zone, proven with a name made up for the
+check that the company's server must see · the old name reaches orders, and no
+other name under it does · the exporter's resolver has `ndots` 2 or less and
+still finds Services by short name.
+
+`labctl scenario down` puts the original configuration back and restarts CoreDNS.
+
+---
+
+### Give Pods a Second Network (`second-pod-network`)
+
+**Category:** networking · **Runtime:** kind with its own network plugin
+
+Needs `PROFILE=kind` and `AGENTS=2`. It stops on a cluster built with Cilium,
+which removes other plugins' configuration from the nodes.
+
+**What labctl stages:** Multus and the macvlan plugin on every node, a store that
+listens on `10.50.0.10` only, a backup client on another node, and the
+ConfigMap `network-brief` in namespace `storage-lab`.
+
+**What you do:** define the storage network as a NetworkAttachmentDefinition and
+attach both pods to it with the addresses from the brief.
+
+**Checks (4):** Multus runs on every node · both pods have their address on a
+second interface · the store answers the client from another node and sees its
+storage address · the default route and cluster DNS still use the pod network.
 
 ---
 

@@ -1,0 +1,123 @@
+apiVersion: scenario.snowops.net/v2
+name: trace-dropped-packets
+displayName: "Trace a Dropped Packet"
+description: "Half of one node's requests time out and nothing in Kubernetes says why: every pod is Ready, every endpoint is right and there is no NetworkPolicy. You narrow it down to one direction between nodes, capture the packet on both ends, find the firewall rule that eats it, and fix it where it comes from, because the rule returns if you only delete it."
+category: networking
+track: kubernetes
+level: advanced
+minutes: 40
+prerequisites:
+  platform: []
+  apps: []
+# Memory for this scenario's own workloads: three small pods on each of two
+# workers, and a debug pod while you look.
+requirements:
+  memory: 250Mi
+  agents: 2
+runtimes:
+  - kind
+
+objectives:
+  - "Turn 'some requests time out' into 'pods on this node cannot open connections to that one'"
+  - "Get a shell on a node with kubectl debug, and capture traffic there"
+  - "Tell a dropped packet from a refused or unanswered one by what each end sees"
+  - "Find the firewall rule with its packet counter, and what keeps writing it"
+  - "Fix the source without opening the port to everyone"
+
+stages:
+  - name: shop
+    description: A ledger pod and a till on every worker, where each till calls the ledger Service
+    components:
+      - name: shop
+        type: manifest
+        path: manifests/shop.yaml
+  - name: node-agent
+    description: An agent on each worker, installed by another team
+    components:
+      - name: node-agent
+        type: manifest
+        path: manifests/node-guard.yaml
+      - name: node-agent-config
+        type: script
+        script: scripts/stage-guard.sh
+        uninstallScript: scripts/unstage-guard.sh
+
+checks:
+  - name: ledger-ready
+    type: kubectl
+    resource: daemonset/ledger
+    namespace: trace-lab
+    jsonpath: "{.status.numberReady}"
+    operator: ">="
+    value: "2"
+    remediation: "The ledger pods must run on both workers: kubectl -n trace-lab get pods -o wide"
+
+  - name: every-node-reaches-every-node
+    type: script
+    script: checks/every-node-reaches-every-node.sh
+    timeoutSeconds: 120
+    pending: true
+    remediation: "Call each ledger pod by its own address from each till (command 2) to see which direction fails, then look at the node that should have received the packet (commands 4 and 5)."
+
+  - name: outsiders-still-refused
+    type: script
+    script: checks/outsiders-still-refused.sh
+    timeoutSeconds: 60
+    remediation: "The rule has a purpose, written on the DaemonSet that owns it. Put the agent back and correct its list of pod ranges instead."
+
+references:
+  - label: "Kubernetes - Debugging nodes with kubectl"
+    url: "https://kubernetes.io/docs/tasks/debug/debug-cluster/kubectl-node-debug/"
+    note: "The debug pod, its /host mount and the profiles that add privileges."
+  - label: "Kubernetes - Debug Services"
+    url: "https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/"
+    note: "The order to rule things out in: name, Service, endpoints, pod, then the node."
+  - label: "iptables(8)"
+    url: "https://man7.org/linux/man-pages/man8/iptables.8.html"
+    note: "-S prints rules as commands, -L -v -n adds the counters."
+
+snippets:
+  - label: "1. Every till against every ledger pod"
+    description: "Skips the Service, which picks a pod at random and hides the pattern."
+    yaml: |
+      kubectl -n trace-lab get pods -l app=till -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.nodeName}{"\n"}{end}' |
+      while read -r till node; do
+        for ip in $(kubectl -n trace-lab get pods -l app=ledger -o jsonpath='{.items[*].status.podIP}'); do
+          code=$(kubectl -n trace-lab exec "$till" -- curl -s -m 3 -o /dev/null -w '%{http_code}' "http://$ip:7400/hostname" </dev/null)
+          echo "$node -> $ip $code"
+        done
+      done
+  - label: "2. The fix"
+    description: "Not given: the agent's ConfigMap lists ranges, and the nodes have theirs in .spec.podCIDR. Ask which list needs no change when the next node joins."
+    yaml: |
+      # kubectl -n <the agent's namespace> edit configmap <its config>
+
+explore:
+  commands:
+    - label: "1. Read the symptom, node by node"
+      command: "kubectl -n trace-lab get pods -o wide; for p in $(kubectl -n trace-lab get pods -l app=till -o name); do echo \"$p\"; kubectl -n trace-lab logs $p --tail=6; done"
+    - label: "2. Rule out what Kubernetes knows about, then call the pods directly (snippet 1)"
+      command: "kubectl -n trace-lab get endpointslices,networkpolicies; kubectl get nodes -o custom-columns=NODE:.metadata.name,PODS:.spec.podCIDR,AGE:.metadata.creationTimestamp"
+    - label: "3. Capture on the node that sends: do the failing till's packets leave?"
+      command: "NODE=<the node whose till fails>; TILL=<that till's address>; kubectl debug node/$NODE -it -q --profile=sysadmin --image=nicolaka/netshoot:v0.13 -- timeout 15 tcpdump -ni eth0 \"tcp port 7400 and src host $TILL\""
+    - label: "4. Capture on the node that should receive, on every interface: how far do they get?"
+      command: "NODE=<the node it cannot reach>; TILL=<the failing till's address>; kubectl debug node/$NODE -it -q --profile=sysadmin --image=nicolaka/netshoot:v0.13 -- timeout 15 tcpdump -ni any \"tcp port 7400 and src host $TILL\""
+    - label: "5. Ask that node's firewall which rule is counting"
+      command: "NODE=<the node it cannot reach>; kubectl debug node/$NODE -it -q --profile=sysadmin --image=nicolaka/netshoot:v0.13 -- sh -c 'sleep 2; chroot /host iptables -L -v -n' | grep -B8 DROP"
+    - label: "6. Find who writes that chain, and why"
+      command: "kubectl get daemonsets -A -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,PURPOSE:.metadata.annotations.snowops\\.net/purpose'"
+    - label: "7. Read its configuration, and compare it with the nodes' pod ranges from command 2"
+      command: "NS=<the agent's namespace>; kubectl -n $NS describe configmaps"
+    - label: "8. After the fix, look at the tills again and grade it"
+      command: "kubectl -n trace-lab logs -l app=till --tail=3 --prefix; labctl scenario verify trace-dropped-packets"
+    - label: "9. Delete the debug pods you left behind"
+      command: "kubectl get pods --no-headers | awk '/^node-debugger-/ { print $1 }' | xargs -r kubectl delete pod"
+  tips:
+    - "Runs on a kind lab with two workers and kind's own network: set PROFILE=kind and AGENTS=2 in .env, leave CNI_PROVIDER unset, then 'labctl reset --rebuild'. That replaces the lab you have now."
+    - "A Service hides the pattern: with two pods behind it, one bad path looks like random failure. Call the pods by address and write down from which node to which."
+    - "000 after the full timeout means nobody answered. A closed port answers at once with a reset, so a slow failure points at a drop, not at the application."
+    - "Work outward from the pod: seen leaving on the sender's eth0, seen arriving on the receiver's eth0, never seen on the pod's own interface. The packet died inside the receiving node."
+    - "Only new connections fail here, and only one way. Replies belong to a connection the firewall already let through, which is why the other direction works."
+    - "Two reads of the counters a few seconds apart show which rule is dropping now. A rule with a large number that does not move is old news."
+    - "Deleting the rule fixes it for ten seconds. When something you removed comes back, look for its owner before you remove it again."
+    - "Tear down with 'labctl scenario down trace-dropped-packets'. It stops the agent and takes its chain off the nodes."

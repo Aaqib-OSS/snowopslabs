@@ -1,0 +1,84 @@
+# ledger on two workers, and a till on every worker that calls both ledger pods.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: trace-lab
+  labels:
+    app.kubernetes.io/part-of: trace-dropped-packets
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: ledger
+  namespace: trace-lab
+spec:
+  selector:
+    matchLabels:
+      app: ledger
+  template:
+    metadata:
+      labels:
+        app: ledger
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: ledger
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          args: [netexec, --http-port=7400, --udp-port=-1]
+          ports:
+            - containerPort: 7400
+          readinessProbe:
+            httpGet:
+              path: /hostname
+              port: 7400
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ledger
+  namespace: trace-lab
+spec:
+  selector:
+    app: ledger
+  ports:
+    - port: 7400
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: till
+  namespace: trace-lab
+spec:
+  selector:
+    matchLabels:
+      app: till
+  template:
+    metadata:
+      labels:
+        app: till
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: till
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          command:
+            - sh
+            - -c
+            - |
+              while true; do
+                code=$(curl -s -m 2 -o /dev/null -w '%{http_code}' http://ledger:7400/hostname)
+                echo "$(date +%T) ledger -> $code"
+                sleep 2
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi

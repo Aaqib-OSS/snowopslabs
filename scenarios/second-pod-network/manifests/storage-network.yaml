@@ -1,0 +1,18 @@
+# The storage network as Multus knows it: a macvlan interface on the node's
+# eth0, with the address the pod asks for. No gateway, so the pod's default
+# route stays on the pod network.
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: storage
+  namespace: storage-lab
+spec:
+  config: |
+    {
+      "cniVersion": "0.3.1",
+      "type": "macvlan",
+      "master": "eth0",
+      "mode": "bridge",
+      "capabilities": { "ips": true },
+      "ipam": { "type": "static" }
+    }

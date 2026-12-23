@@ -86,7 +86,10 @@ func TestVerifiedContentSet(t *testing.T) {
 		"cni-from-scratch":        true,
 		"pod-traffic-encryption":  true,
 		"cluster-edge-routing":    true,
+		"cluster-dns-routing":     true,
 		"service-across-clusters": true,
+		"trace-dropped-packets":   true,
+		"second-pod-network":      true,
 	}
 	verifiedScenarios := 0
 	for _, s := range c.Scenarios() {

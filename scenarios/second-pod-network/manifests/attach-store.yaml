@@ -1,0 +1,6 @@
+# Asks for a second interface with a fixed address on the network "storage".
+spec:
+  template:
+    metadata:
+      annotations:
+        k8s.v1.cni.cncf.io/networks: '[{"name": "storage", "ips": ["10.50.0.10/24"]}]'

@@ -1,0 +1,52 @@
+# The security team's agent: on every worker it keeps a firewall chain for the
+# ledger's port, and writes it again every ten seconds.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: node-guard
+  labels:
+    app.kubernetes.io/part-of: trace-dropped-packets
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: node-guard
+  namespace: node-guard
+  annotations:
+    snowops.net/purpose: "Only the cluster's pods may open connections to port 7400."
+spec:
+  selector:
+    matchLabels:
+      app: node-guard
+  template:
+    metadata:
+      labels:
+        app: node-guard
+    spec:
+      hostNetwork: true
+      hostPID: true
+      terminationGracePeriodSeconds: 5
+      containers:
+        - name: guard
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          command: [sh, /etc/node-guard/apply.sh]
+          securityContext:
+            privileged: true
+          volumeMounts:
+            - name: config
+              mountPath: /etc/node-guard
+            - name: host
+              mountPath: /host
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+      volumes:
+        - name: config
+          configMap:
+            name: node-guard
+        - name: host
+          hostPath:
+            path: /
