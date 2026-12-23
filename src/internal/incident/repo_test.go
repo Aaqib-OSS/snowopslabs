@@ -50,6 +50,7 @@ func fileExists(p string) bool {
 
 var shippedFaults = []string{
 	"bad-deploy-rollout",
+	"config-change-not-live",
 	"configmap-mount-shadows-dir",
 	"cpu-throttling",
 	"crashloop-bad-config",
@@ -61,12 +62,15 @@ var shippedFaults = []string{
 	"liveness-checks-dependency",
 	"liveness-probe-kill",
 	"missing-secret-key",
+	"namespace-stuck-terminating",
 	"network-blackhole",
+	"node-taint-not-tolerated",
 	"noisy-neighbor",
 	"oom-kill",
 	"pending-unschedulable",
 	"postgres-too-many-clients",
 	"probe-misconfigured",
+	"pvc-pending",
 	"rbac-forbidden-serviceaccount",
 	"service-selector-broken",
 	"stale-upstream-ip",
@@ -142,6 +146,10 @@ case "$*" in
   *"get deploy"*"containers[0].name}"*) printf 'app' ;;
   *"get pods"*"status.phase=Running"*) [ -z "${STUB_APP_POD-}" ] || printf '%s\n' "$STUB_APP_POD" ;;
   *" exec "*"ls -A /app"*) printf 'app\n' ;;
+  # pvc-pending needs a StorageClass the fix can use, and
+  # node-taint-not-tolerated a node to reserve and one to leave alone.
+  *"get storageclass"*) printf 'storageclass.storage.k8s.io/local-path\n' ;;
+  *"get nodes"*"unschedulable"*) printf 'node-1|True||true|\nnode-2|True|||\n' ;;
 esac
 exit 0
 `

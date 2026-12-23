@@ -70,8 +70,15 @@ you want it.
 | `oom-kill` | high | The app came up clean, served for a minute, then the restart count started climbing. Nothing was deployed. |
 | `cpu-throttling` | medium | p99 latency is in seconds while the median looks fine. No restarts, no errors, and the node is nearly idle. |
 | `pending-unschedulable` | medium | The app was scaled to 4 for a launch and READY has said 3/4 ever since, on mostly idle nodes. |
+| `node-taint-not-tolerated` | medium | A node was reserved for the app and today's release moves it there. The new pod is Pending while the reserved node has plenty of room. |
 | `noisy-neighbor` | low | The node the app runs on is out of CPU. Nothing you deployed changed, and the other nodes are idle. |
 | `postgres-too-many-clients` | high | go-api moved onto the lab's Postgres last week and has been healthy. After this morning's change a share of requests fail with a 500, some pods serve and others do not, and every pod is Ready. |
+
+### Storage
+
+| Incident | Severity | What you walk into |
+|---|---|---|
+| `pvc-pending` | medium | A release that adds a disk works in the cloud test cluster and never starts here. The new pod has no node, no logs and no restarts, and the nodes have plenty of room. |
 
 ### Config
 
@@ -83,6 +90,8 @@ you want it.
 | `webhook-cert-expired` | high | A routine release is stuck. The old pod keeps serving, but no new pod ever appears: nothing to describe, no logs to read. |
 | `configmap-mount-shadows-dir` | medium | A change that added a settings file never went live. The new pod will not run and restarts, the old one keeps serving, and the pod's events say a file the image should have is not there. |
 | `rbac-forbidden-serviceaccount` | high | The pod-reporter in the `ops` namespace, which reports on the app's pods, started failing and restarting. Nothing in its image changed and the app itself was not touched. |
+| `config-change-not-live` | high | The pricing team moved their service and the app's settings were updated to match, but every request that needs a price still fails with a 502. The app is Ready, and nobody has released it today. |
+| `namespace-stuck-terminating` | medium | A preview environment was deleted and never went away. Its namespace has been Terminating ever since, it looks empty, and nothing can create it again. |
 
 ## Challenges built on them
 

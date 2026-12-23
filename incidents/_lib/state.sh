@@ -35,3 +35,14 @@ fault_state_clear() {
   kubectl -n "$FAULT_STATE_NAMESPACE" delete configmap "labfault-$1" \
     --ignore-not-found >/dev/null 2>&1 || true
 }
+
+# fault_recorded <fault> - succeed when the fault has a record, exit 1 when it
+# has none, and exit 2 when the cluster cannot answer. A check that passes a lab
+# with no record needs to tell the last two apart.
+fault_recorded() {
+  if ! found="$(kubectl -n "$FAULT_STATE_NAMESPACE" get configmap "labfault-$1" \
+    --ignore-not-found -o name 2>/dev/null)"; then
+    return 2
+  fi
+  [ -n "$found" ]
+}

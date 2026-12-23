@@ -1,0 +1,36 @@
+name: config-change-not-live
+verified: false
+displayName: "502s: the settings were updated and nothing got better"
+description: "The pricing team moved their service to a new address this morning and switched the old one off. A teammate updated {{.WorkloadName}}'s settings to match and marked it done, but every request to {{.WorkloadName}} that needs a price still fails with a 502. The pricing service answers from any other pod. {{.WorkloadName}} is Ready, has not restarted, and nobody has released it today."
+category: config
+severity: high
+track: kubernetes
+level: beginner
+minutes: 15
+target:
+  namespace: "{{.WorkloadNamespace}}"
+  workload: "{{.WorkloadName}}"
+prerequisites:
+  apps:
+    - "{{.WorkloadName}}"
+    - echo-server
+detection:
+  name: pods-run-the-current-settings
+  type: script
+  script: checks/resolved.sh
+  timeoutSeconds: 60
+expectAlert: LabFaultErrorRate
+
+references:
+  - label: "Kubernetes - ConfigMaps: using ConfigMaps as environment variables"
+    url: "https://kubernetes.io/docs/concepts/configuration/configmap/#configmaps-and-pods"
+    note: "The ways a pod can read a ConfigMap, and which of them follow a later change."
+  - label: "Kubernetes - Updating configuration via a ConfigMap"
+    url: "https://kubernetes.io/docs/tutorials/configuration/updating-configuration-via-a-configmap/"
+    note: "What happens to running pods when a ConfigMap changes, for a volume, an environment variable and an immutable ConfigMap."
+  - label: "Kubernetes - kubectl rollout"
+    url: "https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/"
+    note: "Status, history, undo and restart for a Deployment."
+  - label: "Helm - Automatically roll deployments"
+    url: "https://helm.sh/docs/howto/charts_tips_and_tricks/#automatically-roll-deployments"
+    note: "A checksum of the ConfigMap in the pod template, so a changed setting is a new release."

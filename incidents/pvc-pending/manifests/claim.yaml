@@ -1,0 +1,15 @@
+# The claim the release ships with. Applied by inject.sh, which fills in the
+# placeholders; the class is one the cluster does not have.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ${CLAIM}
+  labels:
+    app.kubernetes.io/name: ${TARGET_WORKLOAD}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: ${STORAGE_CLASS_NAME}
+  resources:
+    requests:
+      storage: 1Gi

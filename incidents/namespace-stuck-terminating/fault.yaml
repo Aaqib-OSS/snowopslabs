@@ -1,0 +1,36 @@
+name: namespace-stuck-terminating
+verified: false
+displayName: "Stuck deleting: a preview environment that will not go away"
+description: "Pull request 142 of {{.WorkloadName}} was merged, so its preview environment, the namespace preview-142, was deleted along with everything it used. The delete never finished: the namespace has been Terminating ever since, it looks empty, and the pipeline that wants to create it again gets \"object is being deleted\". Other previews, such as preview-150, are in use and must keep working."
+category: config
+severity: medium
+track: kubernetes
+level: intermediate
+minutes: 20
+target:
+  namespace: "{{.WorkloadNamespace}}"
+  workload: "{{.WorkloadName}}"
+prerequisites:
+  apps:
+    - "{{.WorkloadName}}"
+    - echo-server
+detection:
+  name: preview-gone-with-everything-it-used
+  type: script
+  script: checks/resolved.sh
+  timeoutSeconds: 30
+expectAlert: LabFaultNamespaceTerminating
+
+references:
+  - label: "Kubernetes - Finalizers"
+    url: "https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/"
+    note: "What a finalizer is for, and why removing one by hand skips the work it stands for."
+  - label: "Kubernetes - Namespaces"
+    url: "https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/"
+    note: "Which objects live in a namespace, and how to list the kinds that do."
+  - label: "Kubernetes - Custom resources"
+    url: "https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/"
+    note: "Kinds a cluster gains from a CustomResourceDefinition, and the controllers that act on them."
+  - label: "Kubernetes - kubectl api-resources"
+    url: "https://kubernetes.io/docs/reference/kubectl/generated/kubectl_api-resources/"
+    note: "Every kind the API server knows, including the ones `kubectl get all` leaves out."

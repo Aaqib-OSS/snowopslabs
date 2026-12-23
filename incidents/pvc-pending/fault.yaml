@@ -1,0 +1,35 @@
+name: pvc-pending
+verified: false
+displayName: "Pending: the release that needs storage never starts"
+description: "Today's release gives {{.WorkloadName}} a disk to keep uploads on. It worked in the cloud test cluster, but here the rollout has not moved since: the new pod has no node, no logs and no restarts, although the nodes have plenty of room. The old pod keeps serving, so users see nothing yet. The pager says a {{.WorkloadName}} pod has been waiting for a node."
+category: storage
+severity: medium
+track: kubernetes
+level: beginner
+minutes: 15
+target:
+  namespace: "{{.WorkloadNamespace}}"
+  workload: "{{.WorkloadName}}"
+prerequisites:
+  apps:
+    - "{{.WorkloadName}}"
+detection:
+  name: release-running-on-its-volume
+  type: script
+  script: checks/resolved.sh
+  timeoutSeconds: 40
+expectAlert: LabFaultPodUnscheduled
+
+references:
+  - label: "Kubernetes - Debug Pods: my pod stays pending"
+    url: "https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/#my-pod-stays-pending"
+    note: "The scheduler writes why it could not place a pod into the pod's events."
+  - label: "Kubernetes - Persistent volumes"
+    url: "https://kubernetes.io/docs/concepts/storage/persistent-volumes/"
+    note: "How a claim finds a volume, what Pending and Bound mean, and which fields of a claim can change."
+  - label: "Kubernetes - Storage classes"
+    url: "https://kubernetes.io/docs/concepts/storage/storage-classes/"
+    note: "What a class is, what a claim gets when it names none, and why WaitForFirstConsumer waits for a pod."
+  - label: "Kubernetes - Configure a pod to use a PersistentVolume"
+    url: "https://kubernetes.io/docs/tasks/configure-pod-container/configure-persistent-volume-storage/"
+    note: "The claim, the volume and the mount, end to end."

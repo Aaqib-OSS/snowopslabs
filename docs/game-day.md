@@ -92,8 +92,8 @@ is in [incidents/README.md](../incidents/README.md#current-faults).
 
 | Round | Good first choices | What the team practises |
 |---|---|---|
-| Warm-up | `crashloop-bad-config`, `bad-deploy-rollout` | Reading pod status, logs and rollout history |
-| Middle | `service-selector-broken`, `missing-secret-key`, `pending-unschedulable` | Following a request from the ingress to the pod; events and scheduling |
+| Warm-up | `crashloop-bad-config`, `bad-deploy-rollout`, `pvc-pending` | Reading pod status, events, logs and rollout history |
+| Middle | `service-selector-broken`, `missing-secret-key`, `pending-unschedulable`, `config-change-not-live` | Following a request from the ingress to the pod; events and scheduling; what a running pod was started with |
 | Hard | `stray-pod-behind-service`, `dns-egress-blocked`, `cpu-throttling` | Partial failures, where everything looks healthy and only some requests fail |
 
 Name the faults yourself and inject each with `--silent`: the team does not

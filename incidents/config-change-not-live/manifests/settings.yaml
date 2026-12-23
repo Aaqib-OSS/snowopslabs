@@ -1,0 +1,9 @@
+# The app's settings, applied by inject.sh, which fills in the placeholders.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ${CONFIG}
+  labels:
+    app.kubernetes.io/name: ${TARGET_WORKLOAD}
+data:
+  UPSTREAM_URL: ${ADDRESS}

@@ -90,6 +90,11 @@ rules:
     resources: [validatingwebhookconfigurations]
     resourceNames: [pod-policy]
     verbs: [patch, update]
+  # A namespace being deleted loses its RoleBindings first, so what is left in it
+  # can only be reached from here.
+  - apiGroups: [previews.example.com]
+    resources: [mockservices]
+    verbs: [get, list, watch, patch, update]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

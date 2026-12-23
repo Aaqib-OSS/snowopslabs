@@ -74,6 +74,48 @@ case "$*" in
   *"apply -n monitoring -f -"*) cat >>"$STUB_DIR/applied-monitoring.yaml" ;;
   *"apply"*"-f -"*) cat >>"$STUB_DIR/applied.yaml" ;;
   *"create configmap"*) echo "kind: ConfigMap" ;;
+
+  # pvc-pending: CLASSES_NOW are the cluster's StorageClasses, CLAIM_CLASS the
+  # class of the release's claim ("none" for no such claim), CLAIMS_NOW the
+  # claims in the namespace; RELEASE_VOLUMES ("name|claim" lines) and
+  # RELEASE_MOUNTS ("name|path" lines) are the Deployment's own
+  *"get storageclass -o name"*) printf '%s\n' "${CLASSES_NOW-storageclass.storage.k8s.io/local-path}" ;;
+  *"get pvc cart-uploads"*"storageClassName"*) [ "${CLAIM_CLASS-none}" = none ] || printf '%s' "$CLAIM_CLASS" ;;
+  *"get pvc cart-uploads -o name"*) [ "${CLAIM_CLASS-none}" = none ] || echo persistentvolumeclaim/cart-uploads ;;
+  *"get pvc -o"*) printf '%s' "${CLAIMS_NOW-}" ;;
+  *"get deploy"*"persistentVolumeClaim.claimName"*) printf '%s\n' "${RELEASE_VOLUMES-}" ;;
+  *"get deploy"*'volumeMounts[*]}{.name}{"|"}'*) printf '%s\n' "${RELEASE_MOUNTS-}" ;;
+
+  # config-change-not-live: MOVE_TAKEN is what already has one of its names,
+  # POD_URL what a running pod was started with, URL_FROM the object the
+  # Deployment reads UPSTREAM_URL from, CONFIGS_NOW the ConfigMaps in the
+  # namespace, CONFIG_READS the ones the Deployment reads, ENV_FROM those it
+  # reads whole, PRICING_SVCS the Services that select the upstream
+  *"get deploy/pricing"*) printf '%s' "${MOVE_TAKEN-}" ;;
+  *"printenv UPSTREAM_URL"*) printf '%s' "${POD_URL-}" ;;
+  *'env[?(@.name=="UPSTREAM_URL")].valueFrom}'*) printf '%s' "${URL_FROM-}" ;;
+  *"get cm -o"*) printf '%s' "${CONFIGS_NOW-}" ;;
+  *"get deploy"*"configMapKeyRef.name"*) printf '%s' "${CONFIG_READS-cart-settings}" ;;
+  *"get deploy"*"envFrom[*]"*) printf '%s\n' "${ENV_FROM-}" ;;
+  *"get svc -o"*'selector.app=="pricing"'*) printf '%s' "${PRICING_SVCS-pricing-v2}" ;;
+
+  # namespace-stuck-terminating: PREVIEW_TAKEN is what already has one of its
+  # names, PREVIEW_PHASE the deleted preview's phase and MOCKS_LEFT the
+  # "<namespace> <name>" lines of the MockServices there are
+  *"get namespace/preview-142"*) printf '%s' "${PREVIEW_TAKEN-}" ;;
+  *"get namespace preview-142"*"status.phase"*) printf '%s' "${PREVIEW_PHASE-}" ;;
+  *"get mockservices.previews.example.com -A"*) printf '%s\n' "${MOCKS_LEFT-}" ;;
+
+  # node-taint-not-tolerated: NODE_LINES are "<name>|<Ready>|<unschedulable>|
+  # <control plane>|<taint keys>" lines, NODE_LABEL the reserved label's value
+  # before the fault, NOW_<field> the placement the Deployment has
+  *"get nodes"*"unschedulable"*) printf '%s\n' "${NODE_LINES-$(printf 'node-1|True||true|\nnode-2|True|||')}" ;;
+  *"get node node-2 "*"labels.dedicated"*) printf '%s' "${NODE_LABEL-}" ;;
+  *"get deploy"*'tolerations[?(@.key=="dedicated")].effect}'*) printf '%s' "${TOLERATED_EFFECT-}" ;;
+  *"get deploy"*"jsonpath={.spec.template.spec.nodeSelector}"*) printf '%s' "${NOW_nodeSelector-}" ;;
+  *"get deploy"*"jsonpath={.spec.template.spec.tolerations}"*) printf '%s' "${NOW_tolerations-}" ;;
+  *"get deploy"*"jsonpath={.spec.template.spec.affinity}"*) printf '%s' "${NOW_affinity-}" ;;
+  *"get deploy"*"jsonpath={.spec.template.spec.nodeName}"*) printf '%s' "${NOW_nodeName-}" ;;
   *"get configmap"*)
     args="$*"
     key="${args##*jsonpath=\{.data.}"
@@ -392,6 +434,10 @@ liveness-checks-dependency|apply -n postgres -f -
 stale-upstream-ip|-n shop apply -f -
 configmap-mount-shadows-dir|-n shop patch deploy cart --type=strategic
 dns-search-list-overridden|/spec/template/spec/dnsPolicy
+pvc-pending|-n shop patch deploy cart --type=strategic
+config-change-not-live|-n shop patch configmap cart-settings --type=merge
+namespace-stuck-terminating|delete namespace preview-142 --wait=false
+node-taint-not-tolerated|taint node node-2 dedicated=cart:NoSchedule
 EOF
 }
 
@@ -3631,4 +3677,384 @@ cart-abc " inject dns-search-list-overridden
 @test "dns-search-list-overridden: resolve stops the traffic inject started" {
   resolve dns-search-list-overridden
   assert_called kubectl "delete job traffic-k6"
+}
+
+# ── pvc-pending ───────────────────────────────────────────────────────────────
+
+@test "pvc-pending: inject asks for a class the cluster does not have and mounts the claim" {
+  inject pvc-pending
+  [ "$status" -eq 0 ]
+  grep -q '^  name: cart-uploads$' "$STUB_DIR/applied.yaml"
+  grep -q '^  storageClassName: gp3$' "$STUB_DIR/applied.yaml"
+  assert_called kubectl '"persistentVolumeClaim":{"claimName":"cart-uploads"}'
+  assert_called kubectl '"mountPath":"/var/lib/uploads"'
+  assert_called kubectl "--from-literal=storage-class=gp3"
+}
+
+@test "pvc-pending: inject skips a class name the cluster already has" {
+  CLASSES_NOW="$(printf 'storageclass.storage.k8s.io/gp3\nstorageclass.storage.k8s.io/local-path')" inject pvc-pending
+  [ "$status" -eq 0 ]
+  grep -q '^  storageClassName: premium-rwo$' "$STUB_DIR/applied.yaml"
+}
+
+@test "pvc-pending: inject changes nothing when there is no class to fix the claim with" {
+  CLASSES_NOW="" inject pvc-pending
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no StorageClass"* ]] || false
+  refute_called kubectl "patch"
+  refute_called kubectl "create configmap"
+}
+
+@test "pvc-pending: a second inject changes nothing" {
+  RECORD_storage_class=gp3 CLAIM_CLASS=gp3 inject pvc-pending
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  refute_called kubectl "patch"
+  refute_called kubectl "delete"
+}
+
+@test "pvc-pending: inject after a hand fix puts the lab back first" {
+  RECORD_claim=cart-uploads RECORD_volume=uploads RECORD_mount_dir=/var/lib/uploads RECORD_storage_class=gp3 \
+    CLAIM_CLASS=local-path inject pvc-pending
+  [ "$status" -eq 0 ]
+  [ "$(line_of 'delete pvc cart-uploads')" -lt "$(line_of 'patch deploy cart --type=strategic')" ]
+}
+
+@test "pvc-pending: inject leaves a claim of that name that is not its own alone" {
+  CLAIM_CLASS=local-path inject pvc-pending
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cart-uploads already exists"* ]] || false
+  refute_called kubectl "patch"
+  refute_called kubectl "delete"
+}
+
+@test "pvc-pending: inject undoes itself when no pod is left waiting" {
+  FAULT_WAIT_SECONDS=2 inject pvc-pending
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no new pod"* ]] || false
+  assert_called kubectl "-n kube-system delete configmap labfault-pvc-pending"
+}
+
+pvc_record() {
+  export RECORD_claim=cart-uploads RECORD_volume=uploads RECORD_mount_dir=/var/lib/uploads RECORD_storage_class=gp3
+}
+
+@test "pvc-pending: resolve removes the volume, its mount, the claim and a class made as the fix" {
+  pvc_record
+  RELEASE_VOLUMES="$(printf 'tmp|\nuploads|cart-uploads')" RELEASE_MOUNTS="$(printf 'tmp|/tmp\nuploads|/var/lib/uploads')" \
+    resolve pvc-pending
+  [ "$status" -eq 0 ]
+  assert_called kubectl '-n shop patch deploy cart --type=json -p .{"op":"remove","path":"/spec/template/spec/containers/0/volumeMounts/1"},{"op":"remove","path":"/spec/template/spec/volumes/1"}'
+  assert_called kubectl "-n shop delete pvc cart-uploads --ignore-not-found"
+  assert_called kubectl "delete storageclass gp3 --ignore-not-found"
+}
+
+@test "pvc-pending: resolve follows a hand fix that used another volume and claim" {
+  pvc_record
+  RELEASE_VOLUMES="data|cart-data2" RELEASE_MOUNTS="data|/var/lib/uploads" resolve pvc-pending
+  [ "$status" -eq 0 ]
+  assert_called kubectl '"path":"/spec/template/spec/volumes/0"'
+  assert_called kubectl "-n shop delete pvc cart-data2 --ignore-not-found"
+  assert_called kubectl "-n shop delete pvc cart-uploads --ignore-not-found"
+}
+
+@test "pvc-pending: resolve never deletes a claim the app had before" {
+  pvc_record
+  RECORD_claims_before="cart-data other" RELEASE_VOLUMES="data|cart-data" RELEASE_MOUNTS="data|/var/lib/uploads" \
+    resolve pvc-pending
+  [ "$status" -eq 0 ]
+  refute_called kubectl "delete pvc cart-data "
+}
+
+@test "pvc-pending: resolve after a rollback patches nothing and still removes the claim" {
+  pvc_record
+  RELEASE_VOLUMES="tmp|" RELEASE_MOUNTS="tmp|/tmp" resolve pvc-pending
+  [ "$status" -eq 0 ]
+  refute_called kubectl "patch deploy"
+  assert_called kubectl "-n shop delete pvc cart-uploads --ignore-not-found"
+}
+
+@test "pvc-pending: resolve with no record says how to go back and deletes no claim" {
+  resolve pvc-pending
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"rollout undo deploy/cart"* ]] || false
+  refute_called kubectl "delete pvc"
+  refute_called kubectl "delete storageclass"
+}
+
+# ── config-change-not-live ────────────────────────────────────────────────────
+
+MOVE_OLD=http://pricing.shop.svc.cluster.local:8080/
+MOVE_NEW=http://pricing-v2.shop.svc.cluster.local:8080/
+
+@test "config-change-not-live: inject starts the app on the old address, then changes only the settings" {
+  inject config-change-not-live
+  [ "$status" -eq 0 ]
+  grep -q "^  UPSTREAM_URL: $MOVE_OLD\$" "$STUB_DIR/applied.yaml"
+  env_set="$(line_of 'set env deploy/cart -c app --from=configmap/cart-settings')"
+  moved="$(line_of "patch configmap cart-settings --type=merge -p {\"data\":{\"UPSTREAM_URL\":\"$MOVE_NEW\"}}")"
+  [ "$env_set" -lt "$moved" ]
+  # An open connection outlives its Service, so the upstream's pod goes too.
+  [ "$(line_of 'delete svc pricing --ignore-not-found')" -lt "$(line_of 'rollout restart deploy/pricing')" ]
+  refute_called kubectl "rollout restart deploy/cart"
+}
+
+@test "config-change-not-live: a second inject changes nothing" {
+  RECORD_upstream=pricing POD_URL="$MOVE_OLD" inject config-change-not-live
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  refute_called kubectl "set env"
+  refute_called kubectl "patch"
+}
+
+@test "config-change-not-live: inject after a hand fix puts the lab back first" {
+  RECORD_upstream=pricing RECORD_settings=cart-settings POD_URL="$MOVE_NEW" inject config-change-not-live
+  [ "$status" -eq 0 ]
+  [ "$(line_of 'delete configmap cart-settings')" -lt "$(line_of 'patch configmap cart-settings')" ]
+}
+
+@test "config-change-not-live: inject changes nothing it would have to overwrite" {
+  MOVE_TAKEN=configmap/cart-settings inject config-change-not-live
+  [[ "$status" -ne 0 && "$output" == *"configmap/cart-settings"* ]] || false
+  URL_FROM='{"secretKeyRef":{"name":"x"}}' inject config-change-not-live
+  [[ "$status" -ne 0 && "$output" == *"already reads UPSTREAM_URL"* ]] || false
+  refute_called kubectl "set env"
+  refute_called kubectl "patch"
+  refute_called kubectl "create configmap"
+}
+
+@test "config-change-not-live: inject undoes itself when the app never answers with its upstream in place" {
+  RECORD_upstream="" ROOT_GET=fail FAULT_WAIT_SECONDS=3 inject config-change-not-live
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"did not answer 200"* ]] || false
+  assert_called kubectl "delete configmap labfault-config-change-not-live"
+}
+
+@test "config-change-not-live: inject undoes itself when the app still answers after the move" {
+  FAULT_WAIT_SECONDS=3 inject config-change-not-live
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"still answers after the move"* ]] || false
+  assert_called kubectl "delete configmap labfault-config-change-not-live"
+}
+
+@test "config-change-not-live: resolve puts the app's own address back in every recorded case" {
+  export RECORD_upstream=pricing RECORD_settings=cart-settings
+  while IFS='|' read -r recorded want; do
+    reset_calls
+    RECORD_original_url="$recorded" resolve config-change-not-live
+    [ "$status" -eq 0 ] || { echo "$recorded: $output"; return 1; }
+    assert_called kubectl "$want" || { echo "$recorded"; return 1; }
+    assert_called kubectl "-n shop delete configmap cart-settings --ignore-not-found"
+    assert_called kubectl "-n shop delete svc pricing-v2 --ignore-not-found"
+    assert_called kubectl "-n shop delete deploy pricing --ignore-not-found"
+  done <<'EOF2'
+none|-n shop set env deploy/cart UPSTREAM_URL-
+|-n shop set env deploy/cart UPSTREAM_URL-
+http://db:1/|-n shop set env deploy/cart UPSTREAM_URL=http://db:1/
+EOF2
+}
+
+@test "config-change-not-live: resolve removes a ConfigMap made as the fix and keeps the app's own" {
+  export RECORD_upstream=pricing RECORD_settings=cart-settings RECORD_configs_before="kube-root-ca.crt cart-flags"
+  CONFIG_READS="cart-settings-v2 cart-flags" ENV_FROM="$(printf 'cart-flags\ncart-settings-v2')" resolve config-change-not-live
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop delete configmap cart-settings-v2 --ignore-not-found"
+  refute_called kubectl "delete configmap cart-flags"
+  assert_called kubectl '"path":"/spec/template/spec/containers/0/envFrom/1"'
+  refute_called kubectl '"path":"/spec/template/spec/containers/0/envFrom/0"'
+}
+
+@test "config-change-not-live: resolve with no record leaves the app's settings alone" {
+  resolve config-change-not-live
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"leaving its upstream settings"* ]] || false
+  refute_called kubectl "set env"
+  refute_called kubectl "delete deploy"
+}
+
+# ── namespace-stuck-terminating ───────────────────────────────────────────────
+
+@test "namespace-stuck-terminating: inject builds two previews and deletes one" {
+  inject namespace-stuck-terminating
+  [ "$status" -eq 0 ]
+  grep -q '^  instance: preview-mocks/pr-142-inventory$' "$STUB_DIR/applied.yaml"
+  grep -q '^  instance: preview-mocks/pr-150-inventory$' "$STUB_DIR/applied.yaml"
+  [ "$(line_of 'wait --for=condition=Established')" -lt "$(line_of 'delete namespace preview-142')" ]
+  refute_called kubectl "delete namespace preview-150"
+}
+
+@test "namespace-stuck-terminating: a second inject changes nothing" {
+  RECORD_deleted_namespace=preview-142 PREVIEW_PHASE=Terminating inject namespace-stuck-terminating
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  refute_called kubectl "apply"
+  refute_called kubectl "delete namespace"
+}
+
+@test "namespace-stuck-terminating: inject leaves previews that are not its own alone" {
+  PREVIEW_TAKEN=namespace/preview-mocks inject namespace-stuck-terminating
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"namespace/preview-mocks"* ]] || false
+  refute_called kubectl "apply"
+  refute_called kubectl "delete namespace"
+}
+
+@test "namespace-stuck-terminating: inject clears a MockService that outlived its definition" {
+  MOCKS_LEFT="preview-142 inventory" inject namespace-stuck-terminating
+  [ "$status" -eq 0 ]
+  [ "$(line_of 'create namespace preview-142')" -lt "$(line_of 'preview-142 patch mockservices')" ]
+}
+
+@test "namespace-stuck-terminating: inject gives participants the namespace the mocks run in" {
+  PARTICIPANTS=1 inject namespace-stuck-terminating
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n preview-mocks create rolebinding lab-participants"
+}
+
+@test "namespace-stuck-terminating: inject undoes itself when the namespace does not get stuck" {
+  FAULT_WAIT_SECONDS=2 inject namespace-stuck-terminating
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"was not left Terminating"* ]] || false
+  assert_called kubectl "-n kube-system delete configmap labfault-namespace-stuck-terminating"
+}
+
+@test "namespace-stuck-terminating: resolve makes a missing namespace again before it clears what was left in it" {
+  export RECORD_deleted_namespace=preview-142 RECORD_live_namespace=preview-150 RECORD_mocks_namespace=preview-mocks
+  export RECORD_crd=mockservices.previews.example.com
+  MOCKS_LEFT="$(printf 'preview-142 inventory\npreview-150 inventory')" resolve namespace-stuck-terminating
+  [ "$status" -eq 0 ]
+  made="$(line_of 'create namespace preview-142')"
+  cleared="$(line_of '-n preview-142 patch mockservices.previews.example.com inventory')"
+  gone="$(line_of 'delete namespace preview-142 preview-150 preview-mocks --ignore-not-found')"
+  [ "$made" -lt "$cleared" ] && [ "$cleared" -lt "$gone" ]
+  assert_called kubectl "-n preview-150 patch mockservices.previews.example.com inventory"
+  assert_called kubectl "delete crd mockservices.previews.example.com --ignore-not-found"
+}
+
+@test "namespace-stuck-terminating: resolve with no record deletes nothing" {
+  resolve namespace-stuck-terminating
+  [ "$status" -eq 0 ]
+  refute_called kubectl "delete namespace"
+  refute_called kubectl "delete crd"
+}
+
+# ── node-taint-not-tolerated ──────────────────────────────────────────────────
+
+@test "node-taint-not-tolerated: inject reserves a worker and gives the app a toleration for another effect" {
+  inject node-taint-not-tolerated
+  [ "$status" -eq 0 ]
+  assert_called kubectl 'patch node node-2 --type=merge -p {"metadata":{"labels":{"dedicated":"cart"}}}'
+  assert_called kubectl "taint node node-2 dedicated=cart:NoSchedule --overwrite"
+  assert_called kubectl '"path":"/spec/template/spec/nodeSelector","value":{"dedicated":"cart"}'
+  assert_called kubectl '{"key":"dedicated","operator":"Equal","value":"cart","effect":"NoExecute"}'
+}
+
+@test "node-taint-not-tolerated: inject keeps the placement the app already has" {
+  NOW_nodeSelector='{"disk":"ssd"}' NOW_tolerations='[{"key":"gpu","operator":"Exists"}]' inject node-taint-not-tolerated
+  [ "$status" -eq 0 ]
+  assert_called kubectl '"path":"/spec/template/spec/nodeSelector/dedicated"'
+  assert_called kubectl '"path":"/spec/template/spec/tolerations/-"'
+  assert_called kubectl '--from-literal=original-selector={"disk":"ssd"}'
+  assert_called kubectl '--from-literal=original-tolerations=.{"key":"gpu","operator":"Exists"}'
+}
+
+@test "node-taint-not-tolerated: inject reserves a worker, or the one node that takes ordinary pods" {
+  # two nodes, one of them the control plane; a tainted control plane and one
+  # worker; one node for everything
+  while read -r nodes; do
+    reset_calls
+    NODE_LINES="$(printf '%s' "$nodes" | tr ';' '\n')" inject node-taint-not-tolerated
+    [ "$status" -eq 0 ] || { echo "$nodes: $output"; return 1; }
+    assert_called kubectl "taint node node-2 dedicated=cart:NoSchedule" || { echo "$nodes"; return 1; }
+  done <<'EOF2'
+node-1|True||true|;node-2|True|||
+node-1|True|||node-role.kubernetes.io/control-plane;node-2|True|||
+node-2|True||true|
+EOF2
+}
+
+@test "node-taint-not-tolerated: inject changes nothing when no node can be reserved" {
+  # tainted, cordoned, not Ready, and a cluster that lists none
+  for nodes in 'node-1|True|||gpu' 'node-1|True|true||' 'node-1|False|||' ''; do
+    reset_calls
+    NODE_LINES="$nodes" inject node-taint-not-tolerated
+    [[ "$status" -ne 0 && "$output" == *"no node can be reserved"* ]] || { echo "$nodes: $output"; return 1; }
+    refute_called kubectl "taint node"
+    refute_called kubectl "patch"
+  done
+}
+
+@test "node-taint-not-tolerated: inject leaves a node someone has labelled alone" {
+  NODE_LABEL=batch inject node-taint-not-tolerated
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"already has a label named dedicated"* ]] || false
+  refute_called kubectl "taint node"
+}
+
+@test "node-taint-not-tolerated: a second inject changes nothing" {
+  RECORD_node=node-2 TOLERATED_EFFECT=NoExecute inject node-taint-not-tolerated
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  refute_called kubectl "patch"
+  refute_called kubectl "taint node"
+}
+
+@test "node-taint-not-tolerated: inject undoes itself when no pod is left waiting" {
+  FAULT_WAIT_SECONDS=2 inject node-taint-not-tolerated
+  [ "$status" -ne 0 ]
+  assert_called kubectl "-n kube-system delete configmap labfault-node-taint-not-tolerated"
+}
+
+@test "node-taint-not-tolerated: resolve restores the app's placement and frees the node" {
+  export RECORD_node=node-2 RECORD_key=dedicated
+  # original selector | selector now | the operation resolve must send
+  while IFS='|' read -r recorded now want; do
+    reset_calls
+    RECORD_original_selector="$recorded" NOW_nodeSelector="$now" resolve node-taint-not-tolerated
+    [ "$status" -eq 0 ] || { echo "$recorded: $output"; return 1; }
+    if [ -n "$want" ]; then
+      calls_for kubectl | grep -qF -- "$want" || { echo "recorded=$recorded now=$now"; return 1; }
+    else
+      refute_called kubectl "patch deploy"
+    fi
+    assert_called kubectl "taint node node-2 dedicated-"
+    assert_called kubectl 'patch node node-2 --type=merge -p {"metadata":{"labels":{"dedicated":null}}}'
+  done <<'EOF2'
+none|{"dedicated":"cart"}|[{"op":"remove","path":"/spec/template/spec/nodeSelector"}]
+{"disk":"ssd"}|{"dedicated":"cart","disk":"ssd"}|[{"op":"add","path":"/spec/template/spec/nodeSelector","value":{"disk":"ssd"}}]
+none||
+{"disk":"ssd"}|{"disk":"ssd"}|
+EOF2
+}
+
+@test "node-taint-not-tolerated: resolve removes every kind of placement a hand fix can add" {
+  export RECORD_node=node-2 RECORD_key=dedicated RECORD_original_selector=none RECORD_original_tolerations=none
+  export RECORD_original_affinity=none RECORD_original_nodename=none
+  NOW_tolerations='[{"operator":"Exists"}]' NOW_affinity='{"nodeAffinity":{}}' NOW_nodeName=node-2 \
+    resolve node-taint-not-tolerated
+  [ "$status" -eq 0 ]
+  calls_for kubectl | grep -qF -- '[{"op":"remove","path":"/spec/template/spec/tolerations"},{"op":"remove","path":"/spec/template/spec/affinity"},{"op":"remove","path":"/spec/template/spec/nodeName"}]'
+}
+
+@test "node-taint-not-tolerated: resolve with no record touches no node" {
+  resolve node-taint-not-tolerated
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"rollout undo deploy/cart"* ]] || false
+  refute_called kubectl "taint node"
+  refute_called kubectl "patch"
+}
+
+# ── A replica count lowered by hand ───────────────────────────────────────────
+
+@test "resolve raises replicas that a hand fix lowered, and keeps higher ones" {
+  export RECORD_claim=cart-uploads RECORD_node=node-2 RECORD_key=dedicated RECORD_upstream=pricing RECORD_replicas=3
+  for fault in pvc-pending node-taint-not-tolerated config-change-not-live; do
+    reset_calls
+    REPLICAS=0 resolve "$fault"
+    [ "$status" -eq 0 ] || { echo "$fault: $output"; return 1; }
+    assert_called kubectl "-n shop scale deploy/cart --replicas=3" || { echo "$fault"; return 1; }
+    reset_calls
+    REPLICAS=4 resolve "$fault"
+    refute_called kubectl "scale deploy/cart" || { echo "$fault"; return 1; }
+  done
 }

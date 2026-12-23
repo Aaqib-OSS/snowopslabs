@@ -104,6 +104,7 @@ func TestParticipantRoles_WhatAParticipantCanDo(t *testing.T) {
 		{"cordon a node", "kube-system", "patch", "", "nodes", "agent-0", false},
 		{"change another webhook", "kube-system", "patch", "admissionregistration.k8s.io", "validatingwebhookconfigurations", "cert-manager-webhook", false},
 		{"delete the fault's webhook", "kube-system", "delete", "admissionregistration.k8s.io", "validatingwebhookconfigurations", "pod-policy", false},
+		{"delete a preview's mock", "kube-system", "delete", "previews.example.com", "mockservices", "inventory", false},
 		{"change the database", "postgres", "patch", "postgresql.cnpg.io", "clusters", "lab-postgres", false},
 
 		{"see every pod", "traefik", "list", "", "pods", "", true},
@@ -122,6 +123,7 @@ func TestParticipantRoles_WhatAParticipantCanDo(t *testing.T) {
 		{"debug a pod", "go-api", "patch", "", "pods/ephemeralcontainers", "go-api-0", true},
 		{"renew the webhook's certificate", "pod-policy", "patch", "", "secrets", "pod-policy-webhook-tls", true},
 		{"patch the fault's webhook", "kube-system", "patch", "admissionregistration.k8s.io", "validatingwebhookconfigurations", "pod-policy", true},
+		{"finish a preview's mock", "kube-system", "patch", "previews.example.com", "mockservices", "inventory", true},
 		{"query the database", "postgres", "create", "", "pods/exec", "lab-postgres-1", true},
 	}
 	for _, tt := range tests {
