@@ -674,6 +674,31 @@ func labRoot(t *testing.T, dotenv string) string {
 	return root
 }
 
+// The network plugin comes from .env, the environment wins over it, and unset
+// means the runtime keeps its own.
+func TestLoad_CNIProvider(t *testing.T) {
+	tests := []struct {
+		name, file, env, want string
+	}{
+		{name: "unset keeps the runtime's own", want: ""},
+		{name: "from .env", file: "CNI_PROVIDER=cilium\n", want: "cilium"},
+		{name: "the environment wins", file: "CNI_PROVIDER=cilium\n", env: "none", want: "none"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("SNOWOPS_HOME", t.TempDir())
+			t.Setenv("CNI_PROVIDER", tc.env)
+			cfg, err := Load(labRoot(t, tc.file))
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if cfg.CNIProvider != tc.want {
+				t.Errorf("CNIProvider = %q, want %q", cfg.CNIProvider, tc.want)
+			}
+		})
+	}
+}
+
 func TestRecordedPortsFollowTheCluster(t *testing.T) {
 	for _, k := range []string{"HTTP_PORT", "HTTPS_PORT", "CLUSTER_NAME", "PROFILE", "DOMAIN_SUFFIX"} {
 		t.Setenv(k, "")
