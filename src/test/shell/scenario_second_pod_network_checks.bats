@@ -14,12 +14,14 @@ setup() {
   # The defaults are the solved lab.
   export STORE_IF=$'1: lo inet 127.0.0.1/8\n2: eth0 inet 10.244.1.5/24\n3: net1 inet 10.50.0.10/24'
   export BACKUP_IF=$'1: lo inet 127.0.0.1/8\n2: eth0 inet 10.244.2.5/24\n3: net1 inet 10.50.0.20/24'
-  export NODES=$'w1\nw2' ANSWER='stored for 10.50.0.20' ROUTE='default via 10.244.1.1 dev eth0' DNS=10.96.0.1 CILIUM=1
+  export NODES=$'w1\nw2' ANSWER='stored for 10.50.0.20' ROUTE='via 10.244.1.1 dev eth0 src 10.244.1.5' HIJACK=none DNS=10.96.0.1 CILIUM=1
   stub_script kubectl <<'STUB'
 case "$*" in
   *"exec deploy/store -- ip -4 -o addr show"*) printf '%s\n' "$STORE_IF" ;;
   *"exec deploy/backup -- ip -4 -o addr show"*) printf '%s\n' "$BACKUP_IF" ;;
-  *"ip -4 route show default"*) printf '%s\n' "$ROUTE" ;;
+  *"cat /etc/resolv.conf"*) printf 'search svc.cluster.local\nnameserver 10.96.0.10\n' ;;
+  *"ip -4 route get $HIJACK"*) echo "$HIJACK via 10.50.0.10 dev net1 src 10.50.0.20" ;;
+  *"ip -4 route get"*) printf 'to %s\n    cache\n' "$ROUTE" ;;
   *"dig +short"*) printf '%s' "$DNS" ;;
   *"nc -w 3"*) printf '%s\n' "$ANSWER" ;;
   *"spec.nodeName"*) printf '%s\n' "$NODES" ;;
@@ -69,13 +71,25 @@ teardown() { stub_teardown; }
   [[ "$output" == *"saw another address"* ]] || false
 }
 
-@test "second network: a stolen default route and lost DNS fail" {
-  ROUTE='default via 10.50.0.1 dev net1' run "$DRILL/checks/pod-network-unchanged.sh"
+@test "second network: traffic taken over by the storage network fails" {
+  # The whole default route, either half of it, or only the way to cluster DNS.
+  for HIJACK in 1.1.1.1 198.51.100.1 10.96.0.10; do
+    export HIJACK
+    run "$DRILL/checks/pod-network-unchanged.sh"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"to $HIJACK does not leave through eth0"* ]] || false
+  done
+  export HIJACK=none
+  ROUTE='' run "$DRILL/checks/pod-network-unchanged.sh"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"not through eth0"* ]] || false
-  DNS='' run "$DRILL/checks/pod-network-unchanged.sh"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"no longer resolves"* ]] || false
+}
+
+@test "second network: no DNS answer fails, and dig's timeout message is not an answer" {
+  for answer in '' $';; communications error to 10.96.0.10#53: timed out\n;; no servers could be reached'; do
+    DNS="$answer" run "$DRILL/checks/pod-network-unchanged.sh"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"no longer resolves"* ]] || false
+  done
 }
 
 @test "second network: the stage refuses Cilium and waits for Multus on every node" {
