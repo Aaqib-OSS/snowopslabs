@@ -533,14 +533,16 @@ export function Incidents({ notify, requestConfirm, canOperate = true }: Inciden
               </div>
             )}
             <div className="card-footer">
-              <button
-                className="btn btn-primary"
-                disabled={!!active || busy === `inject:${detail.name}`}
-                title={active ? 'Resolve the active incident first' : undefined}
-                onClick={() => { const f = detail; setDetail(null); confirmInject(f) }}
-              >
-                Inject this incident
-              </button>
+              {canOperate && (
+                <button
+                  className="btn btn-primary"
+                  disabled={!!active || busy === `inject:${detail.name}`}
+                  title={active ? 'Resolve the active incident first' : undefined}
+                  onClick={() => { const f = detail; setDetail(null); confirmInject(f) }}
+                >
+                  Inject this incident
+                </button>
+              )}
               <button className="btn" onClick={() => setDetail(null)}>Close</button>
             </div>
           </div>
