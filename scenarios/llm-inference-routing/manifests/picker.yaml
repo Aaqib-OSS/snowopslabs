@@ -1,0 +1,125 @@
+# The endpoint picker: it reads each model server's metrics and tells the
+# gateway which server gets a request. The InferencePool it serves is yours.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: chat-picker
+  namespace: llm-lab
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: chat-picker
+  namespace: llm-lab
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [inference.networking.k8s.io]
+    resources: [inferencepools]
+    verbs: [get, list, watch]
+  - apiGroups: [inference.networking.x-k8s.io]
+    resources: [inferenceobjectives, inferencemodelrewrites]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: chat-picker
+  namespace: llm-lab
+subjects:
+  - kind: ServiceAccount
+    name: chat-picker
+    namespace: llm-lab
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: chat-picker
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: chat-picker
+  namespace: llm-lab
+data:
+  plugins.yaml: |
+    apiVersion: inference.networking.x-k8s.io/v1alpha1
+    kind: EndpointPickerConfig
+    plugins:
+      - type: queue-scorer                 # fewer waiting requests is better
+      - type: kv-cache-utilization-scorer  # more free cache is better
+      - type: prefix-cache-scorer          # has read this prompt's beginning before
+    schedulingProfiles:
+      - name: default
+        plugins:
+          - {pluginRef: queue-scorer, weight: 2}
+          - {pluginRef: kv-cache-utilization-scorer, weight: 2}
+          - {pluginRef: prefix-cache-scorer, weight: 3}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chat-picker
+  namespace: llm-lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: chat-picker
+  template:
+    metadata:
+      labels:
+        app: chat-picker
+    spec:
+      serviceAccountName: chat-picker
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: picker
+          image: registry.k8s.io/gateway-api-inference-extension/epp:v1.5.0
+          args:
+            - --pool-name=chat-model
+            - --pool-namespace=llm-lab
+            - --config-file=/config/plugins.yaml
+            - --v=2
+          ports:
+            - containerPort: 9002
+            - containerPort: 9003
+            - containerPort: 9090
+          volumeMounts:
+            - name: config
+              mountPath: /config
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+      volumes:
+        - name: config
+          configMap:
+            name: chat-picker
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chat-picker
+  namespace: llm-lab
+spec:
+  selector:
+    app: chat-picker
+  ports:
+    - port: 9002
+      appProtocol: http2
+---
+# The picker serves TLS with a certificate it signs itself.
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: chat-picker
+  namespace: llm-lab
+spec:
+  host: chat-picker
+  trafficPolicy:
+    tls:
+      mode: SIMPLE
+      insecureSkipVerify: true

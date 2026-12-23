@@ -1,0 +1,17 @@
+# The three model servers as one pool, with the picker that chooses among them.
+apiVersion: inference.networking.k8s.io/v1
+kind: InferencePool
+metadata:
+  name: chat-model
+  namespace: llm-lab
+spec:
+  selector:
+    matchLabels:
+      app: chat-model
+  targetPorts:
+    - number: 8000
+  endpointPickerRef:
+    name: chat-picker
+    port:
+      number: 9002
+    failureMode: FailOpen

@@ -806,6 +806,19 @@ STUB
   assert_called kubectl "patch deployment backup --patch ips 10.50.0.20/24"
 }
 
+@test "mesh-service-identity writes a rule for reports from the one for checkout" {
+  solve_copy mesh-service-identity
+  kubectl_with <<<''
+  stub_script labctl <<<'cat "'"$ROOT"'/scenarios/mesh-service-identity/$4"'
+  run "$SOLVE"
+  assert_success
+  grep -q "mode: STRICT" "$APPLIED"
+  grep -q "name: allow-nothing" "$APPLIED"
+  grep -q "sa/checkout" "$APPLIED"
+  grep -q "sa/reports" "$APPLIED"
+  grep -q '"/report"' "$APPLIED"
+}
+
 @test "service-across-clusters connects the clusters, then shares both Services" {
   solve_copy service-across-clusters
   pin_cilium
@@ -836,6 +849,15 @@ STUB
   run "$SOLVE"
   assert_success
   in_order kubectl '{"data":{"pod-ranges":"10.244.0.0/16"}}' "rollout restart daemonset/node-guard" "http://10.244.1.2:7400/hostname"
+}
+
+@test "llm-inference-routing moves the chat only when the gateway answers" {
+  solve_copy llm-inference-routing
+  kubectl_with <<<''
+  run "$SOLVE"
+  assert_success
+  for file in pool gateway; do grep -q "rendered: manifests/$file.yaml" "$APPLIED"; done
+  in_order kubectl "http://chat-istio/v1/chat/completions" "CHAT_URL=http://chat-istio.llm-lab"
 }
 
 @test "every scenario has a solve script" {

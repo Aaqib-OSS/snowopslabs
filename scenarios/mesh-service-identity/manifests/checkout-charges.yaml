@@ -1,0 +1,20 @@
+# checkout may charge, and nothing else. The caller is named by its
+# ServiceAccount, which the mesh certificate proves.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: payments-callers
+  namespace: id-shop
+spec:
+  selector:
+    matchLabels:
+      app: payments
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals: ["cluster.local/ns/id-shop/sa/checkout"]
+      to:
+        - operation:
+            methods: ["POST"]
+            paths: ["/charge"]
