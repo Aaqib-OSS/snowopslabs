@@ -11,7 +11,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SYSTEM_NS="istio-system"
-ISTIO_VERSION="${ISTIO_VERSION:-1.24.2}"
+ISTIO_VERSION="${ISTIO_VERSION:-1.32.2}"
 MESH_NAMESPACE="${MESH_NAMESPACE:-${WORKLOAD_NAMESPACE:-go-api}}"
 
 echo "Installing Istio ${ISTIO_VERSION} (sidecar mode)..."
@@ -58,4 +58,4 @@ echo ""
 echo "Istio installed successfully."
 echo "    Control plane: namespace '$SYSTEM_NS'"
 echo "    Meshed namespace: '$MESH_NAMESPACE' (label istio-injection=enabled)"
-echo "    Verify a sidecar: kubectl get pod -n $MESH_NAMESPACE -o jsonpath='{.items[0].spec.containers[*].name}'"
+echo "    Verify a sidecar: kubectl get pod -n $MESH_NAMESPACE -o jsonpath='{.items[0].spec.initContainers[*].name}'"

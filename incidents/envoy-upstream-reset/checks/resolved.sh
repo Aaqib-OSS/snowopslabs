@@ -27,7 +27,7 @@ fi
 
 # Every pod behind the Service must still be in the mesh.
 PODS="$(kubectl -n "$NS" get pods -l "app=$SVC" --field-selector=status.phase=Running \
-  -o 'jsonpath={range .items[*]}{.metadata.name}{"="}{.spec.containers[*].name}{"\n"}{end}' 2>/dev/null || true)"
+  -o 'jsonpath={range .items[*]}{.metadata.name}{"="}{.spec.initContainers[*].name}{" "}{.spec.containers[*].name}{"\n"}{end}' 2>/dev/null || true)"
 if [ -z "$PODS" ]; then
   echo "FAIL: no Running pod of $NS/$SVC (label app=$SVC)." >&2
   exit 1

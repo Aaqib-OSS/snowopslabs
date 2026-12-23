@@ -37,7 +37,7 @@ echo "Sidecars in '$MESH_NAMESPACE':"
 if kubectl get namespace "$MESH_NAMESPACE" >/dev/null 2>&1; then
   found=0
   for pod in $(kubectl get pods -n "$MESH_NAMESPACE" -o jsonpath='{.items[*].metadata.name}' 2>/dev/null); do
-    if kubectl get pod "$pod" -n "$MESH_NAMESPACE" -o jsonpath='{.spec.containers[*].name}' 2>/dev/null | grep -qw istio-proxy; then
+    if kubectl get pod "$pod" -n "$MESH_NAMESPACE" -o jsonpath='{.spec.initContainers[*].name} {.spec.containers[*].name}' 2>/dev/null | grep -qw istio-proxy; then
       echo "  $pod: istio-proxy present"
       found=1
     fi
