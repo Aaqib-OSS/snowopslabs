@@ -336,6 +336,13 @@ With --watch, checks are re-run every --interval until they all pass or
 			runner := newCheckRunner()
 			fixture := checkfixture.New()
 			if verifyRecord != "" {
+				// Read before the checks run: SinceActivation counts minutes,
+				// and slow checks would leave a later value than they used.
+				vars, err := scenes.CheckVars(args[0])
+				if err != nil {
+					return err
+				}
+				fixture.Vars = vars
 				checkfixture.Record(runner, fixture)
 			}
 			results, err := scenes.Verify(ctx, args[0], runner)
@@ -347,7 +354,7 @@ With --watch, checks are re-run every --interval until they all pass or
 				fmt.Printf("All %d checks passed.\n", len(results))
 				printSignupNudge(os.Stdout)
 				recordScenarioVerify(args[0], results, startedAt)
-				return saveFixture(args[0], fixture, results)
+				return saveFixture(fixture, results)
 			}
 			// Count failures separately from pending checks, which are waiting
 			// for the learner's next step.
@@ -364,7 +371,7 @@ With --watch, checks are re-run every --interval until they all pass or
 			if !verifyWatch || time.Now().After(deadline) {
 				printVerifyRemediation(results)
 				recordScenarioVerify(args[0], results, startedAt)
-				if err := saveFixture(args[0], fixture, results); err != nil {
+				if err := saveFixture(fixture, results); err != nil {
 					return err
 				}
 				if failed == 0 && pending > 0 {
@@ -386,18 +393,13 @@ With --watch, checks are re-run every --interval until they all pass or
 
 // saveFixture writes what the lab answered this verify's declared checks to
 // --record, for the scenario's replay tests. It does nothing without --record.
-func saveFixture(name string, f *checkfixture.Fixture, results []checks.Result) error {
+func saveFixture(f *checkfixture.Fixture, results []checks.Result) error {
 	if verifyRecord == "" {
 		return nil
 	}
-	vars, err := scenes.CheckVars(name)
-	if err != nil {
-		return err
-	}
 	// Paths on this machine name no lab state, and a fixture is committed.
-	delete(vars, "ProjectRoot")
-	delete(vars, "StateDir")
-	f.Vars = vars
+	delete(f.Vars, "ProjectRoot")
+	delete(f.Vars, "StateDir")
 	f.SetResults(results)
 	if err := f.Save(verifyRecord); err != nil {
 		return fmt.Errorf("writing the check fixture: %w", err)
