@@ -72,6 +72,13 @@ request did not complete within requested timeout`. This is apiserver pressure,
 not a chart fault: retry the same command, or free capacity by tearing down
 another scenario first.
 
+**The network plugin is chosen with the cluster, not added to it.** Set
+`CNI_PROVIDER` before `labctl start`. `platform/network/cilium/install.sh`
+refuses a cluster that already has another plugin, because both would answer for
+the same pods. `labctl platform down network/cilium` leaves every pod without a
+network and the nodes `NotReady` until a plugin is installed again:
+`labctl platform up network/cilium`.
+
 **The Gateway API CRDs belong to every implementation, not to one chart.**
 Envoy Gateway's chart bundles them, but another Gateway API controller reads the
 same `*.gateway.networking.k8s.io` CRDs. `platform/gateway/envoy-gateway/uninstall.sh`

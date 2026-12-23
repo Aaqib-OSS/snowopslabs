@@ -32,6 +32,8 @@ platform:
   monitoring/metrics: 650
   monitoring/grafana: 600
   data/kafka: 1200
+  # The pods' working sets on a kind lab with two workers, measured 2026-12-23.
+  network/cilium: 600
   data/postgres: 300  # estimate
   gitops/argocd: 350
   chaos/chaos-mesh: 100

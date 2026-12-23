@@ -60,6 +60,10 @@ type Config struct {
 	// running lab's hostnames use. Empty before the runtime recorded one.
 	RecordedDomainSuffix string
 
+	// CNIProvider is the network plugin the kind cluster is built with: empty
+	// for the one kind installs, "cilium", or "none" for a cluster without one.
+	CNIProvider string
+
 	// Provider selections
 	IngressProvider     string
 	MetricsProvider     string
@@ -185,6 +189,7 @@ func Load(projectRoot string) (*Config, error) {
 	cfg.RegistryType = resolveEnv(fileVals, "REGISTRY_TYPE", "k3d-import")
 	cfg.MonitoringNamespace = resolveEnv(fileVals, "MONITORING_NAMESPACE", "monitoring")
 
+	cfg.CNIProvider = resolveEnv(fileVals, "CNI_PROVIDER", "")
 	cfg.IngressProvider = resolveEnv(fileVals, "INGRESS_PROVIDER", "traefik")
 	// Each provider installs an IngressClass of its own name, so an Ingress
 	// with any other class is never routed.

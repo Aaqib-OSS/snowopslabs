@@ -185,6 +185,20 @@ func TestResetPlan_TearsDownInReverseAndKeepsIngress(t *testing.T) {
 	}
 }
 
+// A cluster without its network plugin runs nothing, so the plugin goes in
+// first and a reset leaves it.
+func TestPlans_NetworkPluginFirstInAndNeverOut(t *testing.T) {
+	restore := RestorePlan(&Snapshot{Platform: []string{"gitops/argocd", "ingress/traefik", "network/cilium"}})
+	if len(restore) == 0 || restore[0].Target != "network/cilium" {
+		t.Errorf("restore plan starts with %v, want network/cilium", restore)
+	}
+	for _, a := range ResetPlan([]string{"network/cilium", "ingress/traefik", "gitops/argocd"}, nil, nil) {
+		if a.Target == "network/cilium" {
+			t.Errorf("reset plan has %v, want the network plugin kept", a)
+		}
+	}
+}
+
 func TestResetPlanKeeping_LeavesTheKeptAppsDeployed(t *testing.T) {
 	tests := []struct {
 		name string

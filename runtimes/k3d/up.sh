@@ -40,6 +40,14 @@ NODE_CHECK_INTERVAL="${NODE_CHECK_INTERVAL:-10}"
 # shellcheck source=../_lib/outputs.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/_lib/outputs.sh"
 
+# k3s carries its own network plugin and kube-proxy inside its binary, so
+# swapping them is a kind feature.
+if [ -n "${CNI_PROVIDER:-}" ]; then
+  echo "ERROR: CNI_PROVIDER='$CNI_PROVIDER' needs a kind cluster; the k3d profile keeps the plugin k3s has built in." >&2
+  echo "  Set PROFILE=kind in .env, then 'labctl start'. Or remove CNI_PROVIDER to use k3d." >&2
+  exit 1
+fi
+
 ensure_docker_running || exit 1
 
 # ---------------------------------------------------------------------------

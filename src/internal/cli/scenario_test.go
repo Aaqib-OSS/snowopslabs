@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/snowops-oss/snowopslabs/internal/checkfixture"
 	"github.com/snowops-oss/snowopslabs/internal/labtest"
@@ -495,7 +496,11 @@ checks:
     script: checks/ok.sh
 `)
 	l.Write(t, "scenarios/recorded/checks/ok.sh", "#!/usr/bin/env bash\nexit 0\n")
-	l.ingress.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "ok") })
+	slow := func() {}
+	l.ingress.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
+		slow()
+		fmt.Fprint(w, "ok")
+	})
 	l.mustRun("scenario", "up", "recorded")
 
 	tests := []struct {
@@ -539,6 +544,26 @@ checks:
 			}
 		})
 	}
+
+	t.Run("a slow check does not move the recorded minutes", func(t *testing.T) {
+		marker := filepath.Join(scenes.StateRoot, "scenarios", "recorded.active")
+		// The check takes ten minutes, as far as the lab's clock can tell.
+		slow = func() {
+			then := time.Now().Add(-10 * time.Minute)
+			if err := os.Chtimes(marker, then, then); err != nil {
+				t.Error(err)
+			}
+		}
+		path := filepath.Join(t.TempDir(), "slow.json")
+		l.run("scenario", "verify", "recorded", "--record", path)
+		f, err := checkfixture.Load(path)
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if got := f.Vars["SinceActivation"]; got != "1m" {
+			t.Errorf("SinceActivation = %q, want the 1m the checks were rendered with", got)
+		}
+	})
 
 	t.Run("a fixture it cannot write fails the verify", func(t *testing.T) {
 		l.Write(t, "blocker", "x")

@@ -46,6 +46,28 @@ labctl platform down
 
 ## Components by Category
 
+### Network
+
+The cluster's network plugin. It is chosen when the cluster is built, because
+two plugins cannot share the nodes.
+
+| Provider | Chart | Description |
+|----------|-------|-------------|
+| **cilium** | `cilium/cilium` | eBPF datapath with network policy up to HTTP, a replacement for kube-proxy, Hubble's flow log and metrics, the egress gateway and the BGP control plane |
+
+Set `PROFILE=kind` and `CNI_PROVIDER=cilium` in `.env` before `labctl start`, or
+`labctl reset --rebuild` an existing lab
+([Network plugin](../docs/runtime-profiles.md#network-plugin)). It is not part of
+the bulk `labctl platform up`. On a cluster that has another plugin the install
+stops before it changes anything. `labctl reset` keeps it, since the cluster
+cannot run without it.
+
+Hubble's metrics are served on the agents. Read the flow log with:
+
+```bash
+kubectl -n kube-system exec ds/cilium -c cilium-agent -- hubble observe --last 20
+```
+
 ### Ingress
 
 Controls external traffic routing into the cluster.
@@ -322,6 +344,9 @@ echo "$RELEASE_NAME installed."
 
 ```
 platform/
+  network/
+    _interface.yaml
+    cilium/               install.sh, uninstall.sh, status.sh, values.yaml
   ingress/
     _interface.yaml
     traefik/              install.sh, uninstall.sh, status.sh, values.yaml
