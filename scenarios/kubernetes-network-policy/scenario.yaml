@@ -1,0 +1,160 @@
+apiVersion: scenario.snowops.net/v2
+name: kubernetes-network-policy
+displayName: "Write Network Policies from a List of Rules"
+description: "Last night the ops team added one network policy for its metrics. Now the shop is down, and a pod that should reach nothing reads its database. You get six rules in plain words and turn them into standard Kubernetes policies: deny by default, one rule at each end of a call, a door for customers, one pod of another team, and a network outside the cluster less one address. A table shows who reaches whom after every step, and the checks send the calls themselves."
+category: networking
+track: kubernetes
+level: intermediate
+minutes: 45
+prerequisites:
+  platform: []
+  apps: []
+# Memory for this scenario's own workloads: nine small agnhost containers, and
+# three more beside the cluster.
+requirements:
+  memory: 200Mi
+runtimes:
+  - k3d
+  - kind
+
+objectives:
+  - "Explain why one policy that allows something can take an app down"
+  - "Deny both directions for a whole namespace and keep name lookups working"
+  - "Open one call with a rule at each end, by pod label and port"
+  - "Let in one pod of another namespace, and see how one dash lets in all of them"
+  - "Allow a network outside the cluster with an ipBlock, less one address"
+
+stages:
+  - name: shop
+    description: web, api and db with last night's policy in rules-shop, the ops team's scraper and toolbox, and another team's pod
+    components:
+      - name: shop
+        type: manifest
+        path: manifests/shop.yaml
+  - name: rules
+    description: The bank's three servers next to the cluster, and the ConfigMap rules with the six rules to write
+    components:
+      - name: rules
+        type: script
+        script: scripts/stage-rules.sh
+        uninstallScript: scripts/unstage-rules.sh
+
+checks:
+  - name: shop-ready
+    type: kubectl
+    resource: deployment/api
+    namespace: rules-shop
+    jsonpath: "{.status.readyReplicas}"
+    operator: ">="
+    value: "1"
+    remediation: "The api pod is still starting. Look: kubectl -n rules-shop get pods"
+
+  - name: closed-unless-listed
+    type: script
+    script: checks/closed-unless-listed.sh
+    timeoutSeconds: 120
+    pending: true
+    remediation: "Rule 1. Deny both directions for every pod and allow DNS: labctl scenario render kubernetes-network-policy manifests/default-deny.yaml | kubectl apply -f -. It stays red until ops-metrics is corrected too, because a deny takes nothing away from a policy that allows."
+
+  - name: customers-reach-web
+    type: script
+    script: checks/customers-reach-web.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Rule 2. Yours to write: podSelector app: web, policyTypes [Ingress], and one ingress rule that has ports (8080) and no from."
+
+  - name: orders-flow
+    type: script
+    script: checks/orders-flow.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Rules 3 and 4. Snippet 2 opens web to api. Copy its two policies for api to db: other labels, port 5432."
+
+  - name: only-the-scraper
+    type: script
+    script: checks/only-the-scraper.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Rule 5. Correct the ops team's policy: one item under from that holds both selectors (snippet 3), and port 9100: kubectl -n rules-shop edit networkpolicy ops-metrics"
+
+  - name: bank-without-the-retired
+    type: script
+    script: checks/bank-without-the-retired.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Rule 6. An ipBlock with except, in Egress for app: api (snippet 4). Both addresses are in the ConfigMap rules."
+
+references:
+  - label: "Kubernetes - Network policies"
+    url: "https://kubernetes.io/docs/concepts/services-networking/network-policies/"
+    note: "Every field used here. Read 'Behavior of to and from selectors' for the dash."
+  - label: "Kubernetes - Declare network policy"
+    url: "https://kubernetes.io/docs/tasks/administer-cluster/declare-network-policy/"
+    note: "The shortest worked example, from open to closed."
+
+snippets:
+  - label: "1. Deny by default, with DNS allowed"
+    description: "podSelector: {} selects every pod of the namespace. A direction that is listed in policyTypes and has no rule allows nothing."
+    path: manifests/default-deny.yaml
+    exercise: true
+  - label: "2. web calls api: one rule at each end"
+    description: "The caller's Egress and the other side's Ingress. Rule 4 has the same shape."
+    path: manifests/web-to-api.yaml
+    exercise: true
+  - label: "3. One dash or two"
+    description: "The same two selectors, read as 'and' and as 'or'. The names here are not the shop's."
+    yaml: |
+      # and: pods labelled app=backup, in the namespace storage
+      from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: storage
+          podSelector:
+            matchLabels:
+              app: backup
+
+      # or: every pod in the namespace storage, and also pods labelled
+      # app=backup in the policy's own namespace
+      from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: storage
+        - podSelector:
+            matchLabels:
+              app: backup
+  - label: "4. api calls the bank"
+    description: "Replace <bank-network> and <retired-ip> with the addresses from the ConfigMap rules."
+    path: manifests/api-to-bank.yaml
+    exercise: true
+
+explore:
+  commands:
+    - label: "1. Read the six rules"
+      command: "kubectl -n rules-shop get configmap rules -o jsonpath='{.data.rules}'; echo"
+    - label: "2. See who reaches whom now. Run this again after every step"
+      command: "sh {{.ProjectRoot}}/scenarios/kubernetes-network-policy/scripts/who-reaches-whom.sh"
+    - label: "3. Read the one policy that did this, the way Kubernetes understood it"
+      command: "kubectl -n rules-shop describe networkpolicy ops-metrics"
+    - label: "4. Rule 1: close the namespace (snippet 1)"
+      command: "labctl scenario render kubernetes-network-policy manifests/default-deny.yaml | kubectl apply -f -"
+    - label: "5. Rule 3: web calls api (snippet 2), and one call by hand"
+      command: "labctl scenario render kubernetes-network-policy manifests/web-to-api.yaml | kubectl apply -f - && sleep 3 && kubectl -n rules-shop exec deploy/web -c app -- curl -s -m 3 http://api:8080/hostname; echo"
+    - label: "6. Rules 2 and 4 are yours. Look up a field when you need it"
+      command: "kubectl explain networkpolicy.spec.ingress"
+    - label: "7. Rule 5: correct the ops team's policy"
+      command: "kubectl -n rules-shop edit networkpolicy ops-metrics"
+    - label: "8. Rule 6: the bank, without the retired server (snippet 4)"
+      command: "labctl scenario render kubernetes-network-policy manifests/api-to-bank.yaml | sed \"s#<bank-network>#$(kubectl -n rules-shop get cm rules -o jsonpath='{.data.bank-network}')#; s#<retired-ip>#$(kubectl -n rules-shop get cm rules -o jsonpath='{.data.retired-ip}')#\" | kubectl apply -f -"
+    - label: "9. Grade it"
+      command: "labctl scenario verify kubernetes-network-policy"
+  tips:
+    - "A pod is open until the first policy selects it. From then on it is closed in that direction, except for what some policy allows. So a policy written to let the scraper in shut everyone else out."
+    - "Policies only add up. There is no rule that denies, and no order. To take a permission away, find the policy that gives it."
+    - "Read each rule as one call: who, to whom, on which port. Then write its two ends. When a call fails with both policies there, one of them selects no pod: compare the labels with 'kubectl -n rules-shop get pods --show-labels'."
+    - "A podSelector on its own means pods in the policy's own namespace. To name a pod elsewhere it needs the namespaceSelector in the same item."
+    - "Every namespace carries the label kubernetes.io/metadata.name with its own name. Nobody has to add it, and only someone who may create namespaces can fake it."
+    - "Answers need no rule. When a call is allowed, its reply comes back on the same connection."
+    - "The port in a rule is the pod's port, not the Service's. Here they are the same number. When a Service maps 80 to 8080, the rule says 8080."
+    - "An ipBlock is for addresses outside the cluster. Pods get new addresses all the time, so select them by label."
+    - "A refused call looks like a timeout on some network plugins and like 'connection refused' on others. The policy object never says so itself, and a plugin without support ignores policies in silence. That is why you send the calls."
+    - "Tear down with 'labctl scenario down kubernetes-network-policy': the three namespaces go, your policies with them, and the bank's containers."

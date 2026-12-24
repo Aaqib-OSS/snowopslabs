@@ -957,3 +957,31 @@ STUB
   HTTP_PORT='' prom up
   assert_called curl "http://prometheus.lab.localhost/api/v1/query"
 }
+
+@test "kubernetes-network-policy writes a policy for each rule, and corrects the one that was there" {
+  solve_copy kubernetes-network-policy
+  kubectl_with <<<'case "$*" in *"{.data.bank-servers}"*) printf "172.18.0.7 172.18.0.8" ;; esac'
+  run "$SOLVE"
+  assert_success
+  for file in default-deny web-to-api api-to-bank; do grep -q "rendered: manifests/$file.yaml" "$APPLIED"; done
+  for name in customers-call-web api-calls-db db-takes-api ops-metrics; do grep -q "name: $name" "$APPLIED"; done
+  assert_called kubectl "http://172.18.0.7:8443/hostname"
+  kubectl_with <<<'case "$*" in *"http://db:5432"*) exit 28 ;; esac'
+  run "$SOLVE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"db answering api"* ]] || false
+}
+
+@test "trace-slow-hop turns tracing on, repairs the headers and takes the delay out" {
+  solve_copy trace-slow-hop
+  kubectl_with <<<'case "$*" in *show_trace.py*) echo "rates answers" ;; esac'
+  run "$SOLVE"
+  assert_success
+  grep -q "rendered: manifests/tracing.yaml" "$APPLIED"
+  assert_called kubectl "HAND_ON_HEADERS=x-request-id traceparent tracestate"
+  assert_called kubectl "/spec/http/0/fault"
+  kubectl_with <<<''
+  run "$SOLVE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"a trace that reaches rates"* ]] || false
+}
