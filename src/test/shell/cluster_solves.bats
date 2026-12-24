@@ -776,6 +776,36 @@ STUB
   assert_called docker "exec w1 sh -c iptables-save"
 }
 
+@test "cluster-dns-routing forwards the zone to the company server's address, then patches the exporter" {
+  solve_copy cluster-dns-routing
+  stub_script labctl <<'STUB'
+case "$*" in
+  *coredns-corefile*) echo 'forward . <corp-dns-ip>' ;;
+  *exporter-dns*) echo 'ndots patch' ;;
+esac
+STUB
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *"get service corp-dns"*) printf 10.96.0.53 ;;
+  "apply --server-side"*) cat >>"$APPLIED" ;;
+esac
+STUB
+  run "$SOLVE"
+  assert_success
+  grep -q "forward . 10.96.0.53" "$APPLIED"
+  in_order kubectl "rollout restart deployment/coredns" "patch deployment exporter --patch ndots patch"
+}
+
+@test "second-pod-network attaches each pod with its own address" {
+  solve_copy second-pod-network
+  kubectl_with <<<''
+  stub_script labctl <<<'echo "ips 10.50.0.10/24"'
+  run "$SOLVE"
+  assert_success
+  assert_called kubectl "patch deployment store --patch ips 10.50.0.10/24"
+  assert_called kubectl "patch deployment backup --patch ips 10.50.0.20/24"
+}
+
 @test "service-across-clusters connects the clusters, then shares both Services" {
   solve_copy service-across-clusters
   pin_cilium
@@ -792,6 +822,20 @@ STUB
   grep -q "172.18.0.9" "$APPLIED"
   assert_called helm "--version 9.9.9 -n kube-system --reuse-values"
   in_order kubectl "deployment/clustermesh-apiserver" "annotate service stock catalog service.cilium.io/global=true" "catalog service.cilium.io/affinity=local"
+}
+
+@test "trace-dropped-packets gives the agent the whole pod network" {
+  solve_copy trace-dropped-packets
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *kubeadm-config*) printf 'networking:\n  podSubnet: 10.244.0.0/16\n' ;;
+  *"app=till"*) echo pod/till-1 ;;
+  *"app=ledger"*) echo 10.244.1.2 ;;
+esac
+STUB
+  run "$SOLVE"
+  assert_success
+  in_order kubectl '{"data":{"pod-ranges":"10.244.0.0/16"}}' "rollout restart daemonset/node-guard" "http://10.244.1.2:7400/hostname"
 }
 
 @test "every scenario has a solve script" {

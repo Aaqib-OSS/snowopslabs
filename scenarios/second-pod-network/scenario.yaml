@@ -1,0 +1,127 @@
+apiVersion: scenario.snowops.net/v2
+name: second-pod-network
+displayName: "Give Pods a Second Network"
+description: "Put backup traffic on a network of its own. A store listens only on the storage network and a backup client cannot reach it, because a pod gets one interface by default. You define the storage network for Multus, attach both pods with fixed addresses, and check that everything else, DNS and the default route included, still uses the pod network."
+category: networking
+track: kubernetes
+level: advanced
+minutes: 35
+prerequisites:
+  platform: []
+  apps: []
+# Memory for this scenario's own workloads: Multus on three nodes and two
+# small pods.
+requirements:
+  memory: 200Mi
+  agents: 2
+runtimes:
+  - kind
+
+objectives:
+  - "Explain what Multus adds to the cluster's own network plugin, and what it leaves alone"
+  - "Define a macvlan network with a NetworkAttachmentDefinition"
+  - "Attach a pod to it with a fixed address, through the annotation Multus reads"
+  - "Show from inside the pod which traffic uses which interface"
+
+stages:
+  - name: multus
+    description: Multus on every node, beside the cluster's own network plugin
+    components:
+      - name: node-plugins
+        type: script
+        script: scripts/check-plugin.sh
+        uninstallScript: scripts/remove-multus.sh
+      - name: multus
+        type: manifest
+        path: manifests/multus.yaml
+      - name: multus-ready
+        type: script
+        script: scripts/stage-multus.sh
+  - name: storage-lab
+    description: The store and the backup client on two nodes, and the network team's brief
+    components:
+      - name: storage-lab
+        type: manifest
+        path: manifests/storage.yaml
+      - name: pods-ready
+        type: script
+        script: scripts/wait-ready.sh
+
+checks:
+  - name: multus-ready
+    type: kubectl
+    resource: daemonset/kube-multus-ds
+    namespace: kube-system
+    jsonpath: "{.status.numberReady}"
+    operator: ">="
+    value: "3"
+    remediation: "Multus must run on every node. Look: kubectl -n kube-system get pods -l app=multus -o wide"
+
+  - name: both-pods-attached
+    type: script
+    script: checks/both-pods-attached.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Create the network (snippet 1), then add the annotation to both Deployments' pod templates (snippet 2), with each pod's address from network-brief."
+
+  - name: backup-uses-storage-network
+    type: script
+    script: checks/backup-uses-storage-network.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Read both ends: kubectl -n storage-lab logs deploy/store --tail=2; kubectl -n storage-lab logs deploy/backup --tail=2"
+
+  - name: pod-network-unchanged
+    type: script
+    script: checks/pod-network-unchanged.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "The second network must not carry a default route: leave gateway, routes and default-route out of the definition and the annotation."
+
+references:
+  - label: "Multus - How to use"
+    url: "https://github.com/k8snetworkplumbingwg/multus-cni/blob/v4.3.2/docs/how-to-use.md"
+    note: "The annotation's short and JSON forms, and how to read the result from the pod's status."
+  - label: "CNI plugins - macvlan"
+    url: "https://www.cni.dev/plugins/current/main/macvlan/"
+    note: "The modes, and why a node cannot reach its own macvlan pods."
+  - label: "Kubernetes - Network plugins"
+    url: "https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/"
+    note: "How the runtime picks the network configuration it uses."
+
+snippets:
+  - label: "1. The storage network"
+    description: "A macvlan interface on each node's eth0. The address comes from the pod's annotation, so the ips capability is on."
+    path: manifests/storage-network.yaml
+    exercise: true
+  - label: "2. Attach the store"
+    description: "A patch for the store's Deployment. Patch the backup Deployment the same way, with 10.50.0.20/24."
+    path: manifests/attach-store.yaml
+    exercise: true
+    apply: "kubectl -n storage-lab patch deployment store --patch ...   (command 4 in full)"
+
+explore:
+  commands:
+    - label: "1. See that both pods have one interface, and what they say about it"
+      command: "kubectl -n storage-lab exec deploy/store -- ip -br -4 addr; kubectl -n storage-lab logs deploy/store --tail=1; kubectl -n storage-lab logs deploy/backup --tail=1"
+    - label: "2. Read the addresses the network team gave you"
+      command: "kubectl -n storage-lab get configmap network-brief -o jsonpath='{.data}' | tr ',' '\\n'"
+    - label: "3. Create the storage network (snippet 1)"
+      command: "labctl scenario render second-pod-network manifests/storage-network.yaml | kubectl apply -f -"
+    - label: "4. Attach the store (snippet 2)"
+      command: "kubectl -n storage-lab patch deployment store --patch \"$(labctl scenario render second-pod-network manifests/attach-store.yaml)\" && kubectl -n storage-lab rollout status deployment/store"
+    - label: "5. Attach the backup client, with its own address"
+      command: "kubectl -n storage-lab patch deployment backup --patch \"$(labctl scenario render second-pod-network manifests/attach-store.yaml | sed 's/10.50.0.10/10.50.0.20/')\" && kubectl -n storage-lab rollout status deployment/backup"
+    - label: "6. Look at the second interface, the routes, and what Multus reports"
+      command: "kubectl -n storage-lab exec deploy/backup -- sh -c 'ip -br -4 addr; ip route' && kubectl -n storage-lab get pod -l app=backup -o jsonpath='{.items[0].metadata.annotations.k8s\\.v1\\.cni\\.cncf\\.io/network-status}'"
+    - label: "7. Grade it"
+      command: "labctl scenario verify second-pod-network"
+  tips:
+    - "Runs on a kind lab with two workers and kind's own network: set PROFILE=kind and AGENTS=2 in .env, leave CNI_PROVIDER unset, then 'labctl reset --rebuild'. That replaces the lab you have now."
+    - "Multus does no networking of its own. It calls the cluster's plugin for eth0 as before, then the plugin named in your definition for net1."
+    - "The annotation belongs in the pod template, under spec.template.metadata. On the Deployment itself nothing reads it."
+    - "A pod gets its interfaces when it starts, so a running pod is not attached. Patching the template replaces the pod for you."
+    - "Fixed addresses and rolling updates do not mix: for a moment two pods would hold the same one. Both Deployments use the Recreate strategy for that reason."
+    - "The definition is namespaced. A pod asks for a network in its own namespace, or writes namespace/name for another."
+    - "Service, NetworkPolicy and cluster DNS know nothing about net1. Traffic there is yours to secure."
+    - "Tear down with 'labctl scenario down second-pod-network'. It removes the pods, Multus and what Multus wrote on the nodes."

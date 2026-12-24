@@ -1,0 +1,113 @@
+apiVersion: scenario.snowops.net/v2
+name: cluster-dns-routing
+displayName: "Teach Cluster DNS New Names"
+description: "Change the DNS every pod depends on, without taking it down. An app needs names only the company's DNS server knows, another calls a service by the name it had before it moved, and a third asks four questions for every answer. You forward a zone, rewrite one name and set a resolver option, and the checks ask every CoreDNS pod directly."
+category: networking
+track: kubernetes
+level: intermediate
+minutes: 35
+prerequisites:
+  platform: []
+  apps: []
+# Memory for this scenario's own workloads: a small DNS server and three
+# agnhost pods.
+requirements:
+  memory: 100Mi
+runtimes:
+  - kind
+
+objectives:
+  - "Follow one lookup from a pod's resolv.conf to CoreDNS and out to another server"
+  - "Forward one zone to the DNS server that owns it, with a server block of its own"
+  - "Keep an old name working with a rewrite, and limit it to that name"
+  - "Explain what ndots costs, and lower it for one app"
+
+stages:
+  - name: dns-lab
+    description: The company's DNS server, the orders service and the apps that cannot find what they call
+    components:
+      - name: dns-lab
+        type: manifest
+        path: manifests/dns-lab.yaml
+      - name: corefile
+        type: script
+        script: scripts/stage-corefile.sh
+        uninstallScript: scripts/restore-corefile.sh
+
+checks:
+  - name: cluster-names-resolve
+    type: script
+    script: checks/cluster-names-resolve.sh
+    timeoutSeconds: 60
+    remediation: "CoreDNS runs with a broken configuration, or not at all. Read its log: kubectl -n kube-system logs -l k8s-app=kube-dns --tail=20. To start over: labctl scenario up cluster-dns-routing --force"
+
+  - name: corp-zone-forwarded
+    type: script
+    script: checks/corp-zone-forwarded.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Add a server block for corp.internal that forwards to the corp-dns Service's address: snippet 1."
+
+  - name: old-name-works
+    type: script
+    script: checks/old-name-works.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Add the rewrite line to the .:53 block, above the kubernetes plugin: snippet 1."
+
+  - name: exporter-asks-once
+    type: script
+    script: checks/exporter-asks-once.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Set ndots for the exporter in its pod template's dnsConfig: snippet 2."
+
+references:
+  - label: "Kubernetes - Customizing DNS Service"
+    url: "https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/"
+    note: "The Corefile, stub domains and upstream servers."
+  - label: "Kubernetes - DNS for Services and Pods"
+    url: "https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/"
+    note: "Search domains, ndots, dnsPolicy and dnsConfig."
+  - label: "CoreDNS - rewrite plugin"
+    url: "https://coredns.io/plugins/rewrite/"
+    note: "Exact, prefix, suffix and regex rules, and what happens to the name in the answer."
+
+snippets:
+  - label: "1. CoreDNS with the zone and the old name"
+    description: "kind's Corefile with a server block for corp.internal and one rewrite line. Replace <corp-dns-ip> with the corp-dns Service's address."
+    path: manifests/coredns-corefile.yaml
+    exercise: true
+  - label: "2. A lower ndots for one app"
+    description: "A patch for the exporter's Deployment. The pod keeps the cluster's DNS server and search domains."
+    path: manifests/exporter-dns.yaml
+    exercise: true
+    apply: "kubectl -n dns-lab patch deployment exporter --patch ...   (command 7 in full)"
+
+explore:
+  commands:
+    - label: "1. See which lookups fail"
+      command: "kubectl -n dns-lab logs deploy/billing --tail=3"
+    - label: "2. Read where a pod sends its lookups, and what it adds to a name"
+      command: "kubectl -n dns-lab exec deploy/exporter -- cat /etc/resolv.conf"
+    - label: "3. Read CoreDNS's configuration"
+      command: "kubectl -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}'"
+    - label: "4. Ask the company's server directly: it knows the name"
+      command: "kubectl -n dns-lab exec deploy/billing -- dig +short @corp-dns.dns-lab.svc.cluster.local ledger.corp.internal"
+    - label: "5. Give CoreDNS the zone and the old name (snippet 1), and restart it"
+      command: "labctl scenario render cluster-dns-routing manifests/coredns-corefile.yaml | sed \"s/<corp-dns-ip>/$(kubectl -n dns-lab get svc corp-dns -o jsonpath='{.spec.clusterIP}')/\" | kubectl apply --server-side --force-conflicts -f - && kubectl -n kube-system rollout restart deployment/coredns && kubectl -n kube-system rollout status deployment/coredns"
+    - label: "6. Count what one lookup costs the exporter: every question it asks for one name"
+      command: "kubectl -n dns-lab exec deploy/exporter -- dig +search +showsearch hr.corp.internal | grep -E '^;[a-z].*IN'"
+    - label: "7. Lower ndots for the exporter (snippet 2), then run command 6 again"
+      command: "kubectl -n dns-lab patch deployment exporter --patch \"$(labctl scenario render cluster-dns-routing manifests/exporter-dns.yaml)\" && kubectl -n dns-lab rollout status deployment/exporter"
+    - label: "8. Grade it"
+      command: "labctl scenario verify cluster-dns-routing"
+  tips:
+    - "Runs on a kind lab: PROFILE=kind in .env when you build it."
+    - "Every pod's lookups go through these two CoreDNS pods. Restarting them with rollout restart keeps one answering, so a Corefile that does not parse shows up in a pod that never gets Ready instead of an outage."
+    - "The longest matching server block wins. corp.internal gets its own block, and every other name still goes to .:53."
+    - "Forward to the Service's address, not its name. CoreDNS reads the forward line before it can resolve anything."
+    - "A rewrite happens before the lookup, so put it above the kubernetes plugin. CoreDNS also puts the old name back in the answer, which clients insist on."
+    - "ndots:5 means a name with fewer than five dots is first tried under each search domain. For hr.corp.internal that is three failed questions before the right one, on every call."
+    - "Set ndots on the app that needs it. Lowering it everywhere breaks apps that call Services as service.namespace.svc."
+    - "Tear down with 'labctl scenario down cluster-dns-routing'. It puts the original Corefile back and restarts CoreDNS."

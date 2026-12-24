@@ -25,6 +25,7 @@ against:
 | backup-restore-drill | 2.2 GB | |
 | env-promotion | 2.4 GB | |
 | cost-right-sizing | 2.4 GB | OpenCost; on 2 CPUs the inflated request shrinks to what one node can schedule |
+| cluster-dns-routing | 2.5 GB | |
 | autoscaling-under-load | 2.7 GB | KEDA |
 | secrets-management | 2.7 GB | Vault, External Secrets |
 | cni-from-scratch | 2.5 GB | Cilium on three nodes; a lab without Prometheus and Grafana, runs alone |
@@ -39,6 +40,8 @@ against:
 | gitops-cicd | 3.2 GB | Argo CD |
 | observability-sre | 3.3 GB | Loki, Tempo, two Alloy releases (logs, traces) |
 | cilium-network-policy | 3.3 GB | Cilium as the network plugin |
+| trace-dropped-packets | 3.3 GB | a second worker |
+| second-pod-network | 3.3 GB | Multus and a second worker |
 | event-driven-arch | 3.6 GB | Kafka |
 | pod-traffic-encryption | 4.0 GB | Cilium and a second worker; 3.0 GB on a lean lab |
 | cluster-edge-routing | 4.0 GB | Cilium, a second worker and two containers beside the cluster; 3.0 GB on a lean lab |

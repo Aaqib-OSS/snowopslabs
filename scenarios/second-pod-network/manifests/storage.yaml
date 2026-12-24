@@ -1,0 +1,97 @@
+# A store that listens on the storage network only, and a backup client on
+# another node. Until the pods have a second interface, neither can start its
+# work: the store has no address to listen on.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: storage-lab
+  labels:
+    app.kubernetes.io/part-of: second-pod-network
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: network-brief
+  namespace: storage-lab
+data:
+  network: "10.50.0.0/24 on the nodes' interface eth0"
+  store: "10.50.0.10/24"
+  backup: "10.50.0.20/24"
+  rule: "Backups use the storage network. Everything else stays on the pod network."
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: store
+  namespace: storage-lab
+spec:
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: store
+  template:
+    metadata:
+      labels:
+        app: store
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: store
+          image: nicolaka/netshoot:v0.13
+          command: [sh, -c]
+          args:
+            - |
+              until ip -4 -o addr show | grep -q 'inet 10\.50\.0\.10/'; do
+                echo "no address 10.50.0.10 on this pod: the storage network is not attached"
+                sleep 5
+              done
+              echo "serving on the storage network"
+              exec socat TCP-LISTEN:9000,bind=10.50.0.10,fork,reuseaddr SYSTEM:'echo "stored for $SOCAT_PEERADDR"'
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backup
+  namespace: storage-lab
+spec:
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: backup
+  template:
+    metadata:
+      labels:
+        app: backup
+    spec:
+      terminationGracePeriodSeconds: 1
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app: store
+      containers:
+        - name: backup
+          image: nicolaka/netshoot:v0.13
+          command: [sh, -c]
+          args:
+            - |
+              while true; do
+                echo "$(date -u +%T) backup -> $(nc -w 2 10.50.0.10 9000 </dev/null 2>/dev/null || echo no route to the store)"
+                sleep 5
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi

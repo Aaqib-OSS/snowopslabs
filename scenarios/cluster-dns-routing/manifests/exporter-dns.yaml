@@ -1,0 +1,9 @@
+# With ndots 2, a name with two dots or more is asked for as it stands first.
+# The kubelet's default of 5 tries every search domain before it.
+spec:
+  template:
+    spec:
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "2"
