@@ -12,7 +12,7 @@ prerequisites:
 # Memory for this scenario's own workloads: nine small agnhost containers, and
 # three more beside the cluster.
 requirements:
-  memory: 250Mi
+  memory: 200Mi
 runtimes:
   - k3d
   - kind

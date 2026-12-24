@@ -22,7 +22,6 @@ against:
 
 | Scenario | Docker memory | Notes |
 |---|---|---|
-| kubernetes-network-policy | 2.1 GB | three containers beside the cluster |
 | backup-restore-drill | 2.2 GB | |
 | env-promotion | 2.4 GB | |
 | cost-right-sizing | 2.4 GB | OpenCost; on 2 CPUs the inflated request shrinks to what one node can schedule |
@@ -30,6 +29,7 @@ against:
 | autoscaling-under-load | 2.7 GB | KEDA |
 | secrets-management | 2.7 GB | Vault, External Secrets |
 | cni-from-scratch | 2.5 GB | Cilium on three nodes; a lab without Prometheus and Grafana, runs alone |
+| kubernetes-network-policy | 2.6 GB | three containers beside the cluster |
 | supply-chain-security | 2.7 GB | Kyverno, a lab registry, a Trivy Job while it scans |
 | mesh-traffic-management | 2.8 GB | Istio or Linkerd; best with 4 CPUs |
 | gateway-api-migration | 2.8 GB | Envoy Gateway, cert-manager; an estimate until measured on a lab |
@@ -39,7 +39,6 @@ against:
 | pod-ip-exhaustion | 2.7 GB | Cilium on three nodes and 31 small pods; a lab without Prometheus and Grafana, runs alone |
 | llm-inference-routing | 3.0 GB | Istio; three simulated model servers |
 | mesh-access-logs | 3.0 GB | Istio |
-| trace-slow-hop | 3.0 GB | Istio, Jaeger |
 | node-drain-drill | 3.0 GB | adds a second agent node while it runs |
 | security-compliance | 3.1 GB | Kyverno, cert-manager |
 | egress-by-domain-name | 3.2 GB | Cilium, and a container beside the cluster |
@@ -48,6 +47,7 @@ against:
 | observability-sre | 3.3 GB | Loki, Tempo, two Alloy releases (logs, traces) |
 | cilium-network-policy | 3.3 GB | Cilium as the network plugin |
 | service-types | 3.3 GB | Cilium, and a container beside the cluster |
+| trace-slow-hop | 3.3 GB | Istio, Jaeger |
 | trace-dropped-packets | 3.3 GB | a second worker |
 | second-pod-network | 3.3 GB | Multus and a second worker |
 | event-driven-arch | 3.6 GB | Kafka |

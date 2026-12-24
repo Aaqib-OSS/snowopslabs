@@ -15,7 +15,7 @@ prerequisites:
 # Memory for this scenario's own workloads: six small Python services, each
 # with a sidecar, one customer and Jaeger.
 requirements:
-  memory: 550Mi
+  memory: 650Mi
 runtimes:
   - k3d
   - kind

@@ -37,7 +37,7 @@ is on 8080, and on WSL or in Codespaces a browser may need more:
 | `mesh-traffic-management` | Networking | advanced | 40m | Run an Istio canary: weighted split, header-matched fault, STRICT mTLS | 2.8 GB |
 | `gateway-api-migration` | Networking | advanced | 60m | Move a live shop from an Ingress to Gateway API: route, TLS, weighted split, cross-namespace grant, cut-over with no failed requests | 2.8 GB |
 | `service-types` | Networking | beginner | 35m | Give five callers the Service each needs: ClusterIP, headless, NodePort, LoadBalancer, and one for a system outside the cluster | 3.3 GB |
-| `kubernetes-network-policy` | Networking | intermediate | 45m | Turn six rules in plain words into standard NetworkPolicies, and correct the one that took the shop down | 2.1 GB |
+| `kubernetes-network-policy` | Networking | intermediate | 45m | Turn six rules in plain words into standard NetworkPolicies, and correct the one that took the shop down | 2.6 GB |
 | `cilium-network-policy` | Networking | intermediate | 45m | Read who talks to whom in Hubble, close a namespace, allow one HTTP method and path, and find the call you broke | 3.3 GB |
 | `egress-by-domain-name` | Networking | intermediate | 35m | Allow an app one domain name while its address keeps moving, cover a family of names with a pattern, and close DNS as a way out | 3.2 GB |
 | `cni-from-scratch` | Networking | advanced | 45m | Bring a cluster that has no network up yourself: install Cilium to a brief, prove traffic across nodes, retire kube-proxy | 2.5 GB |
@@ -52,7 +52,7 @@ is on 8080, and on WSL or in Codespaces a browser may need more:
 | `second-pod-network` | Networking | advanced | 35m | Give pods a second interface with Multus and macvlan, and keep DNS and the default route where they were | 3.3 GB |
 | `mesh-service-identity` | Networking | intermediate | 35m | Require mesh certificates, refuse everything, then allow each caller one method on one path by its ServiceAccount | 2.9 GB |
 | `mesh-access-logs` | Networking | intermediate | 35m | Turn on one sidecar's log for failures only, and tell three causes of a 5xx apart by their response flags | 3.0 GB |
-| `trace-slow-hop` | Networking | intermediate | 40m | Trace one slow order through six services in Jaeger, repair a trace that breaks half way, and remove the delay it shows | 3.0 GB |
+| `trace-slow-hop` | Networking | intermediate | 40m | Trace one slow order through six services in Jaeger, repair a trace that breaks half way, and remove the delay it shows | 3.3 GB |
 | `security-compliance` | Security | advanced | 60m | Take Kyverno policies from Audit to Enforce and issue a certificate with cert-manager | 3.1 GB |
 | `secrets-management` | Security | intermediate | 35m | Rotate a Vault secret into a running pod through External Secrets, with no restart | 2.7 GB |
 | `supply-chain-security` | Security | advanced | 50m | Scan an image with Trivy, sign it with cosign, and admit only signed images with Kyverno | 2.7 GB |
