@@ -186,7 +186,7 @@ spec:
           args:
             - |
               while true; do
-                code=$(curl -s -m 2 -o /dev/null -w '%{http_code}' -H 'X-Backup: NODE-SECRET-9031' http://vault.enc-bank.svc.cluster.local:18080/hostname)
+                code=$(curl -s -m 2 -o /dev/null -w '%{http_code}' -H 'X-Backup: NODE-SECRET-9031' http://vault:18080/hostname)
                 echo "$(date -u +%T) vault -> $code"
                 sleep 1
               done

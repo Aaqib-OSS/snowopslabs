@@ -18,10 +18,11 @@ code=$(ask "$OTHER" crawler GET http://web.np-other:8080/)
   "Look at it: kubectl -n $OTHER get pods,svc"
 
 # A pod with labels no policy names: only a rule for the whole namespace covers it.
+# The name ends in a dot, so that the host's own search domain is not tried.
 pod="np-probe-$$-$(date +%s)"
 trap 'kubectl -n "$NS" delete pod "$pod" --ignore-not-found --wait=false >/dev/null 2>&1 || true' EXIT
 kubectl -n "$NS" run "$pod" --restart=Never --image=registry.k8s.io/e2e-test-images/agnhost:2.53 --command -- \
-  sh -c 'nslookup web.np-other.svc.cluster.local >/dev/null 2>&1 && echo dns=ok || echo dns=failed
+  sh -c 'nslookup web.np-other.svc.cluster.local. >/dev/null 2>&1 && echo dns=ok || echo dns=failed
 echo out=$(curl -s -m 3 -o /dev/null -w "%{http_code}" http://web.np-other:8080/)' >/dev/null 2>&1 ||
   fail "could not start a probe pod in $NS." "Check the namespace accepts pods: kubectl -n $NS get events"
 waited=0

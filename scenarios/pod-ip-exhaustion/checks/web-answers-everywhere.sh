@@ -16,7 +16,7 @@ while read -r pod ip node; do
 done <<PODS
 $one_each
 PODS
-got=$(ask http://web.ip-lab.svc.cluster.local/hostname)
+got=$(ask http://web.ip-lab/hostname)
 case "$got" in
   web-*) ;;
   *) fail "the client gets no answer from the Service by its name: ${got:-no answer}." \

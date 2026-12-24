@@ -117,4 +117,5 @@ explore:
     - "In a pattern, * stays inside one label: *.receipts.payhub.example matches eu.receipts.payhub.example and not a.eu.receipts.payhub.example. A leading **. matches any depth."
     - "Keep cluster.local among the allowed lookups. A pod tries its own search domains first, and a refused one can end the lookup before the real name is tried."
     - "matchPattern: \"*\" under dns is common in examples. It works, and it lets a compromised pod send data out inside the names it looks up."
+    - "checkout runs with ndots: 1, so it looks up api.payhub.example as it is. A pod's default is 5: it tries the name with every domain of its search list first, and your computer's own domain can be in that list. A policy that names only what you meant refuses that lookup, and some resolvers stop there."
     - "Tear down with 'labctl scenario down egress-by-domain-name': the container goes, and its domains leave the CoreDNS configuration."
