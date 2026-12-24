@@ -422,6 +422,9 @@ STUB
   [ ! -f "$STUB_DIR/commit-1/demo/service.yaml" ]
   grep -qx "image: nginx:1.27.3-alpine" "$STUB_DIR/commit-2/broken/deployment.yaml"
   [ "$(call_count git "push origin main")" -eq 3 ]
+  # A sync that does not ask for pruning leaves the Service running.
+  [ "$(grep -c 'patch application' "$STUB_LOG")" -eq 3 ]
+  [ "$(grep 'patch application' "$STUB_LOG" | grep -c '"prune":true')" -eq 3 ]
   in_order kubectl "patch application gitops-demo" "rollout status deployment/gitops-demo" \
     "scale deployment/gitops-demo --replicas=7" "patch application gitops-demo" "patch application gitops-broken"
 }

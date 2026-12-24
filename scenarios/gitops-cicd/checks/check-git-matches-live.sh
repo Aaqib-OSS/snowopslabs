@@ -59,7 +59,7 @@ if [ "$fail" -ne 0 ]; then
   echo "      Git is the source of truth - do not fix this with kubectl." >&2
   echo "      Push the value you want, then let ArgoCD converge:" >&2
   echo "        kubectl -n argocd patch application gitops-demo --type merge \\" >&2
-  echo "          -p '{\"operation\":{\"initiatedBy\":{\"username\":\"admin\"},\"sync\":{\"revision\":\"main\"}}}'" >&2
+  echo "          -p '{\"operation\":{\"initiatedBy\":{\"username\":\"admin\"},\"sync\":{\"revision\":\"main\",\"prune\":true}}}'" >&2
   exit 1
 fi
 

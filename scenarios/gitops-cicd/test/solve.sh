@@ -18,9 +18,11 @@ git config user.email solve@snowops.test
 git config user.name "cluster suite"
 
 # Sync now rather than waiting for ArgoCD's poll.
+# A sync started by hand prunes only when it says so, whatever the Application's
+# policy is, and ArgoCD then holds back its own sync of the same commit.
 sync() {
   kubectl -n argocd patch application "$1" --type merge \
-    -p '{"operation":{"initiatedBy":{"username":"admin"},"sync":{"revision":"main"}}}'
+    -p '{"operation":{"initiatedBy":{"username":"admin"},"sync":{"revision":"main","prune":true}}}'
 }
 replicas_are() {
   [ "$(kubectl -n gitops-demo get deployment gitops-demo -o "jsonpath={.$1}")" = "$2" ]
