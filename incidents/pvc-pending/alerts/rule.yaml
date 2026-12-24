@@ -1,0 +1,23 @@
+# Applied by inject.sh into the monitoring namespace; the `release:
+# prometheus` label is required by kube-prometheus-stack's rule selector,
+# and the `labfault` alert label routes it to the pager.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: labfault-pvc-pending
+  labels:
+    release: prometheus
+    labfault: "true"
+spec:
+  groups:
+    - name: labfault-pvc-pending
+      rules:
+        - alert: LabFaultPodUnscheduled
+          expr: max(kube_pod_status_unschedulable{namespace="${TARGET_NAMESPACE}", pod=~"${TARGET_WORKLOAD}-.*"}) > 0
+          for: 1m
+          labels:
+            labfault: "true"
+            severity: warning
+          annotations:
+            summary: "A ${TARGET_WORKLOAD} pod has been waiting for a node for over a minute"
+            description: "The scheduler has not placed a pod of ${TARGET_NAMESPACE}/${TARGET_WORKLOAD}. The pod's events (kubectl describe pod) say what it is waiting for."

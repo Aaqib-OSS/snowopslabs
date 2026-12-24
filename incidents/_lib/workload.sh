@@ -58,3 +58,26 @@ pod_get() {
 pod_get_ok() {
   pod_get "$@" >/dev/null
 }
+
+# time_left <budget> <longest> - print how many seconds a wait may take: <longest>,
+# or what is left of a script's <budget> when that is less. A wait of 0 stays 0,
+# and any other gets at least a second. SECONDS is bash's own clock.
+time_left() {
+  left=$(($1 - SECONDS))
+  [ "$left" -ge 1 ] || left=1
+  [ "$left" -le "$2" ] || left="$2"
+  printf '%s' "$left"
+}
+
+# restore_replicas <namespace> <deployment> <recorded count> - scale the workload
+# back up when a hand fix left it with fewer replicas than it ran with. More
+# replicas are kept, and so is any count when nothing usable was recorded.
+restore_replicas() {
+  replicas_now="$(kubectl -n "$1" get deploy "$2" -o 'jsonpath={.spec.replicas}' 2>/dev/null || true)"
+  case "$3" in '' | *[!0-9]*) return 0 ;; esac
+  case "$replicas_now" in '' | *[!0-9]*) return 0 ;; esac
+  if [ "$replicas_now" -lt "$3" ]; then
+    echo "Restoring $3 replicas..."
+    kubectl -n "$1" scale "deploy/$2" "--replicas=$3" >/dev/null || true
+  fi
+}

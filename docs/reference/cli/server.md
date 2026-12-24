@@ -144,6 +144,7 @@ and `.`. The rules are in
 | The namespace of each deployed app | change what an app is made of: workloads, Services, ConfigMaps, Secrets, NetworkPolicies, RBAC, certificates; run commands in its pods |
 | A namespace an incident is fixed in | the same, for as long as the incident is active. In the `postgres` namespace, only run commands and read the app's credentials |
 | `monitoring` | port-forward |
+| A namespace that is being deleted | change the `MockService` left in it, for `namespace-stuck-terminating`: a namespace being deleted loses its own access rules first, so this one holds in every namespace |
 | Everywhere else | read nodes, pods, logs, events, workloads and networking, but no Secret, ConfigMap or PrometheusRule |
 
 A fault's record is a ConfigMap in `kube-system` and its alert is a

@@ -1,0 +1,23 @@
+# Applied by inject.sh into the monitoring namespace; the `release:
+# prometheus` label is required by kube-prometheus-stack's rule selector,
+# and the `labfault` alert label routes it to the pager.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: labfault-namespace-stuck-terminating
+  labels:
+    release: prometheus
+    labfault: "true"
+spec:
+  groups:
+    - name: labfault-namespace-stuck-terminating
+      rules:
+        - alert: LabFaultNamespaceTerminating
+          expr: kube_namespace_status_phase{namespace=~"preview-.*", phase="Terminating"} == 1
+          for: 1m
+          labels:
+            labfault: "true"
+            severity: warning
+          annotations:
+            summary: "Namespace {{ $labels.namespace }} has been terminating for over a minute"
+            description: "Deleting {{ $labels.namespace }} has not finished, so the name cannot be used again. The namespace's own status says what the delete is waiting for."

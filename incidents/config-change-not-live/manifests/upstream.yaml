@@ -1,0 +1,67 @@
+# The service the app gets its prices from: one Deployment, reached through two
+# Services while the team moves from the old address to the new one. Applied by
+# inject.sh, which fills in the placeholders.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pricing
+  namespace: ${TARGET_NAMESPACE}
+  labels:
+    app: pricing
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pricing
+  template:
+    metadata:
+      labels:
+        app: pricing
+    spec:
+      containers:
+        - name: pricing
+          image: ${UPSTREAM_IMAGE}
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: SERVICE_NAME
+              value: pricing
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 2
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pricing
+  namespace: ${TARGET_NAMESPACE}
+spec:
+  selector:
+    app: pricing
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pricing-v2
+  namespace: ${TARGET_NAMESPACE}
+spec:
+  selector:
+    app: pricing
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

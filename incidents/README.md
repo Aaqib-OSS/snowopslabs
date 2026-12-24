@@ -218,10 +218,12 @@ Pages land in the in-cluster **pager** (`labctl service up pager`) unless
    fault namespace, never platform components or `kube-system`.
 2. **Record what you change, away from what you break.** Save the original
    values with `fault_state_save` from `incidents/_lib/state.sh`; `resolve.sh`
-   reads them with `fault_state_get` and ends with `fault_state_clear`. The
-   record is a ConfigMap `labfault-<name>` in `kube-system`. Never annotate or
-   label the object the fault breaks: the original value would be on screen in
-   the learner's first `kubectl describe`.
+   reads them with `fault_state_get` and ends with `fault_state_clear`.
+   The record is a ConfigMap `labfault-<name>` in `kube-system`. Never annotate
+   or label the object the fault breaks: the original value would be on screen
+   in the learner's first `kubectl describe`. A check that passes a lab with no
+   record asks `fault_recorded` first, which tells "no record" from "the
+   cluster did not answer".
    `resolve.sh` also calls `clear_marks "$NS" "$DEPLOY"` from
    `incidents/_lib/marks.sh`, which removes every `labfault-*` annotation from
    the Deployment and its ReplicaSets, not only the fault's own: `kubectl
@@ -245,6 +247,9 @@ Pages land in the in-cluster **pager** (`labctl service up pager`) unless
    minutes)**, counting every rollout and wait on the wall clock. A fault that
    waits for its symptom and does not see it in time runs its own `resolve.sh`
    and exits non-zero, so a failed inject never leaves the lab half changed.
+   With several waits, take each one's timeout from `time_left` in
+   `incidents/_lib/workload.sh`: they then share one budget, which leaves room
+   for the undo.
 
 ## Testing a fault
 
@@ -318,11 +323,16 @@ hatch from every state a learner can leave behind, and scores the result out of
 | `stale-upstream-ip` | network | high | intermediate | 20m | the app calls an `inventory` upstream by name; the name is served by a headless Service, so it resolves to the pod's IP, and the app resolves it once at start. The upstream is redeployed and its pod takes a new IP, so every request fails with a 502 (connection refused or a timeout) while the name resolves correctly, the upstream is healthy from any other pod and the app stays Ready. Restarting the app works until the next redeploy and fails the check, as does removing the upstream call or pointing it at an IP or another Service; making the app resolve on every request, or calling a Service with a stable IP, passes. It pages `LabFaultErrorRate` |
 | `configmap-mount-shadows-dir` | config | medium | beginner | 15m | a settings ConfigMap is mounted at `/app`, the directory the image keeps its program in, so the mount replaces the directory; the new pod cannot find `./app` (`StartError`, then `CrashLoopBackOff`) while the old ReplicaSet keeps serving, so the rollout never finishes and the container alert fires. Deleting the mount, deleting the ConfigMap or scaling to zero hides the error and fails the check; mounting only the file with `subPath`, or the ConfigMap at a directory of its own, passes. Resolve removes the volume, the mounts and the ConfigMap |
 | `dns-search-list-overridden` | network | high | intermediate | 20m | go-api calls its upstream by the short name `echo-server.echo-server`; the Deployment is given `dnsPolicy: None` with the cluster DNS server and a search list of only `cluster.local`, so the short name has no candidate that exists and every call to the upstream fails with `no such host`. CoreDNS is healthy, the full name resolves, `/health` works and every pod is Ready. Restarting the pods or removing `UPSTREAM_URL` fails the check; the cluster's own resolver settings, a search list with `svc.cluster.local` or the full upstream name pass. It pages `LabFaultErrorRate` |
+| `pvc-pending` | storage | medium | beginner | 15m | a release adds a PersistentVolumeClaim, `<app>-uploads`, that names a StorageClass from another cluster (`gp3`); no volume is ever made, the claim and the new pod stay Pending (`unbound immediate PersistentVolumeClaims`) and the old pod keeps serving. Rolling back or an `emptyDir` fails the check |
+| `config-change-not-live` | config | high | beginner | 15m | the app reads its upstream's address from a ConfigMap through an environment variable; the upstream moves to a new Service, the ConfigMap is updated and nothing restarts the pods, so they go on calling the old address and every request that needs it fails with a 502. Typing the address into the Deployment fails the check |
+| `namespace-stuck-terminating` | config | medium | intermediate | 20m | the namespace `preview-142` was deleted while it held a custom resource with a finalizer, and the operator that clears the finalizer is gone; the namespace stays Terminating and `kubectl get all` shows nothing. The check wants the cleanup the finalizer stood for as well, and fails a namespace forced away through `/finalize` |
+| `node-taint-not-tolerated` | resources | medium | intermediate | 15m | a node is labelled and tainted for the app, and the release that moves the app there tolerates the right key and value for the wrong effect (`NoExecute`, not `NoSchedule`); the new pod is Pending (`untolerated taint`). Removing the taint fails the check |
 
-`dns-blackhole` and `pvc-full` were considered and dropped: DNS exec probes
-and PVC behaviour vary too much with the local storage and CNI setup for
-detection to be reliable on a default k3d cluster. `network-blackhole` and
-`service-selector-broken` cover the same ground dependably.
+`dns-blackhole` and `pvc-full` were considered and dropped: DNS exec probes and
+how a volume fills up vary too much with the local storage and CNI setup for
+detection to be reliable on a default k3d cluster. `network-blackhole`,
+`service-selector-broken` and `pvc-pending`, which never gets as far as a
+volume, cover the same ground dependably.
 
 ## Using faults
 

@@ -1,0 +1,32 @@
+name: node-taint-not-tolerated
+verified: false
+displayName: "Pending: the node reserved for the app will not take it"
+description: "A node was reserved for {{.WorkloadName}} so that nothing else competes with it during the sale. Today's release moves {{.WorkloadName}} onto that node, and its author says it carries the setting that lets it in. The rollout has not moved since: the new pod is Pending, while the reserved node has plenty of room. The old pod keeps serving, so users see nothing yet. The pager says a {{.WorkloadName}} pod has been waiting for a node."
+category: resources
+severity: medium
+track: kubernetes
+level: intermediate
+minutes: 15
+target:
+  namespace: "{{.WorkloadNamespace}}"
+  workload: "{{.WorkloadName}}"
+prerequisites:
+  apps:
+    - "{{.WorkloadName}}"
+detection:
+  name: app-runs-on-its-reserved-node
+  type: script
+  script: checks/resolved.sh
+  timeoutSeconds: 40
+expectAlert: LabFaultPodUnscheduled
+
+references:
+  - label: "Kubernetes - Taints and tolerations"
+    url: "https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/"
+    note: "When a toleration matches a taint, what each effect does, and how to dedicate a node to one workload."
+  - label: "Kubernetes - Assigning pods to nodes"
+    url: "https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/"
+    note: "nodeSelector and node affinity: the half that sends a pod to a node. A toleration only lets it in."
+  - label: "Kubernetes - Debug Pods: my pod stays pending"
+    url: "https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/#my-pod-stays-pending"
+    note: "The scheduler writes why it could not place a pod into the pod's events, with a count of nodes for each reason."
