@@ -382,6 +382,15 @@ describe('Incidents view by role', () => {
     expect(screen.queryAllByRole('button', { name: /^Inject/ }).length > 0).toBe(shown)
   })
 
+  it.each(roles)('shows the inject control in the details dialog for %s: %s', async (_label, canOperate, shown) => {
+    serveIncidents(twoFaults)
+    renderIncidents(vi.fn(), canOperate)
+    await screen.findByText('oom-kill')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Details' })[0])
+    const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.queryByRole('button', { name: 'Inject this incident' }) !== null).toBe(shown)
+  })
+
   it.each(roles)('shows the resolve control for %s: %s', async (_label, canOperate, shown) => {
     serveIncidents({
       faults: twoFaults.faults,
