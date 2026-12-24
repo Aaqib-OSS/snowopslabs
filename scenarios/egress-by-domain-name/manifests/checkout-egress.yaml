@@ -1,0 +1,38 @@
+# Once a policy lists what checkout may send, everything else it sends is
+# dropped. The dns rules put lookups through Cilium's DNS proxy. That is how
+# Cilium learns which addresses a name has, so toFQDNs needs them.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: checkout-egress
+  namespace: egress-shop
+spec:
+  endpointSelector:
+    matchLabels:
+      app: checkout
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+          rules:
+            dns:
+              - matchPattern: "**.cluster.local"
+              - matchName: api.payhub.example
+    - toEndpoints:
+        - matchLabels:
+            app: ledger
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - toFQDNs:
+        - matchName: api.payhub.example
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP

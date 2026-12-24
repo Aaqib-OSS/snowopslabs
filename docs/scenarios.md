@@ -36,16 +36,21 @@ is on 8080, and on WSL or in Codespaces a browser may need more:
 | `env-promotion` | Delivery | beginner | 30m | Build versioned images and promote one from dev to staging to prod | 2.4 GB |
 | `mesh-traffic-management` | Networking | advanced | 40m | Run an Istio canary: weighted split, header-matched fault, STRICT mTLS | 2.8 GB |
 | `gateway-api-migration` | Networking | advanced | 60m | Move a live shop from an Ingress to Gateway API: route, TLS, weighted split, cross-namespace grant, cut-over with no failed requests | 2.8 GB |
+| `service-types` | Networking | beginner | 35m | Give five callers the Service each needs: ClusterIP, headless, NodePort, LoadBalancer, and one for a system outside the cluster | 3.3 GB |
 | `cilium-network-policy` | Networking | intermediate | 45m | Read who talks to whom in Hubble, close a namespace, allow one HTTP method and path, and find the call you broke | 3.3 GB |
+| `egress-by-domain-name` | Networking | intermediate | 35m | Allow an app one domain name while its address keeps moving, cover a family of names with a pattern, and close DNS as a way out | 3.2 GB |
 | `cni-from-scratch` | Networking | advanced | 45m | Bring a cluster that has no network up yourself: install Cilium to a brief, prove traffic across nodes, retire kube-proxy | 2.5 GB |
+| `pod-ip-exhaustion` | Networking | advanced | 45m | Find out why pods with a node get no network, work out a plan that fits, and move the nodes to a new range one at a time | 2.7 GB |
 | `pod-traffic-encryption` | Networking | intermediate | 35m | Read a secret off the wire with tcpdump, then encrypt pod and node traffic with WireGuard and look again | 4.0 GB |
 | `cluster-edge-routing` | Networking | advanced | 60m | Leave the cluster from one fixed address, and announce a Service to an outside router over BGP with the caller's address kept | 4.0 GB |
 | `service-across-clusters` | Networking | advanced | 50m | Join a second Cilium cluster, share Services between the two, keep traffic at home and watch it fail over | 4.6 GB |
 | `trace-dropped-packets` | Networking | advanced | 40m | Narrow a timeout down to one direction between nodes, capture the packet on both ends, and fix the rule that eats it at its source | 3.3 GB |
+| `network-latency-metrics` | Networking | advanced | 45m | Time requests at both ends to tell a slow link from slow code, read why packets are dropped, and alert on both | 4.0 GB |
 | `llm-inference-routing` | Networking | advanced | 45m | Put model servers in an InferencePool and let an endpoint picker route by queue length and prompt cache | 3.0 GB |
 | `cluster-dns-routing` | Networking | intermediate | 35m | Forward a zone from CoreDNS, keep an old name alive with a rewrite, and see what ndots costs | 2.5 GB |
 | `second-pod-network` | Networking | advanced | 35m | Give pods a second interface with Multus and macvlan, and keep DNS and the default route where they were | 3.3 GB |
 | `mesh-service-identity` | Networking | intermediate | 35m | Require mesh certificates, refuse everything, then allow each caller one method on one path by its ServiceAccount | 2.9 GB |
+| `mesh-access-logs` | Networking | intermediate | 35m | Turn on one sidecar's log for failures only, and tell three causes of a 5xx apart by their response flags | 3.0 GB |
 | `security-compliance` | Security | advanced | 60m | Take Kyverno policies from Audit to Enforce and issue a certificate with cert-manager | 3.1 GB |
 | `secrets-management` | Security | intermediate | 35m | Rotate a Vault secret into a running pod through External Secrets, with no restart | 2.7 GB |
 | `supply-chain-security` | Security | advanced | 50m | Scan an image with Trivy, sign it with cosign, and admit only signed images with Kyverno | 2.7 GB |
@@ -658,6 +663,36 @@ ingress class stops activation with a message naming the two it supports.
 
 ---
 
+### Five Callers, Five Kinds of Service (`service-types`)
+
+**Category:** networking · **Network plugin:** Cilium
+
+Needs `PROFILE=kind` and `CNI_PROVIDER=cilium`.
+
+**What labctl stages:**
+- Namespace `svc-shop`: `catalog`, `search` (a StatefulSet), `stock` and `web`,
+  none of them behind a Service, and `storefront`, which calls them
+- One container beside the cluster, on the nodes' Docker network: it is the
+  billing system, the stock scanner and the customers
+- The ConfigMap `callers`: who calls what, from where, and the addresses you need
+
+**What you do:** give each caller the Service it needs and no more: a ClusterIP
+for catalog, a headless Service that names each search pod, a NodePort for a
+device that only knows the nodes, a LoadBalancer with an address pool and an L2
+announcement for customers, and a Service without a selector, with an
+EndpointSlice you write, for the billing system outside.
+
+**Checks (6):** Cilium is ready · storefront reaches both catalog pods, and
+nothing outside was opened for it · each search pod answers to its own name · the
+scanner gets stock on port 30080 of every node · a customer who never called
+before reaches web on one address of the assigned range · storefront reaches the
+billing system by name.
+
+`labctl scenario down` removes the container, the address pool and the
+announcement policy.
+
+---
+
 ### Network Policy with Cilium and Hubble (`cilium-network-policy`)
 
 **Category:** networking · **Network plugin:** Cilium
@@ -691,6 +726,33 @@ is down does not pass as a closed one.
 
 ---
 
+### Allow a Domain, Not an Address (`egress-by-domain-name`)
+
+**Category:** networking · **Network plugin:** Cilium
+
+Needs `PROFILE=kind` and `CNI_PROVIDER=cilium`.
+
+**What labctl stages:**
+- Namespace `egress-shop`: `checkout`, which logs four calls every three seconds,
+  and the `ledger` it needs
+- One container beside the cluster that serves a payment provider and a tracker
+  from the same block of addresses, and moves their names every 20 seconds
+- A server block in the cluster's CoreDNS configuration for their two domains
+
+**What you do:** write one `CiliumNetworkPolicy` that lets checkout reach its
+ledger and the provider by name, read in Cilium's DNS cache where the allowed
+addresses come from, cover every region of the receipt store with a pattern, and
+let checkout look up the names it needs and no others.
+
+**Checks (5):** Cilium is ready · checkout reaches the provider at three
+addresses in a row, and its ledger · the tracker is out of reach by name and by
+address · the receipt store answers in both regions · a lookup of any other name
+is refused.
+
+`labctl scenario down` removes the container and the server block.
+
+---
+
 ### Install the Network Plugin Yourself (`cni-from-scratch`)
 
 **Category:** networking · **Network plugin:** yours to install
@@ -715,6 +777,31 @@ while a cluster IP and a node port still answer.
 
 `labctl scenario down` removes Cilium from the cluster and its nodes and puts
 kube-proxy back, so you can start again from a cluster without a network.
+
+---
+
+### The Nodes Are Out of Pod Addresses (`pod-ip-exhaustion`)
+
+**Category:** networking · **Network plugin:** none, the drill brings its own
+
+Needs `PROFILE=kind`, `CNI_PROVIDER=none` and `AGENTS=2`. It runs alone.
+
+**What labctl stages:**
+- Cilium with a /28 block of pod addresses for each node
+- Namespace `ip-lab`: `web`, scaled from 2 pods to 30, and a client
+- The ConfigMap `network-brief`: the range in use, the range you may have, and
+  what has to fit
+
+**What you do:** see that the stuck pods have a node but no address, work out a
+block size and a range from pods per node and the number of nodes, change
+Cilium's values and see that nothing moves, then take the nodes to the new range
+one at a time and start the pods left behind again.
+
+**Checks (3):** every node holds a block of the new range that fits 110 pods, and
+the range fits 200 nodes · all 30 pods run, and no pod in the cluster has an old
+address · the client reaches web on each worker, and by name.
+
+`labctl scenario down` removes Cilium, so the cluster has no network again.
 
 ---
 
@@ -820,6 +907,34 @@ the agent or its rule does not pass.
 
 ---
 
+### Slow Network or Slow Code? Read It in Prometheus (`network-latency-metrics`)
+
+**Category:** networking · **Network plugin:** Cilium
+
+Needs `PROFILE=kind`, `CNI_PROVIDER=cilium` and `AGENTS=2`. The node's kernel has
+to have `tc netem`, which Docker Desktop, Colima and most Linux distributions do.
+
+**What labctl stages:**
+- Namespace `lat-shop`: `checkout`, which calls `pricing` (slow code), `stock`
+  (behind a link with 80 ms of extra delay) and `coupons` (a policy with the wrong
+  port)
+- Hubble's metrics in Prometheus, and the dashboard
+  `http://grafana.snowops.localhost/d/network-latency-metrics`
+
+**What you do:** make Cilium time each request at the client and at the server,
+see which wait belongs to the network, read who is dropped and why, write an
+alert for each, watch both fire, then move stock off the slow node and correct
+the port.
+
+**Checks (7):** Cilium is ready · stock's requests are measured at both ends ·
+`NetworkPathSlow` fired for stock and not for pricing · `NetworkDrops` fired for
+coupons · stock answers fast from another node, with the link still slow ·
+checkout reaches coupons and nobody else does · both alerts have cleared.
+
+`labctl scenario down` takes the delay off the link and uncordons the workers.
+
+---
+
 ### Route LLM Requests by Model Load (`llm-inference-routing`)
 
 **Category:** networking · **Mesh:** Istio
@@ -912,6 +1027,26 @@ and `reports` to `GET /report`, each by its ServiceAccount.
 **Checks (5):** Istio and payments are ready · scanner's plain-text connection is
 closed while checkout's is answered · checkout can charge and do nothing else,
 and nobody else can charge · reports can read its report and nothing else.
+
+---
+
+### Ask the Sidecar: Access Logs in the Mesh (`mesh-access-logs`)
+
+**Category:** networking
+
+**What labctl stages:**
+- Namespace `log-shop`, in the mesh: `storefront` and the four services it calls
+- Routes for them, three of which have a mistake, and mutual TLS required
+
+**What you do:** turn on the access log of one sidecar for failed requests only,
+with a `Telemetry` resource, read the response flag behind each 5xx (UH, UT, UC),
+and fix the empty route, the short timeout and the TLS mode at their cause.
+
+**Checks (5):** Istio is ready · a failed request is in the sidecar's log and a
+good one is not · search answers · a one-second report succeeds and one that hangs
+is still cut off · invoices answers over mutual TLS and refuses plain text.
+
+`labctl scenario down` leaves Istio in place, because other scenarios use it.
 
 ---
 

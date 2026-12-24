@@ -1,0 +1,17 @@
+# storefront's sidecar writes a line for each answer of 500 and up. The sidecar
+# of the caller is the one to ask: a request that never arrived is in no log of
+# the service it was meant for.
+apiVersion: telemetry.istio.io/v1
+kind: Telemetry
+metadata:
+  name: failed-calls
+  namespace: log-shop
+spec:
+  selector:
+    matchLabels:
+      app: storefront
+  accessLogging:
+    - providers:
+        - name: envoy
+      filter:
+        expression: "response.code >= 500"

@@ -866,3 +866,94 @@ STUB
     [ -x "$dir/test/solve.sh" ] || { echo "$(basename "$dir") has no test/solve.sh"; false; }
   done
 }
+
+@test "service-types exposes catalog and fills in the addresses the callers were given" {
+  solve_copy service-types
+  kubectl_with <<'STUB'
+case "$*" in
+  *"{.data.outside-container}"*) printf lab-outside ;;
+  *"{.data."*) printf 172.18.255.224/28 ;;
+  *"ingress[0].ip"*) printf 172.18.255.225 ;;
+esac
+STUB
+  stub_script docker <<<'printf web-a'
+  run "$SOLVE"
+  assert_success
+  assert_called kubectl "expose deployment catalog --port=80 --target-port=8080"
+  for file in search stock web billing; do grep -q "rendered: manifests/$file.yaml" "$APPLIED"; done
+  stub_script docker <<<'exit 7'
+  run "$SOLVE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"a customer reaching web"* ]] || false
+}
+
+@test "egress-by-domain-name adds the receipts pattern to the lookup and to the connection" {
+  solve_copy egress-by-domain-name
+  stub_script labctl <<<"cat '$ROOT/scenarios/egress-by-domain-name/manifests/checkout-egress.yaml'"
+  kubectl_with <<<''
+  run "$SOLVE"
+  assert_success
+  [ "$(grep -c 'matchPattern: "\*.receipts.payhub.example"' "$APPLIED")" -eq 2 ]
+  [ "$(grep -c 'matchName: api.payhub.example' "$APPLIED")" -eq 2 ]
+}
+
+@test "network-latency-metrics sees both alerts fire before it fixes anything" {
+  solve_copy network-latency-metrics
+  kubectl_with <<<'case "$*" in *"app=stock -o"*) printf w2 ;; esac'
+  stub_script curl <<<"printf '{\"value\":[1,\"1\"]}'"
+  run "$SOLVE"
+  assert_success
+  in_order kubectl "cordon w2" "delete pod -l app=stock" '"value":"8080"'
+  stub_script curl <<<"printf '{}'"
+  : >"$STUB_LOG"
+  run "$SOLVE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"the alert for the slow path to stock"* ]] || false
+  refute_called kubectl "cordon"
+}
+
+@test "mesh-access-logs turns the log on, then fixes the three routes at their cause" {
+  solve_copy mesh-access-logs
+  kubectl_with <<<''
+  run "$SOLVE"
+  assert_success
+  grep -q "rendered: manifests/access-logs.yaml" "$APPLIED"
+  assert_called kubectl '"value":"v1"'
+  assert_called kubectl '"value":"3s"'
+  assert_called kubectl "ISTIO_MUTUAL"
+  kubectl_with <<<'case "$*" in *"http://invoices"*) exit 22 ;; esac'
+  run "$SOLVE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"invoices answering"* ]] || false
+}
+
+@test "pod-ip-exhaustion changes the plan first, then moves one node after the other" {
+  solve_copy pod-ip-exhaustion
+  pin_cilium
+  stub_script helm <<<'cat >/dev/null'
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *"get nodes"*) printf 'w1 w2' ;;
+  *"get ciliumnode "*) printf 10.61.0.0/25 ;;
+  *"spec.nodeName=w1 --no-headers"*) printf 'ip-lab web-1 10.60.0.5\nkube-system etcd 172.18.0.2\n' ;;
+esac
+STUB
+  run "$SOLVE"
+  assert_success
+  assert_called helm "--reuse-values"
+  in_order kubectl "delete ciliumnode w1" "-n ip-lab delete pod web-1" "delete ciliumnode w2"
+  refute_called kubectl "delete pod etcd"
+}
+
+@test "prom asks on the lab's own HTTP port, and on port 80 when none is set" {
+  # shellcheck disable=SC1091
+  . "$ROOT/src/test/cluster/solve-lib.sh"
+  stub_script curl <<<''
+  unset PROMETHEUS_URL INGRESS_URL_SUFFIX DOMAIN_SUFFIX
+  export CLUSTER_NAME=lab
+  HTTP_PORT=8080 prom up
+  assert_called curl "http://prometheus.lab.localhost:8080/api/v1/query"
+  : >"$STUB_LOG"
+  HTTP_PORT='' prom up
+  assert_called curl "http://prometheus.lab.localhost/api/v1/query"
+}

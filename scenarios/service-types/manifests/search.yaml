@@ -1,0 +1,14 @@
+# clusterIP: None makes the Service headless: DNS answers with the pods'
+# own addresses, and each StatefulSet pod gets a name under it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: search
+  namespace: svc-shop
+spec:
+  clusterIP: None
+  selector:
+    app: search
+  ports:
+    - name: http
+      port: 8080

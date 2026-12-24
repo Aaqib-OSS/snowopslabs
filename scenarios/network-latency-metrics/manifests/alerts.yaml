@@ -1,0 +1,35 @@
+# Two alerts for whoever is on call for ordering. The first takes what checkout
+# waited for an answer and subtracts what the service needed to give it. What
+# is left was spent between them, so slow code never sets it off.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: lat-shop-network
+  namespace: lat-shop
+  labels:
+    release: prometheus # Prometheus loads rules with this label only
+spec:
+  groups:
+    - name: lat-shop.network
+      interval: 10s
+      rules:
+        - alert: NetworkPathSlow
+          expr: |
+            (
+              sum by (destination_app) (rate(hubble_http_request_duration_seconds_sum{destination_namespace="lat-shop",reporter="client"}[1m]))
+              / sum by (destination_app) (rate(hubble_http_request_duration_seconds_count{destination_namespace="lat-shop",reporter="client"}[1m]))
+            )
+            - on (destination_app)
+            (
+              sum by (destination_app) (rate(hubble_http_request_duration_seconds_sum{destination_namespace="lat-shop",reporter="server"}[1m]))
+              / sum by (destination_app) (rate(hubble_http_request_duration_seconds_count{destination_namespace="lat-shop",reporter="server"}[1m]))
+            ) > 0.1
+          for: 20s
+          annotations:
+            summary: "Requests to {{ $labels.destination_app }} spend {{ $value | humanizeDuration }} on the network"
+        - alert: NetworkDrops
+          expr: |
+            sum by (reason, source_app, destination_app) (rate(hubble_drop_total{destination_namespace="lat-shop"}[1m])) > 0
+          for: 20s
+          annotations:
+            summary: "{{ $labels.source_app }} cannot reach {{ $labels.destination_app }}: {{ $labels.reason }}"

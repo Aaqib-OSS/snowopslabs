@@ -35,17 +35,22 @@ against:
 | llm-inference-serving | 2.9 GB | KEDA, up to three model server replicas of about 290 MiB each |
 | cluster-upgrade-drill | 2.9 GB | adds a second agent node while it runs; runs alone |
 | mesh-service-identity | 2.9 GB | Istio |
+| pod-ip-exhaustion | 2.7 GB | Cilium on three nodes and 31 small pods; a lab without Prometheus and Grafana, runs alone |
 | llm-inference-routing | 3.0 GB | Istio; three simulated model servers |
+| mesh-access-logs | 3.0 GB | Istio |
 | node-drain-drill | 3.0 GB | adds a second agent node while it runs |
 | security-compliance | 3.1 GB | Kyverno, cert-manager |
+| egress-by-domain-name | 3.2 GB | Cilium, and a container beside the cluster |
 | chaos-engineering | 3.2 GB | Chaos Mesh, plus the stress it applies |
 | gitops-cicd | 3.2 GB | Argo CD |
 | observability-sre | 3.3 GB | Loki, Tempo, two Alloy releases (logs, traces) |
 | cilium-network-policy | 3.3 GB | Cilium as the network plugin |
+| service-types | 3.3 GB | Cilium, and a container beside the cluster |
 | trace-dropped-packets | 3.3 GB | a second worker |
 | second-pod-network | 3.3 GB | Multus and a second worker |
 | event-driven-arch | 3.6 GB | Kafka |
 | pod-traffic-encryption | 4.0 GB | Cilium and a second worker; 3.0 GB on a lean lab |
+| network-latency-metrics | 4.0 GB | Cilium and a second worker |
 | cluster-edge-routing | 4.0 GB | Cilium, a second worker and two containers beside the cluster; 3.0 GB on a lean lab |
 | service-across-clusters | 4.6 GB | Cilium, and a second cluster of about 1.5 GB; 3.4 GB on a lean lab |
 

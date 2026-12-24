@@ -87,6 +87,17 @@ jobs:
           fi
           labctl runtime up
 
+      # network-latency-metrics delays packets with tc netem. The runner's
+      # kernel ships that module in a package of its own.
+      - name: Load the kernel module that delays packets
+        if: matrix.name == 'network-latency-metrics'
+        run: |
+          sudo modprobe sch_netem || {
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)"
+            sudo modprobe sch_netem
+          }
+
       - name: Build and load the go-api image
         run: |
           docker build -t go-api:latest apps/go-api

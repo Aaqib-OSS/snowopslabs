@@ -1,0 +1,165 @@
+apiVersion: scenario.snowops.net/v2
+name: network-latency-metrics
+displayName: "Slow Network or Slow Code? Read It in Prometheus"
+description: "Ordering is slow and coupons are broken, and every team says it is the network. Checkout calls three services: one is slow because of its own code, one sits behind a slow link, and one never gets the packets. You make Cilium time each request at both ends, find in Prometheus which wait is the network's, read the reason packets are dropped, turn both into alerts, and fix the two that are yours. The checks look at the alerts that fired and at real requests."
+category: networking
+track: kubernetes
+level: advanced
+minutes: 45
+prerequisites:
+  platform:
+    - network/cilium
+    - ingress
+    - monitoring/metrics
+    - monitoring/grafana
+  apps: []
+# Memory for this scenario's own workloads: four small agnhost pods.
+requirements:
+  memory: 150Mi
+  agents: 2
+runtimes:
+  - kind
+
+objectives:
+  - "Make Cilium measure requests as well as connections, without refusing any"
+  - "Tell a slow network from slow code by timing one request at both ends"
+  - "Find who is dropped, on the way to whom and why, from the drop metric alone"
+  - "Alert on both with labels that name the pair, and see the alerts clear after the fix"
+
+stages:
+  - name: shop
+    description: checkout and the three services it calls on every order
+    components:
+      - name: shop
+        type: manifest
+        path: manifests/shop.yaml
+      - name: slow-link
+        type: script
+        script: scripts/stage-slow-link.sh
+        uninstallScript: scripts/unstage-slow-link.sh
+
+  - name: metrics
+    description: Hubble's metrics in Prometheus, and a dashboard with both ends of every request
+    components:
+      - name: hubble-scrape
+        type: manifest
+        path: manifests/hubble-metrics.yaml
+      - name: latency-dashboard
+        type: grafana-dashboard
+        path: dashboards/
+        namespace: "{{.MonitoringNamespace}}"
+
+checks:
+  - name: cilium-ready
+    type: kubectl
+    resource: daemonset/cilium
+    namespace: kube-system
+    jsonpath: "{.status.numberReady}"
+    operator: ">="
+    value: "1"
+    remediation: "This drill needs a cluster whose network plugin is Cilium, chosen when the cluster is built. Set PROFILE=kind, CNI_PROVIDER=cilium and AGENTS=2 in .env, then: labctl reset --rebuild"
+
+  - name: measured-at-both-ends
+    type: promql
+    query: 'count(sum by (reporter) (increase(hubble_http_request_duration_seconds_count{destination_namespace="lat-shop",destination_app="stock"}[{{.SinceActivation}}])) > 0)'
+    operator: ">="
+    value: "2"
+    pending: true
+    remediation: "Prometheus needs stock's requests from the client's side and the server's. Send both through Cilium's proxy: labctl scenario render network-latency-metrics manifests/http-visibility.yaml | kubectl apply -f - and give it a minute."
+
+  - name: slow-path-alerted
+    type: promql
+    query: 'count(max_over_time(ALERTS{alertname="NetworkPathSlow",destination_app="stock",alertstate="firing"}[{{.SinceActivation}}])) unless count(max_over_time(ALERTS{alertname="NetworkPathSlow",destination_app="pricing",alertstate="firing"}[2m]))'
+    operator: ">="
+    value: "1"
+    pending: true
+    remediation: "An alert named NetworkPathSlow has to fire for stock before you fix it, and stay quiet for pricing, whose wait is its own code. Compare the client's time with the server's (snippet 2)."
+
+  - name: drops-alerted
+    type: promql
+    query: 'count(max_over_time(ALERTS{alertname="NetworkDrops",source_app="checkout",destination_app="coupons",alertstate="firing"}[{{.SinceActivation}}]))'
+    operator: ">="
+    value: "1"
+    pending: true
+    remediation: "An alert named NetworkDrops has to fire for checkout's calls to coupons before you fix them. It reads hubble_drop_total and keeps the labels source_app and destination_app (snippet 2)."
+
+  - name: stock-fast-again
+    type: script
+    script: checks/stock-fast-again.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Find the node behind the slow link, keep pods off it, and start stock again: kubectl cordon <node>, then kubectl -n lat-shop delete pod -l app=stock"
+
+  - name: coupons-answer
+    type: script
+    script: checks/coupons-answer.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "The policy allows a port checkout does not call. Correct it: kubectl -n lat-shop edit ciliumnetworkpolicy coupons-callers"
+
+  # coupons-answer tries coupons from stock as well, to see it refused, and that
+  # refusal sets off the alert too. So stock's own drops do not count here.
+  - name: alerts-cleared
+    type: promql
+    query: 'count(max_over_time(ALERTS{alertname=~"NetworkPathSlow|NetworkDrops",source_app!="stock",alertstate="firing"}[{{.SinceActivation}}])) unless count(ALERTS{alertname=~"NetworkPathSlow|NetworkDrops",source_app!="stock",alertstate="firing"})'
+    operator: ">="
+    value: "1"
+    pending: true
+    remediation: "The alerts have fired, and something still sets one off. After a fix the last minute has to pass before they clear: http://prometheus.{{.IngressURLSuffix}}/alerts"
+
+references:
+  - label: "Cilium - Hubble metrics"
+    url: "https://docs.cilium.io/en/stable/observability/metrics/#hubble-exported-metrics"
+    note: "Every metric, its labels, and which end reports it."
+  - label: "Cilium - Layer 7 visibility"
+    url: "https://docs.cilium.io/en/stable/observability/visibility/"
+    note: "Why requests stay invisible until a policy sends them through the proxy."
+  - label: "Prometheus - Histograms and summaries"
+    url: "https://prometheus.io/docs/practices/histograms/"
+    note: "Averages and percentiles from the same buckets, and how far off a percentile can be."
+
+snippets:
+  - label: "1. Make requests visible"
+    description: "An http rule that matches everything, at both ends of the calls. It refuses nothing."
+    path: manifests/http-visibility.yaml
+    exercise: true
+  - label: "2. The two alerts"
+    description: "What checkout waited less what the service needed, and drops by reason."
+    path: manifests/alerts.yaml
+    exercise: true
+
+explore:
+  urls:
+    - label: "Grafana - both ends of every request, the difference, and the drops"
+      url: "http://grafana.{{.IngressURLSuffix}}/d/network-latency-metrics"
+    - label: "Prometheus - try the queries yourself"
+      url: "http://prometheus.{{.IngressURLSuffix}}/graph"
+  commands:
+    - label: "1. Look at what checkout's customers feel"
+      command: "kubectl -n lat-shop logs deploy/checkout --tail=5"
+    - label: "2. Ask Prometheus who is dropped, on the way to whom, and why (it needs half a minute of data)"
+      command: "kubectl -n {{.MonitoringNamespace}} exec $(kubectl -n {{.MonitoringNamespace}} get pod -l app.kubernetes.io/name=prometheus -o name) -c prometheus -- promtool query instant http://localhost:9090 'sum by (reason, source_app, destination_app) (rate(hubble_drop_total{destination_namespace=\"lat-shop\"}[1m]))'"
+    - label: "3. Make Cilium time the requests at both ends (snippet 1)"
+      command: "labctl scenario render network-latency-metrics manifests/http-visibility.yaml | kubectl apply -f -"
+    - label: "4. After a minute, compare the seconds checkout waited (client) with those each service needed (server)"
+      command: "sleep 60; kubectl -n {{.MonitoringNamespace}} exec $(kubectl -n {{.MonitoringNamespace}} get pod -l app.kubernetes.io/name=prometheus -o name) -c prometheus -- promtool query instant http://localhost:9090 'sum by (destination_app, reporter) (rate(hubble_http_request_duration_seconds_sum{destination_namespace=\"lat-shop\"}[1m])) / sum by (destination_app, reporter) (rate(hubble_http_request_duration_seconds_count{destination_namespace=\"lat-shop\"}[1m]))'"
+    - label: "5. Turn both findings into alerts (snippet 2), and wait until both fire"
+      command: "labctl scenario render network-latency-metrics manifests/alerts.yaml | kubectl apply -f - && sleep 80; kubectl -n {{.MonitoringNamespace}} exec $(kubectl -n {{.MonitoringNamespace}} get pod -l app.kubernetes.io/name=prometheus -o name) -c prometheus -- promtool query instant http://localhost:9090 'ALERTS{alertname=~\"Network.*\"}'"
+    - label: "6. Find the slow link: ping one pod on every node from checkout"
+      command: "kubectl -n lat-shop get pods -o wide; for p in stock pricing; do echo \"$p: $(kubectl -n lat-shop exec deploy/checkout -- ping -c 3 -q $(kubectl -n lat-shop get pod -l app=$p -o jsonpath='{.items[0].status.podIP}') | tail -1)\"; done"
+    - label: "7. Keep new pods off that node, and start stock again"
+      command: "kubectl cordon $(kubectl -n lat-shop get pod -l app=stock -o jsonpath='{.items[0].spec.nodeName}') && kubectl -n lat-shop delete pod -l app=stock && kubectl -n lat-shop rollout status deploy/stock && sleep 5 && kubectl -n lat-shop logs deploy/checkout --tail=2"
+    - label: "8. Compare the port coupons allows with the port checkout calls, and correct the policy"
+      command: "kubectl -n lat-shop get ciliumnetworkpolicy coupons-callers -o jsonpath='{.spec.ingress}'; echo; kubectl -n lat-shop get service coupons"
+    - label: "9. Grade it, a minute after the last fix"
+      command: "labctl scenario verify network-latency-metrics"
+  tips:
+    - "Runs on a lab built with Cilium, because a cluster's network plugin cannot be swapped later: set PROFILE=kind, CNI_PROVIDER=cilium and AGENTS=2 in .env, then 'labctl reset --rebuild'. That replaces the lab you have now."
+    - "Write the alerts before you fix anything. An alert you have never seen fire is a guess."
+    - "Slow at both ends is the service. Slow at the client only is the way between them. That one comparison ends most arguments about whose fault it is."
+    - "A new connection costs one trip there and back before the request itself makes a second one. That is why a link with 80 ms of extra delay adds 160 ms, and why keeping connections open halves it."
+    - "Percentiles come from buckets, and between 0.1 and 0.25 seconds there is no other bucket here. The average uses the exact sum, so use it to compare two ends."
+    - "An http rule sends the traffic through a proxy, which costs a little time and CPU. Put it where you have a question, not on every pod."
+    - "A dropped packet gives the client no answer at all, so the app reports a timeout. The drop counter is the only place that knows the reason."
+    - "Each verify also calls coupons from stock, to see it refused. So for a minute after it, NetworkDrops names stock as the source. That is the policy at work, not a fault."
+    - "Tear down with 'labctl scenario down network-latency-metrics': the delay goes, and the node takes pods again."

@@ -1,0 +1,120 @@
+apiVersion: scenario.snowops.net/v2
+name: egress-by-domain-name
+displayName: "Allow a Domain, Not an Address"
+description: "Lock down what a checkout app may send out of the cluster when the provider it pays never keeps an address. The provider's names move every 20 seconds, and a tracker nobody asked for sits in the same block of addresses, so no IP rule can be right. You write a Cilium policy by domain name, see how the DNS proxy feeds it, cover a whole family of names with one pattern, and close the lookup itself as a way out. The checks move the provider and call again."
+category: networking
+track: kubernetes
+level: intermediate
+minutes: 35
+prerequisites:
+  platform:
+    - network/cilium
+  apps: []
+# Memory for this scenario's own workloads: two small agnhost pods, and one
+# container beside the cluster.
+requirements:
+  memory: 100Mi
+runtimes:
+  - kind
+
+objectives:
+  - "Show why an address or a CIDR cannot describe a service behind a moving name"
+  - "Allow one domain name and one port with toFQDNs, and drop the rest"
+  - "Explain why a name rule needs lookups to pass through Cilium's DNS proxy"
+  - "Match a family of names with a pattern, and refuse lookups of any other name"
+
+stages:
+  - name: shop
+    description: checkout, which logs four calls every three seconds, and the ledger it needs in the cluster
+    components:
+      - name: shop
+        type: manifest
+        path: manifests/shop.yaml
+  - name: provider
+    description: A container next to the cluster that serves the payment provider and the tracker from one block of addresses, and a CoreDNS entry for their domains
+    components:
+      - name: provider
+        type: script
+        script: scripts/stage-provider.sh
+        uninstallScript: scripts/unstage-provider.sh
+
+checks:
+  - name: cilium-ready
+    type: kubectl
+    resource: daemonset/cilium
+    namespace: kube-system
+    jsonpath: "{.status.numberReady}"
+    operator: ">="
+    value: "1"
+    remediation: "This drill needs a cluster whose network plugin is Cilium, chosen when the cluster is built. Set PROFILE=kind and CNI_PROVIDER=cilium in .env, then: labctl reset --rebuild"
+
+  - name: payments-follow-the-name
+    type: script
+    script: checks/payments-follow-the-name.sh
+    timeoutSeconds: 90
+    remediation: "Allow the ledger, the DNS lookup and the provider's name in one policy: labctl scenario render egress-by-domain-name manifests/checkout-egress.yaml | kubectl apply -f -"
+
+  - name: tracker-cut-off
+    type: script
+    script: checks/tracker-cut-off.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Give checkout an egress policy (snippet 1). A pod with one may only send what the policy lists."
+
+  - name: receipts-every-region
+    type: script
+    script: checks/receipts-every-region.sh
+    timeoutSeconds: 60
+    remediation: "Add the pattern *.receipts.payhub.example in two places of your policy: under rules.dns and under toFQDNs."
+
+  - name: lookups-limited
+    type: script
+    script: checks/lookups-limited.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Under rules.dns, list the names checkout needs and nothing wider."
+
+references:
+  - label: "Cilium - DNS based policies"
+    url: "https://docs.cilium.io/en/stable/security/policy/language/#dns-based"
+    note: "matchName and matchPattern, and how answers become allowed addresses."
+  - label: "Cilium - Layer 7 DNS policy"
+    url: "https://docs.cilium.io/en/stable/security/policy/language/#dns-policy-and-ip-discovery"
+    note: "The proxy that reads lookups, and what it answers when it refuses one."
+  - label: "Kubernetes - Network policies"
+    url: "https://kubernetes.io/docs/concepts/services-networking/network-policies/"
+    note: "What the built-in kind can match: pods, namespaces and address blocks, but no names."
+
+snippets:
+  - label: "1. checkout's way out, by name"
+    description: "Lookups through the DNS proxy, the ledger in the cluster, and one name outside it. The receipt store is still missing: it needs a pattern of yours."
+    path: manifests/checkout-egress.yaml
+    exercise: true
+
+explore:
+  commands:
+    - label: "1. Watch checkout's four calls, and the addresses move"
+      command: "kubectl -n egress-shop logs deploy/checkout --tail=12"
+    - label: "2. Look up the provider and the tracker: one block of addresses for both"
+      command: "for i in 1 2 3; do kubectl -n egress-shop exec deploy/checkout -- dig +noall +answer api.payhub.example collect.tracker.example; echo; sleep 10; done"
+    - label: "3. Allow what checkout needs by name (snippet 1), and read the calls again"
+      command: "labctl scenario render egress-by-domain-name manifests/checkout-egress.yaml | kubectl apply -f - && sleep 15 && kubectl -n egress-shop logs deploy/checkout --tail=3"
+    - label: "4. See the addresses Cilium allows now, and which lookup each came from"
+      command: "node=$(kubectl -n egress-shop get pod -l app=checkout -o jsonpath='{.items[0].spec.nodeName}'); kubectl -n kube-system exec $(kubectl -n kube-system get pod -l k8s-app=cilium --field-selector spec.nodeName=$node -o name) -c cilium-agent -- cilium-dbg fqdn cache list | grep -E 'FQDN|example'"
+    - label: "5. Find out why receipts stopped: the lookup was refused"
+      command: "kubectl -n kube-system exec ds/cilium -c cilium-agent -- hubble observe --server $(kubectl -n kube-system get svc hubble-relay -o jsonpath='{.spec.clusterIP}'):80 --namespace egress-shop --protocol dns --verdict DROPPED --last 40 | grep receipts | tail -3"
+    - label: "6. Add the pattern for every receipts region, under dns and under toFQDNs"
+      command: "kubectl -n egress-shop edit ciliumnetworkpolicy checkout-egress"
+    - label: "7. Try to smuggle a card number out inside a lookup"
+      command: "kubectl -n egress-shop exec deploy/checkout -- dig +noall +comments card-4111.tracker.example | grep status"
+    - label: "8. Grade it"
+      command: "labctl scenario verify egress-by-domain-name"
+  tips:
+    - "Runs on a lab built with Cilium, because a cluster's network plugin cannot be swapped later: set PROFILE=kind and CNI_PROVIDER=cilium in .env, then 'labctl reset --rebuild'. That replaces the lab you have now."
+    - "Allowing the provider's whole block would let the tracker in too. Real providers sit behind shared CDN addresses, so this is the normal case and not a trick."
+    - "The proxy reads the answer to each lookup and allows the addresses in it, for as long as the answer is valid. No lookup, no allowed address: a client that uses a fixed IP is refused."
+    - "A name needs two rules: one that lets the lookup through, one that lets the connection through. Forget the first and the app reports that the host does not exist."
+    - "In a pattern, * stays inside one label: *.receipts.payhub.example matches eu.receipts.payhub.example and not a.eu.receipts.payhub.example. A leading **. matches any depth."
+    - "Keep cluster.local among the allowed lookups. A pod tries its own search domains first, and a refused one can end the lookup before the real name is tried."
+    - "matchPattern: \"*\" under dns is common in examples. It works, and it lets a compromised pod send data out inside the names it looks up."
+    - "Tear down with 'labctl scenario down egress-by-domain-name': the container goes, and its domains leave the CoreDNS configuration."

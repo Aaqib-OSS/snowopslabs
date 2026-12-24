@@ -1,0 +1,35 @@
+# The Service asks for an address, the pool has some to give, and the policy
+# makes one node answer for the address on the network the nodes share.
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: svc-shop
+spec:
+  type: LoadBalancer
+  selector:
+    app: web
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+---
+apiVersion: cilium.io/v2
+kind: CiliumLoadBalancerIPPool
+metadata:
+  name: customer-addresses
+  labels:
+    app.kubernetes.io/part-of: service-types
+spec:
+  blocks:
+    - cidr: <customer-range>
+---
+apiVersion: cilium.io/v2alpha1
+kind: CiliumL2AnnouncementPolicy
+metadata:
+  name: customer-addresses
+  labels:
+    app.kubernetes.io/part-of: service-types
+spec:
+  loadBalancerIPs: true
+  interfaces: [^eth0]

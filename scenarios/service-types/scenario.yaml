@@ -1,0 +1,143 @@
+apiVersion: scenario.snowops.net/v2
+name: service-types
+displayName: "Five Callers, Five Kinds of Service"
+description: "Pick the right Service for each caller instead of one kind for all. A pod wants a stable name, another wants one pod in particular, a device outside knows only the nodes' addresses, customers want one address, and the billing system your pods call does not run in the cluster at all. You write a ClusterIP, a headless Service, a NodePort, a LoadBalancer with its address pool, and a Service without a selector. The checks call each app from where its caller stands."
+category: networking
+track: kubernetes
+level: beginner
+minutes: 35
+prerequisites:
+  platform:
+    - network/cilium
+  apps: []
+# Memory for this scenario's own workloads: eight small agnhost pods, and one
+# container beside the cluster.
+requirements:
+  memory: 200Mi
+runtimes:
+  - kind
+
+objectives:
+  - "Choose a Service type from who calls and from where, and open no more than the caller needs"
+  - "Give each StatefulSet pod a name of its own with a headless Service"
+  - "Reach an app from outside the cluster through a node's port, then through one address of its own"
+  - "Put a Service name in front of a system outside the cluster with an EndpointSlice you write"
+
+stages:
+  - name: shop
+    description: catalog, search, stock and web, none of them behind a Service, and storefront, which calls them
+    components:
+      - name: shop
+        type: manifest
+        path: manifests/shop.yaml
+  - name: outside
+    description: A container next to the cluster that is the billing system, the stock scanner and the customers, and the ConfigMap callers, which says who calls what
+    components:
+      - name: outside
+        type: script
+        script: scripts/stage-outside.sh
+        uninstallScript: scripts/unstage-outside.sh
+
+checks:
+  - name: cilium-ready
+    type: kubectl
+    resource: daemonset/cilium
+    namespace: kube-system
+    jsonpath: "{.status.numberReady}"
+    operator: ">="
+    value: "1"
+    remediation: "This drill needs a cluster whose network plugin is Cilium, chosen when the cluster is built. Set PROFILE=kind and CNI_PROVIDER=cilium in .env, then: labctl reset --rebuild"
+
+  - name: catalog-inside-only
+    type: script
+    script: checks/catalog-inside-only.sh
+    timeoutSeconds: 90
+    pending: true
+    remediation: "One name and one port, for callers inside the cluster: kubectl -n svc-shop expose deployment catalog --port=80 --target-port=8080"
+
+  - name: search-pod-by-name
+    type: script
+    script: checks/search-pod-by-name.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Create the headless Service the StatefulSet already names: labctl scenario render service-types manifests/search.yaml | kubectl apply -f -"
+
+  - name: scanner-through-any-node
+    type: script
+    script: checks/scanner-through-any-node.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Open the port the scanner calls, on every node: labctl scenario render service-types manifests/stock.yaml | kubectl apply -f -"
+
+  - name: customers-one-address
+    type: script
+    script: checks/customers-one-address.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Three objects make it work: the Service, the address pool and the announcement (snippet 3). Put the range from the ConfigMap callers in the pool."
+
+  - name: billing-has-a-name
+    type: script
+    script: checks/billing-has-a-name.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Write a Service without a selector and an EndpointSlice with the billing system's address (snippet 4)."
+
+references:
+  - label: "Kubernetes - Service"
+    url: "https://kubernetes.io/docs/concepts/services-networking/service/"
+    note: "Every type, headless Services, and Services without selectors."
+  - label: "Kubernetes - DNS for Services and Pods"
+    url: "https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/"
+    note: "Which names a Service creates, and when a pod gets one of its own."
+  - label: "Cilium - L2 announcements"
+    url: "https://docs.cilium.io/en/stable/network/l2-announcements/"
+    note: "How one node answers for an external address on a network without a BGP router."
+
+snippets:
+  - label: "1. A name for each pod"
+    description: "The headless Service that the search StatefulSet names in serviceName."
+    path: manifests/search.yaml
+    exercise: true
+  - label: "2. A port on every node"
+    description: "The scanner's port is fixed, so the Service names it. Left out, Kubernetes picks one from 30000 to 32767."
+    path: manifests/stock.yaml
+    exercise: true
+  - label: "3. One address for customers"
+    description: "The Service, the pool its address comes from, and the policy that announces it. Replace <customer-range> with the range from the ConfigMap callers."
+    path: manifests/web.yaml
+    exercise: true
+  - label: "4. A name for a system outside the cluster"
+    description: "A Service without a selector, and its endpoints written by hand. Replace <billing-ip> with the address from the ConfigMap callers."
+    path: manifests/billing.yaml
+    exercise: true
+
+explore:
+  commands:
+    - label: "1. Read who calls what"
+      command: "kubectl -n svc-shop get configmap callers -o yaml | sed -n '/^data/,/^kind/p' | sed '1d;$d'; kubectl -n svc-shop get pods -o wide"
+    - label: "2. A name for a pod inside: ClusterIP, and see two pods share the calls"
+      command: "kubectl -n svc-shop expose deployment catalog --port=80 --target-port=8080; sleep 2; for i in 1 2 3 4 5 6; do kubectl -n svc-shop exec deploy/storefront -- curl -s -m 5 http://catalog/hostname; echo; done"
+    - label: "3. One pod in particular: headless (snippet 1), and see DNS answer with pod addresses"
+      command: "labctl scenario render service-types manifests/search.yaml | kubectl apply -f - && sleep 6 && kubectl -n svc-shop exec deploy/storefront -- dig +short +search search catalog && kubectl -n svc-shop exec deploy/storefront -- curl -s -m 5 http://search-0.search:8080/hostname; echo"
+    - label: "4. A device that knows only nodes: NodePort (snippet 2), called on every node"
+      command: "labctl scenario render service-types manifests/stock.yaml | kubectl apply -f - && sleep 2 && for ip in $(kubectl get nodes -o jsonpath='{range .items[*]}{.status.addresses[?(@.type==\"InternalIP\")].address}{\"\\n\"}{end}' | cut -d' ' -f1); do echo \"$ip: $(docker exec $(kubectl -n svc-shop get cm callers -o jsonpath='{.data.outside-container}') curl -s -m 5 http://$ip:30080/hostname)\"; done"
+    - label: "5. One address for customers: LoadBalancer with a pool and an announcement (snippet 3)"
+      command: "labctl scenario render service-types manifests/web.yaml | sed \"s#<customer-range>#$(kubectl -n svc-shop get cm callers -o jsonpath='{.data.customer-range}')#\" | kubectl apply -f - && sleep 8 && kubectl -n svc-shop get service web"
+    - label: "6. Call it as a customer, and see which node answers for the address"
+      command: "docker exec $(kubectl -n svc-shop get cm callers -o jsonpath='{.data.outside-container}') curl -s -m 5 http://$(kubectl -n svc-shop get svc web -o jsonpath='{.status.loadBalancer.ingress[0].ip}')/hostname; echo; kubectl -n kube-system get leases -o custom-columns=LEASE:.metadata.name,NODE:.spec.holderIdentity | grep l2announce"
+    - label: "7. A name for a system outside: no selector, endpoints by hand (snippet 4)"
+      command: "labctl scenario render service-types manifests/billing.yaml | sed \"s/<billing-ip>/$(kubectl -n svc-shop get cm callers -o jsonpath='{.data.billing-ip}')/\" | kubectl apply -f - && sleep 2 && kubectl -n svc-shop exec deploy/storefront -- curl -s -m 5 http://billing:8080/hostname; echo"
+    - label: "8. Look at all five side by side"
+      command: "kubectl -n svc-shop get services; kubectl -n svc-shop get endpointslices"
+    - label: "9. Grade it"
+      command: "labctl scenario verify service-types"
+  tips:
+    - "Runs on a lab built with Cilium, because a cluster's network plugin cannot be swapped later: set PROFILE=kind and CNI_PROVIDER=cilium in .env, then 'labctl reset --rebuild'. That replaces the lab you have now."
+    - "Start from the caller: inside or outside, any pod or one pod, node addresses or one address. The type follows from the answers."
+    - "The types build on each other. A NodePort has a cluster IP too, and a LoadBalancer has both, so web also opened a port on every node. Set allocateLoadBalancerNodePorts: false when nobody should use it."
+    - "port is what callers use, targetPort is what the pod listens on. When a Service answers 'connection refused', compare those two first."
+    - "EXTERNAL-IP <pending> means nothing in the cluster hands out addresses. A cloud does it for you. Here the pool does."
+    - "A Service of type ExternalName is no substitute for the last one. It only answers DNS with another name, so it needs a name to point at and it cannot change the port."
+    - "The addresses live on Docker's network. On a Mac or Windows call them from the container named in callers, not from your own terminal."
+    - "Tear down with 'labctl scenario down service-types': the container goes, and so do the pool and the announcement policy labelled app.kubernetes.io/part-of=service-types."
