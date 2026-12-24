@@ -1,0 +1,17 @@
+# The route to rates. Somebody tested how tax copes with a slow answer.
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: rates
+  namespace: trace-shop
+spec:
+  hosts: [rates]
+  http:
+    - fault:
+        delay:
+          percentage:
+            value: 100
+          fixedDelay: 1.2s
+      route:
+        - destination:
+            host: rates

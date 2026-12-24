@@ -1,0 +1,12 @@
+# Every sidecar in the namespace reports its spans to the provider named jaeger
+# in the mesh configuration. Without the last line it is one request in a hundred.
+apiVersion: telemetry.istio.io/v1
+kind: Telemetry
+metadata:
+  name: tracing
+  namespace: trace-shop
+spec:
+  tracing:
+    - providers:
+        - name: jaeger
+      randomSamplingPercentage: 100

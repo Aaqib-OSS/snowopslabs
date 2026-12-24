@@ -1,0 +1,513 @@
+# A shop of six services in the mesh. checkout calls cart, pricing and shipping,
+# pricing calls tax, and tax calls rates. customers stands outside the mesh and
+# orders once a second.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: trace-shop
+  labels:
+    istio-injection: enabled
+    app.kubernetes.io/part-of: trace-slow-hop
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: code
+  namespace: trace-shop
+data:
+  service.py: |
+    # One service of the shop. It does its own work, calls the services named in
+    # CALLS one after another, and answers with the names of all that took part.
+    import json, os, time, urllib.request
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    NAME = os.environ["NAME"]
+    CALLS = os.environ.get("CALLS", "").split()
+    WORK = float(os.environ["WORK_SECONDS"])
+    # The headers of a request that this service hands on with its own calls.
+    HAND_ON = os.environ.get("HAND_ON_HEADERS", "").split()
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def do_GET(self):
+            status, took_part = 200, [NAME]
+            if self.path != "/healthz":
+                time.sleep(WORK)
+                headers = {h: self.headers[h] for h in HAND_ON if h in self.headers}
+                for service in CALLS:
+                    call = urllib.request.Request(f"http://{service}:8080{self.path}", headers=headers)
+                    try:
+                        with urllib.request.urlopen(call, timeout=5) as answer:
+                            took_part += json.load(answer)
+                    except OSError:
+                        status = 502
+            body = json.dumps(took_part).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    ThreadingHTTPServer(("", 8080), Handler).serve_forever()
+  customers.py: |
+    # Waits until the shop is open, then orders once a second and prints what a
+    # customer sees.
+    import time, urllib.request
+
+    while True:
+        try:
+            urllib.request.urlopen("http://checkout:8080/order", timeout=10)
+            break
+        except OSError:
+            time.sleep(1)
+    while True:
+        start = time.time()
+        try:
+            status = urllib.request.urlopen("http://checkout:8080/order", timeout=10).status
+        except OSError as error:
+            status = error
+        print(f"{time.strftime('%T')} order -> {status} in {time.time() - start:.2f}s", flush=True)
+        time.sleep(1)
+  show_trace.py: |
+    # Prints one trace from Jaeger as a tree: the newest order that has settled,
+    # or the trace whose id is given.
+    import json, sys, time, urllib.error, urllib.request
+
+    API = "http://jaeger:16686/api/v3/traces"
+    CLIENT = 3  # the kind of a span that the caller reports
+
+    def spans(query):
+        """The spans Jaeger answers with, by trace id."""
+        try:
+            answer = json.load(urllib.request.urlopen(API + query, timeout=10))
+        except urllib.error.HTTPError:
+            return {}
+        traces = {}
+        for resource in answer["result"]["resourceSpans"]:
+            who = next(a["value"]["stringValue"] for a in resource["resource"]["attributes"] if a["key"] == "service.name")
+            for scope in resource["scopeSpans"]:
+                for span in scope["spans"]:
+                    span["who"] = who.split(".")[0]
+                    span["tags"] = {a["key"]: a["value"].get("stringValue", "") for a in span["attributes"]}
+                    span["start"] = int(span["startTimeUnixNano"]) / 1e6
+                    span["took"] = int(span["endTimeUnixNano"]) / 1e6 - span["start"]
+                    traces.setdefault(span["traceId"], []).append(span)
+        return traces
+
+    def when(seconds_ago):
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - seconds_ago))
+
+    if len(sys.argv) > 1:
+        found = spans("/" + sys.argv[1])
+    else:
+        # Sidecars send their spans every few seconds, so the last orders may
+        # still miss some.
+        found = spans("?query.service_name=checkout.trace-shop&query.num_traces=20"
+                      f"&query.start_time_min={when(120)}&query.start_time_max={when(8)}")
+        found = {t: s for t, s in found.items() if any(not x.get("parentSpanId") for x in s)}
+    if not found:
+        sys.exit("Jaeger has no such trace yet. Is tracing on, and are ten seconds over?")
+    trace_id, trace = max(found.items(), key=lambda t: min(s["start"] for s in t[1]))
+    trace.sort(key=lambda s: s["start"])
+    known = {s["spanId"] for s in trace}
+
+    def show(parent, depth):
+        for s in trace:
+            up = s.get("parentSpanId")
+            if (up if up in known else None) != parent:
+                continue
+            what = f"{s['who']} calls {s['name'].split('.')[0]}" if s["kind"] == CLIENT else f"{s['who']} answers"
+            flag = s["tags"].get("response_flags", "-")
+            print(f"{'  ' * depth + what:<40}{s['start'] - trace[0]['start']:>6.0f} ms{s['took']:>8.0f} ms   "
+                  f"{s['tags'].get('http.status_code', '')} {'' if flag == '-' else flag}")
+            show(s["spanId"], depth + 1)
+
+    print(f"trace {trace_id}, {len(trace)} spans")
+    print(f"{'':<40}{'begins at':>9}{'takes':>11}")
+    show(None, 0)
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout
+  namespace: trace-shop
+spec:
+  selector:
+    matchLabels:
+      app: checkout
+  template:
+    metadata:
+      labels:
+        app: checkout
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: app
+          image: python:3.13-alpine
+          command: [python3, /code/service.py]
+          env:
+            - name: NAME
+              value: "checkout"
+            - name: WORK_SECONDS
+              value: "0.02"
+            - name: CALLS
+              value: "cart pricing shipping"
+            - name: HAND_ON_HEADERS
+              value: "x-request-id traceparent tracestate"
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 24Mi
+            limits:
+              memory: 96Mi
+          volumeMounts:
+            - name: code
+              mountPath: /code
+      volumes:
+        - name: code
+          configMap:
+            name: code
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: checkout
+  namespace: trace-shop
+spec:
+  selector:
+    app: checkout
+  ports:
+    - name: http
+      port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cart
+  namespace: trace-shop
+spec:
+  selector:
+    matchLabels:
+      app: cart
+  template:
+    metadata:
+      labels:
+        app: cart
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: app
+          image: python:3.13-alpine
+          command: [python3, /code/service.py]
+          env:
+            - name: NAME
+              value: "cart"
+            - name: WORK_SECONDS
+              value: "0.03"
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 24Mi
+            limits:
+              memory: 96Mi
+          volumeMounts:
+            - name: code
+              mountPath: /code
+      volumes:
+        - name: code
+          configMap:
+            name: code
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cart
+  namespace: trace-shop
+spec:
+  selector:
+    app: cart
+  ports:
+    - name: http
+      port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pricing
+  namespace: trace-shop
+spec:
+  selector:
+    matchLabels:
+      app: pricing
+  template:
+    metadata:
+      labels:
+        app: pricing
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: app
+          image: python:3.13-alpine
+          command: [python3, /code/service.py]
+          env:
+            - name: NAME
+              value: "pricing"
+            - name: WORK_SECONDS
+              value: "0.03"
+            - name: CALLS
+              value: "tax"
+            - name: HAND_ON_HEADERS
+              value: "x-request-id"
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 24Mi
+            limits:
+              memory: 96Mi
+          volumeMounts:
+            - name: code
+              mountPath: /code
+      volumes:
+        - name: code
+          configMap:
+            name: code
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pricing
+  namespace: trace-shop
+spec:
+  selector:
+    app: pricing
+  ports:
+    - name: http
+      port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tax
+  namespace: trace-shop
+spec:
+  selector:
+    matchLabels:
+      app: tax
+  template:
+    metadata:
+      labels:
+        app: tax
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: app
+          image: python:3.13-alpine
+          command: [python3, /code/service.py]
+          env:
+            - name: NAME
+              value: "tax"
+            - name: WORK_SECONDS
+              value: "0.02"
+            - name: CALLS
+              value: "rates"
+            - name: HAND_ON_HEADERS
+              value: "x-request-id traceparent tracestate"
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 24Mi
+            limits:
+              memory: 96Mi
+          volumeMounts:
+            - name: code
+              mountPath: /code
+      volumes:
+        - name: code
+          configMap:
+            name: code
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tax
+  namespace: trace-shop
+spec:
+  selector:
+    app: tax
+  ports:
+    - name: http
+      port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rates
+  namespace: trace-shop
+spec:
+  selector:
+    matchLabels:
+      app: rates
+  template:
+    metadata:
+      labels:
+        app: rates
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: app
+          image: python:3.13-alpine
+          command: [python3, /code/service.py]
+          env:
+            - name: NAME
+              value: "rates"
+            - name: WORK_SECONDS
+              value: "0.01"
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 24Mi
+            limits:
+              memory: 96Mi
+          volumeMounts:
+            - name: code
+              mountPath: /code
+      volumes:
+        - name: code
+          configMap:
+            name: code
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rates
+  namespace: trace-shop
+spec:
+  selector:
+    app: rates
+  ports:
+    - name: http
+      port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shipping
+  namespace: trace-shop
+spec:
+  selector:
+    matchLabels:
+      app: shipping
+  template:
+    metadata:
+      labels:
+        app: shipping
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: app
+          image: python:3.13-alpine
+          command: [python3, /code/service.py]
+          env:
+            - name: NAME
+              value: "shipping"
+            - name: WORK_SECONDS
+              value: "0.25"
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 24Mi
+            limits:
+              memory: 96Mi
+          volumeMounts:
+            - name: code
+              mountPath: /code
+      volumes:
+        - name: code
+          configMap:
+            name: code
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shipping
+  namespace: trace-shop
+spec:
+  selector:
+    app: shipping
+  ports:
+    - name: http
+      port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: customers
+  namespace: trace-shop
+spec:
+  selector:
+    matchLabels:
+      app: customers
+  template:
+    metadata:
+      labels:
+        app: customers
+        sidecar.istio.io/inject: "false"
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: app
+          image: python:3.13-alpine
+          command: [python3, /code/customers.py]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 24Mi
+            limits:
+              memory: 96Mi
+          volumeMounts:
+            - name: code
+              mountPath: /code
+      volumes:
+        - name: code
+          configMap:
+            name: code

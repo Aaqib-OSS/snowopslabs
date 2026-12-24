@@ -37,6 +37,7 @@ is on 8080, and on WSL or in Codespaces a browser may need more:
 | `mesh-traffic-management` | Networking | advanced | 40m | Run an Istio canary: weighted split, header-matched fault, STRICT mTLS | 2.8 GB |
 | `gateway-api-migration` | Networking | advanced | 60m | Move a live shop from an Ingress to Gateway API: route, TLS, weighted split, cross-namespace grant, cut-over with no failed requests | 2.8 GB |
 | `service-types` | Networking | beginner | 35m | Give five callers the Service each needs: ClusterIP, headless, NodePort, LoadBalancer, and one for a system outside the cluster | 3.3 GB |
+| `kubernetes-network-policy` | Networking | intermediate | 45m | Turn six rules in plain words into standard NetworkPolicies, and correct the one that took the shop down | 2.1 GB |
 | `cilium-network-policy` | Networking | intermediate | 45m | Read who talks to whom in Hubble, close a namespace, allow one HTTP method and path, and find the call you broke | 3.3 GB |
 | `egress-by-domain-name` | Networking | intermediate | 35m | Allow an app one domain name while its address keeps moving, cover a family of names with a pattern, and close DNS as a way out | 3.2 GB |
 | `cni-from-scratch` | Networking | advanced | 45m | Bring a cluster that has no network up yourself: install Cilium to a brief, prove traffic across nodes, retire kube-proxy | 2.5 GB |
@@ -51,6 +52,7 @@ is on 8080, and on WSL or in Codespaces a browser may need more:
 | `second-pod-network` | Networking | advanced | 35m | Give pods a second interface with Multus and macvlan, and keep DNS and the default route where they were | 3.3 GB |
 | `mesh-service-identity` | Networking | intermediate | 35m | Require mesh certificates, refuse everything, then allow each caller one method on one path by its ServiceAccount | 2.9 GB |
 | `mesh-access-logs` | Networking | intermediate | 35m | Turn on one sidecar's log for failures only, and tell three causes of a 5xx apart by their response flags | 3.0 GB |
+| `trace-slow-hop` | Networking | intermediate | 40m | Trace one slow order through six services in Jaeger, repair a trace that breaks half way, and remove the delay it shows | 3.0 GB |
 | `security-compliance` | Security | advanced | 60m | Take Kyverno policies from Audit to Enforce and issue a certificate with cert-manager | 3.1 GB |
 | `secrets-management` | Security | intermediate | 35m | Rotate a Vault secret into a running pod through External Secrets, with no restart | 2.7 GB |
 | `supply-chain-security` | Security | advanced | 50m | Scan an image with Trivy, sign it with cosign, and admit only signed images with Kyverno | 2.7 GB |
@@ -693,6 +695,39 @@ announcement policy.
 
 ---
 
+### Write Network Policies from a List of Rules (`kubernetes-network-policy`)
+
+**Category:** networking
+
+Runs on any k3d or kind lab. Both come with a network plugin that enforces
+policies.
+
+**What labctl stages:**
+- Namespace `rules-shop`: `web`, `api` and `db`, each with a metrics port, and
+  the policy `ops-metrics` that took the shop down last night
+- Namespaces `rules-ops` (a scraper and a toolbox) and `rules-partner` (another
+  team's pod, with the scraper's label)
+- Three containers beside the cluster, on the nodes' Docker network: a bank with
+  two servers in use and one retired
+- The ConfigMap `rules`: who may call whom, in six sentences
+
+**What you do:** close the namespace in both directions and keep DNS, then open
+each call the rules name: customers from anywhere to `web`, `web` to `api`, `api`
+to `db`, one pod of the ops team to the metrics, and `api` to the bank's network
+without the retired server. The ops team's policy lists a namespace and a label
+as two items where one was meant, and you correct it. A script prints who reaches
+whom, so you can see what each policy changed.
+
+**Checks (6):** the shop runs · a new pod that no rule names can look up a name
+and nothing else, and nobody reaches it · anyone reaches `web` on 8080 only ·
+`web` calls `api`, `api` calls `db`, and nothing goes another way · the scraper
+reads every metrics port, and neither its neighbour nor a pod elsewhere with the
+same label does · `api` reaches the bank's servers but not the retired one.
+
+`labctl scenario down` removes the namespaces and the containers.
+
+---
+
 ### Network Policy with Cilium and Hubble (`cilium-network-policy`)
 
 **Category:** networking · **Network plugin:** Cilium
@@ -1047,6 +1082,35 @@ good one is not · search answers · a one-second report succeeds and one that h
 is still cut off · invoices answers over mutual TLS and refuses plain text.
 
 `labctl scenario down` leaves Istio in place, because other scenarios use it.
+
+---
+
+### Follow One Slow Order Through Six Services (`trace-slow-hop`)
+
+**Category:** networking
+
+**What labctl stages:**
+- Namespace `trace-shop`, in the mesh: `checkout`, `cart`, `pricing`, `tax`,
+  `rates` and `shipping`, and a customer outside the mesh who orders once a second
+- A route to `rates` with a delay somebody left in it
+- Jaeger, with its page on the lab's ingress, and its name in Istio's mesh
+  configuration
+
+**What you do:** turn tracing on with a `Telemetry` resource, open one order in
+Jaeger and see it blame `pricing`. The trace ends there because `pricing` does
+not hand on the trace headers. Repair that, find the call where the caller waits
+1.2 seconds for an answer that takes milliseconds, read the flag on its span, and
+take the delay out of the route.
+
+**Prerequisites:**
+- Platform: ingress, mesh/istio
+
+**Checks (5):** Istio and Jaeger are ready · five orders leave five traces · one
+order is one trace through all six services · an order takes under a second, and
+all six services still take part.
+
+`labctl scenario down` takes the provider out of the mesh configuration and
+leaves Istio in place, because other scenarios use it.
 
 ---
 

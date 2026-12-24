@@ -1,0 +1,143 @@
+apiVersion: scenario.snowops.net/v2
+name: trace-slow-hop
+displayName: "Follow One Slow Order Through Six Services"
+description: "An order takes a second and a half, and it passes through six services. You turn on tracing in Istio and open one order in Jaeger. The trace blames the wrong service, because one app on the way does not hand on the headers that tie the calls together. You repair that, find the call where the caller waits and the service does not, read on that span what the time was spent on, and take it out. The checks place orders of their own and look for them in Jaeger."
+category: networking
+track: kubernetes
+level: intermediate
+minutes: 40
+prerequisites:
+  platform:
+    - ingress
+    # Istio, by name: tracing is set with Istio's own Telemetry resource.
+    - mesh/istio
+  apps: []
+# Memory for this scenario's own workloads: six small Python services, each
+# with a sidecar, one customer and Jaeger.
+requirements:
+  memory: 550Mi
+runtimes:
+  - k3d
+  - kind
+
+objectives:
+  - "Turn tracing on for a namespace with the Telemetry API, and choose how many requests are traced"
+  - "Read a trace: which call waits for which, and who spent the time"
+  - "Find the service that breaks a trace in two, and have it hand on the trace headers"
+  - "Tell time spent in a service from time spent on the way to it, and remove the cause"
+
+stages:
+  - name: shop
+    description: Six services in the mesh, a customer outside it who orders once a second, and the route to rates
+    components:
+      - name: shop
+        type: manifest
+        path: manifests/shop.yaml
+      - name: routes
+        type: manifest
+        path: manifests/routes.yaml
+  - name: tracing
+    description: Jaeger, and its name in the mesh configuration. No sidecar reports to it yet
+    components:
+      - name: jaeger
+        type: manifest
+        path: manifests/jaeger.yaml
+      - name: provider
+        type: script
+        script: scripts/stage-tracing.sh
+        uninstallScript: scripts/unstage-tracing.sh
+
+checks:
+  - name: istiod-ready
+    type: kubectl
+    resource: deployment/istiod
+    namespace: istio-system
+    jsonpath: "{.status.readyReplicas}"
+    operator: ">="
+    value: "1"
+    remediation: "Istio is a platform prerequisite this scenario does not install. Bring it up: labctl platform up mesh/istio"
+
+  - name: jaeger-ready
+    type: kubectl
+    resource: deployment/jaeger
+    namespace: trace-shop
+    jsonpath: "{.status.readyReplicas}"
+    operator: ">="
+    value: "1"
+    remediation: "Jaeger keeps the traces. Look at its pod: kubectl -n trace-shop get pods -l app=jaeger"
+
+  - name: every-order-traced
+    type: script
+    script: checks/every-order-traced.sh
+    timeoutSeconds: 90
+    pending: true
+    remediation: "Tell the sidecars where to report and how often: labctl scenario render trace-slow-hop manifests/tracing.yaml | kubectl apply -f -"
+
+  - name: one-trace-per-order
+    type: script
+    script: checks/one-trace-per-order.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "The trace ends at the last service it names. That one has to hand on more headers: kubectl -n trace-shop set env deploy/<service> HAND_ON_HEADERS='x-request-id traceparent tracestate'"
+
+  - name: orders-fast-again
+    type: script
+    script: checks/orders-fast-again.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "In the whole trace one caller waits 1.2 seconds for a service that answers in a few milliseconds. Its flag, DI, means a delay that a route injects: kubectl -n trace-shop get virtualservices -o yaml"
+
+references:
+  - label: "Istio - Distributed tracing overview"
+    url: "https://istio.io/latest/docs/tasks/observability/distributed-tracing/overview/"
+    note: "Which headers an app has to hand on, and why a sidecar cannot do it."
+  - label: "Istio - Configure tracing with the Telemetry API"
+    url: "https://istio.io/latest/docs/tasks/observability/distributed-tracing/telemetry-api/"
+    note: "Providers in the mesh configuration, and sampling."
+  - label: "W3C - Trace Context"
+    url: "https://www.w3.org/TR/trace-context/#traceparent-header"
+    note: "What the four parts of traceparent say."
+  - label: "Envoy - Response flags"
+    url: "https://www.envoyproxy.io/docs/envoy/latest/configuration/observability/access_log/usage#config-access-log-format-response-flags"
+    note: "The short codes on a span. DI, UT and URX explain most slow calls."
+
+snippets:
+  - label: "Turn tracing on"
+    description: "The provider is Jaeger, by the name the mesh configuration gives it. Sampling is 100 here so that every order shows. A busy shop takes one percent or less, and raises it for one namespace while somebody looks."
+    path: manifests/tracing.yaml
+    exercise: true
+
+explore:
+  urls:
+    - label: "Jaeger - pick the service checkout.trace-shop, then Find Traces"
+      url: "http://jaeger.{{.IngressURLSuffix}}"
+  commands:
+    - label: "1. See what customers feel"
+      command: "kubectl -n trace-shop logs deploy/customers --tail=5"
+    - label: "2. See what the mesh knows about tracing: a provider, and nobody who uses it"
+      command: "kubectl -n istio-system get configmap istio -o jsonpath='{.data.mesh}' | grep -A 4 extensionProviders; kubectl get telemetries -A"
+    - label: "3. Turn tracing on, and give it a few orders"
+      command: "labctl scenario render trace-slow-hop manifests/tracing.yaml | kubectl apply -f - && sleep 20"
+    - label: "4. Open one order in Jaeger, or print it here. Which service looks slow, and is it?"
+      command: "kubectl -n trace-shop exec deploy/customers -- python3 /code/show_trace.py; kubectl -n trace-shop get deploy pricing -o jsonpath='pricing works for {.spec.template.spec.containers[0].env[?(@.name==\"WORK_SECONDS\")].value}s and calls {.spec.template.spec.containers[0].env[?(@.name==\"CALLS\")].value}{\"\\n\"}'"
+    - label: "5. Compare the headers each service hands on with its own calls"
+      command: "kubectl -n trace-shop get deploy -o custom-columns='NAME:.metadata.name,CALLS:.spec.template.spec.containers[0].env[?(@.name==\"CALLS\")].value,HANDS ON:.spec.template.spec.containers[0].env[?(@.name==\"HAND_ON_HEADERS\")].value'"
+    - label: "6. Repair the one that breaks the chain, and look at a whole trace"
+      command: "kubectl -n trace-shop set env deploy/pricing HAND_ON_HEADERS='x-request-id traceparent tracestate' && kubectl -n trace-shop rollout status deploy/pricing && sleep 20 && kubectl -n trace-shop exec deploy/customers -- python3 /code/show_trace.py"
+    - label: "7. Look at the route of the call that waits"
+      command: "kubectl -n trace-shop get virtualservices -o yaml | sed -n '/^  spec:/,/^kind/p'"
+    - label: "8. Take the delay out of it, and see what customers feel now"
+      command: "kubectl -n trace-shop patch virtualservice rates --type json -p '[{\"op\":\"remove\",\"path\":\"/spec/http/0/fault\"}]' && sleep 6 && kubectl -n trace-shop logs deploy/customers --tail=2"
+    - label: "9. Grade it"
+      command: "labctl scenario verify trace-slow-hop"
+  tips:
+    - "Every call shows up twice: once from the caller's sidecar and once from the sidecar of the service that answers. Long on both means the service, or something it calls. Long at the caller only means the way between them, and the caller's sidecar is part of that way."
+    - "The last service in a trace gets the blame for everything after it. Before you call its team, check that it is the last: does it call anybody?"
+    - "A sidecar sees requests come in and go out, and cannot tell which belongs to which. Only the app can, by copying the headers. For Istio's OpenTelemetry tracing those are traceparent and tracestate. With a Zipkin provider they are the x-b3 headers."
+    - "The other half of a broken trace is not lost. In Jaeger choose the service pricing.trace-shop: its calls to tax start traces of their own."
+    - "Spans reach Jaeger in batches, so an order of the last few seconds may still miss some."
+    - "Below 100 percent the first sidecar decides whether an order is traced, and writes that into x-request-id. So that header belongs on the list too: a service that drops it leaves holes in the traces."
+    - "The flag DI stands for 'delay injected', a fault from Istio's own test tools. Real ones to know: UT is a timeout, and URX means the retries ran out."
+    - "shipping takes a quarter of a second at both ends. That is its own work, and no route will fix it."
+    - "Jaeger keeps its traces in memory, so they are gone when its pod restarts."
+    - "Tear down with 'labctl scenario down trace-slow-hop': the namespace goes, and the provider leaves the mesh configuration."
