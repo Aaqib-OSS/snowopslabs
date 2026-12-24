@@ -2780,6 +2780,7 @@ case "$*" in
     printf '%s\n' "$RECORD" | sed -n "s|^$key=||p" | tr -d '\n'
     exit 0
     ;;
+  *"get hpa"*) printf '%s\n' "${AUTOSCALERS-}"; exit 0 ;;
 esac
 STUB
 }
@@ -2951,6 +2952,40 @@ MOVED_FROM=http://pricing.shop.svc.cluster.local:8080/
   [[ "$status" -ne 0 && "$output" == *"scaled to 0 replicas"* ]] || false
 }
 
+@test "config-change-not-live fails the old Service under any of its names" {
+  move_stub
+  for host in pricing:8080 pricing.shop:8080 pricing.shop.svc pricing.shop.svc.cluster.local; do
+    url="http://$host/"
+    CM_URL="$url" POD_A="$url" POD_B="$url" check config-change-not-live
+    [[ "$status" -ne 0 && "$output" == *"is retiring"* ]] || { echo "$host: $output"; return 1; }
+  done
+  # the new Service by its short name, and one of the old name in another namespace
+  for host in pricing-v2:8080 pricing.billing:8080; do
+    url="http://$host/"
+    CM_URL="$url" POD_A="$url" POD_B="$url" check config-change-not-live
+    [ "$status" -eq 0 ] || { echo "$host: $output"; return 1; }
+  done
+}
+
+@test "config-change-not-live fails when the old address cannot be read" {
+  move_stub
+  RECORD="settings=cart-settings" check config-change-not-live
+  [[ "$status" -ne 0 && "$output" == *"could not read the state"* ]] || false
+}
+
+@test "a fix passes when the app's autoscaler lowered the replicas, and a scale-down below its minimum fails" {
+  for fault in pvc-pending:pvc_stub config-change-not-live:move_stub node-taint-not-tolerated:taint_stub; do
+    "${fault#*:}"
+    export RECORD="${RECORD%replicas=2}replicas=5"
+    AUTOSCALERS="$(printf 'other=1\ncart=2')" check "${fault%:*}"
+    [ "$status" -eq 0 ] || { echo "$fault: $output"; return 1; }
+    REPLICAS=1 AUTOSCALERS="cart=2" check "${fault%:*}"
+    [[ "$status" -ne 0 && "$output" == *"below the 2"* ]] || { echo "$fault: $output"; return 1; }
+    AUTOSCALERS="other=1" check "${fault%:*}"
+    [[ "$status" -ne 0 && "$output" == *"below the 5"* ]] || { echo "$fault: $output"; return 1; }
+  done
+}
+
 @test "config-change-not-live passes a healthy lab with no record" {
   move_stub
   NO_RECORD=yes REF="" check config-change-not-live
@@ -3116,6 +3151,14 @@ STUB
   [ "$status" -ne 0 ]
   [[ "$output" == *"cart-new has no node"* ]] || false
   [[ "$output" != *taint* && "$output" != *olerat* ]] || false
+}
+
+@test "node-taint-not-tolerated counts only an affinity that selects the reserved node" {
+  taint_stub
+  PIN="" AFFINITY="kubernetes.io/arch topology.kubernetes.io/zone" check node-taint-not-tolerated
+  [[ "$status" -ne 0 && "$output" == *"nothing in its pod template sends it there"* ]] || false
+  PIN="" AFFINITY="kubernetes.io/arch kubernetes.io/hostname" check node-taint-not-tolerated
+  [ "$status" -eq 0 ]
 }
 
 @test "node-taint-not-tolerated fails when the node is no longer reserved" {

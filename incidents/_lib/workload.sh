@@ -59,6 +59,16 @@ pod_get_ok() {
   pod_get "$@" >/dev/null
 }
 
+# time_left <budget> <longest> - print how many seconds a wait may take: <longest>,
+# or what is left of a script's <budget> when that is less. A wait of 0 stays 0,
+# and any other gets at least a second. SECONDS is bash's own clock.
+time_left() {
+  left=$(($1 - SECONDS))
+  [ "$left" -ge 1 ] || left=1
+  [ "$left" -le "$2" ] || left="$2"
+  printf '%s' "$left"
+}
+
 # restore_replicas <namespace> <deployment> <recorded count> - scale the workload
 # back up when a hand fix left it with fewer replicas than it ran with. More
 # replicas are kept, and so is any count when nothing usable was recorded.

@@ -27,13 +27,7 @@ if [ "$recorded" -eq 2 ]; then
   exit 1
 fi
 
-ORIG_REPLICAS="$(fault_state_get "$FAULT" replicas)"
-case "$ORIG_REPLICAS" in '' | *[!0-9]*) ORIG_REPLICAS=1 ;; esac
-if [ "$DESIRED_REPLICAS" -lt "$ORIG_REPLICAS" ]; then
-  echo "FAIL: $NS/$DEPLOY is scaled to $DESIRED_REPLICAS replicas, below the $ORIG_REPLICAS it ran with." >&2
-  echo "  Restore it: kubectl -n $NS scale deploy $DEPLOY --replicas=$ORIG_REPLICAS" >&2
-  exit 1
-fi
+assert_replicas_kept "$NS" "$DEPLOY" "$(fault_state_get "$FAULT" replicas)"
 
 SELECTOR="$(workload_selector "$NS" "$DEPLOY")"
 SELECTOR="${SELECTOR:-app.kubernetes.io/name=$DEPLOY}"

@@ -15,6 +15,7 @@ LIVE_NS="$(fault_state_get "$FAULT" live-namespace)"
 MOCKS_NS="$(fault_state_get "$FAULT" mocks-namespace)"
 CRD="$(fault_state_get "$FAULT" crd)"
 
+STAYS=""
 if [ -z "$DELETED_NS" ] || [ -z "$CRD" ]; then
   echo "No record that this fault created any preview environment - leaving them in place."
 else
@@ -30,12 +31,20 @@ else
   done
   kubectl delete namespace "$DELETED_NS" "$LIVE_NS" "$MOCKS_NS" --ignore-not-found --timeout=120s >/dev/null 2>&1 || true
   kubectl delete crd "$CRD" --ignore-not-found --timeout=60s >/dev/null 2>&1 || true
+  STAYS="$(kubectl get "namespace/$DELETED_NS" "namespace/$LIVE_NS" "namespace/$MOCKS_NS" "crd/$CRD" \
+    --ignore-not-found -o name 2>/dev/null)" || STAYS="unknown, the cluster did not answer"
 fi
 
-fault_state_clear "$FAULT"
 # Drop the labfault-* annotations an earlier drill may have left behind.
 # shellcheck source=incidents/_lib/marks.sh
 . "$LIB/marks.sh"
 clear_marks "$NS" "$DEPLOY"
 kubectl delete prometheusrule "$MARK" labfault-silent -n "$MON_NS" --ignore-not-found 2>/dev/null || true
+# The record is what lets a second run find the rest, so it goes last.
+if [ -n "$STAYS" ]; then
+  echo "Not everything is removed yet: $(printf '%s' "$STAYS" | tr '\n' ' ')"
+  echo "  Run it again to finish: labctl incident resolve $FAULT"
+  exit 0
+fi
+fault_state_clear "$FAULT"
 echo "Resolved."

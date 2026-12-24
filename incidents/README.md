@@ -247,6 +247,9 @@ Pages land in the in-cluster **pager** (`labctl service up pager`) unless
    minutes)**, counting every rollout and wait on the wall clock. A fault that
    waits for its symptom and does not see it in time runs its own `resolve.sh`
    and exits non-zero, so a failed inject never leaves the lab half changed.
+   With several waits, take each one's timeout from `time_left` in
+   `incidents/_lib/workload.sh`: they then share one budget, which leaves room
+   for the undo.
 
 ## Testing a fault
 

@@ -30,6 +30,34 @@ assert_scaled_up() {
   return 0
 }
 
+# assert_replicas_kept <namespace> <deployment> <recorded count>
+#
+# Returns non-zero when a hand fix left the Deployment with fewer replicas than
+# it ran with. An autoscaler lowers the count by itself, so with one the floor is
+# its minimum. Call assert_scaled_up first: it sets DESIRED_REPLICAS.
+assert_replicas_kept() {
+  floor="$3"
+  floor_why="it ran with"
+  case "$floor" in '' | *[!0-9]*) floor=1 ;; esac
+  hpa_min="$(kubectl -n "$1" get hpa \
+    -o 'jsonpath={range .items[*]}{.spec.scaleTargetRef.name}={.spec.minReplicas}{"\n"}{end}' 2>/dev/null |
+    awk -F= -v d="$2" '$1 == d { print $2; exit }' || true)"
+  case "$hpa_min" in
+    '' | *[!0-9]*) ;;
+    *)
+      if [ "$hpa_min" -lt "$floor" ]; then
+        floor="$hpa_min"
+        floor_why="its autoscaler keeps"
+      fi
+      ;;
+  esac
+  if [ "$DESIRED_REPLICAS" -lt "$floor" ]; then
+    echo "FAIL: $1/$2 is scaled to $DESIRED_REPLICAS replicas, below the $floor $floor_why." >&2
+    echo "  Restore it: kubectl -n $1 scale deploy $2 --replicas=$floor" >&2
+    return 1
+  fi
+}
+
 # assert_workload_healthy <namespace> <deployment>
 #
 # Returns non-zero unless the workload is serving: scaled up, rolled out, and

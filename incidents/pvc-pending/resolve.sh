@@ -29,7 +29,7 @@ else
     -o "jsonpath={range $PODSPEC.volumes[*]}{.name}{\"|\"}{.persistentVolumeClaim.claimName}{\"\\n\"}{end}" 2>/dev/null || true)"
   MOUNTS="$(kubectl -n "$NS" get deploy "$DEPLOY" \
     -o "jsonpath={range $PODSPEC.containers[0].volumeMounts[*]}{.name}{\"|\"}{.mountPath}{\"\\n\"}{end}" 2>/dev/null || true)"
-  AT_PATH="$(printf '%s\n' "$MOUNTS" | awk -F'|' -v d="$MOUNT_DIR" '$2 == d { print $1; exit }')"
+  AT_PATH="$(printf '%s\n' "$MOUNTS" | awk -F'|' -v d="$MOUNT_DIR" '{ sub(/\/$/, "", $2) } $2 == d { print $1; exit }')"
   GONE="$(printf '%s\n' "$VOLUMES" | awk -F'|' -v c="$CLAIM" -v v="$VOLUME" -v p="$AT_PATH" \
     '$1 != "" && ($2 == c || $1 == v || $1 == p) { printf "%s ", $1 }')"
   CLAIMS="$CLAIM $(printf '%s\n' "$VOLUMES" | awk -F'|' -v g="$GONE" \
@@ -55,8 +55,10 @@ else
   fi
 
   restore_replicas "$NS" "$DEPLOY" "$(fault_state_get "$FAULT" replicas)"
-  # A claim the app had before the release is not the fault's to delete. The
-  # rest go in the background: a claim waits for the last pod that uses it.
+  # A claim the app had before the release is not the fault's to delete, and with
+  # no list of those only the release's own claim goes.
+  [ -n "$CLAIMS_BEFORE" ] || CLAIMS="$CLAIM"
+  # In the background: a claim waits for the last pod that uses it.
   for claim in $CLAIMS; do
     case " $CLAIMS_BEFORE " in
       *" $claim "*) ;;

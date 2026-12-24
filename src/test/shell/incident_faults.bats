@@ -82,7 +82,7 @@ case "$*" in
   *"get storageclass -o name"*) printf '%s\n' "${CLASSES_NOW-storageclass.storage.k8s.io/local-path}" ;;
   *"get pvc cart-uploads"*"storageClassName"*) [ "${CLAIM_CLASS-none}" = none ] || printf '%s' "$CLAIM_CLASS" ;;
   *"get pvc cart-uploads -o name"*) [ "${CLAIM_CLASS-none}" = none ] || echo persistentvolumeclaim/cart-uploads ;;
-  *"get pvc -o"*) printf '%s' "${CLAIMS_NOW-}" ;;
+  *"get pvc -o"*) [ "${CLAIMS_NOW-}" != unknown ] || exit 1; printf '%s' "${CLAIMS_NOW-}" ;;
   *"get deploy"*"persistentVolumeClaim.claimName"*) printf '%s\n' "${RELEASE_VOLUMES-}" ;;
   *"get deploy"*'volumeMounts[*]}{.name}{"|"}'*) printf '%s\n' "${RELEASE_MOUNTS-}" ;;
 
@@ -94,7 +94,7 @@ case "$*" in
   *"get deploy/pricing"*) printf '%s' "${MOVE_TAKEN-}" ;;
   *"printenv UPSTREAM_URL"*) printf '%s' "${POD_URL-}" ;;
   *'env[?(@.name=="UPSTREAM_URL")].valueFrom}'*) printf '%s' "${URL_FROM-}" ;;
-  *"get cm -o"*) printf '%s' "${CONFIGS_NOW-}" ;;
+  *"get cm -o"*) [ "${CONFIGS_NOW-}" != unknown ] || exit 1; printf '%s' "${CONFIGS_NOW-}" ;;
   *"get deploy"*"configMapKeyRef.name"*) printf '%s' "${CONFIG_READS-cart-settings}" ;;
   *"get deploy"*"envFrom[*]"*) printf '%s\n' "${ENV_FROM-}" ;;
   *"get svc -o"*'selector.app=="pricing"'*) printf '%s' "${PRICING_SVCS-pricing-v2}" ;;
@@ -3735,8 +3735,39 @@ cart-abc " inject dns-search-list-overridden
   assert_called kubectl "-n kube-system delete configmap labfault-pvc-pending"
 }
 
+@test "pvc-pending: inject changes nothing when the app has a volume of that name or path" {
+  RELEASE_VOLUMES="uploads|" inject pvc-pending
+  [[ "$status" -ne 0 && "$output" == *"already has a volume"* ]] || false
+  RELEASE_MOUNTS="data|/var/lib/uploads/" inject pvc-pending
+  [[ "$status" -ne 0 && "$output" == *"already has a volume"* ]] || false
+  refute_called kubectl "patch"
+  refute_called kubectl "create configmap"
+}
+
+@test "inject changes nothing when it cannot tell what the app had before" {
+  CLAIMS_NOW=unknown inject pvc-pending
+  [[ "$status" -ne 0 && "$output" == *"could not list"* ]] || false
+  CONFIGS_NOW=unknown inject config-change-not-live
+  [[ "$status" -ne 0 && "$output" == *"could not list"* ]] || false
+  refute_called kubectl "patch"
+  refute_called kubectl "create configmap"
+}
+
+@test "resolve removes only the fault's own object when it cannot tell what the app had before" {
+  RECORD_claim=cart-uploads RECORD_volume=uploads RECORD_mount_dir=/var/lib/uploads RECORD_claims_before="" \
+    RELEASE_VOLUMES="data|cart-data" RELEASE_MOUNTS="data|/var/lib/uploads" resolve pvc-pending
+  assert_called kubectl "-n shop delete pvc cart-uploads --ignore-not-found"
+  refute_called kubectl "delete pvc cart-data "
+  RECORD_upstream=pricing RECORD_settings=cart-settings RECORD_configs_before="" \
+    CONFIG_READS="cart-settings cart-flags" ENV_FROM="cart-flags" resolve config-change-not-live
+  assert_called kubectl "-n shop delete configmap cart-settings --ignore-not-found"
+  refute_called kubectl "delete configmap cart-flags"
+  refute_called kubectl '"path":"/spec/template/spec/containers/0/envFrom/0"'
+}
+
 pvc_record() {
   export RECORD_claim=cart-uploads RECORD_volume=uploads RECORD_mount_dir=/var/lib/uploads RECORD_storage_class=gp3
+  export RECORD_claims_before=none
 }
 
 @test "pvc-pending: resolve removes the volume, its mount, the claim and a class made as the fix" {
@@ -3751,11 +3782,14 @@ pvc_record() {
 
 @test "pvc-pending: resolve follows a hand fix that used another volume and claim" {
   pvc_record
-  RELEASE_VOLUMES="data|cart-data2" RELEASE_MOUNTS="data|/var/lib/uploads" resolve pvc-pending
-  [ "$status" -eq 0 ]
-  assert_called kubectl '"path":"/spec/template/spec/volumes/0"'
-  assert_called kubectl "-n shop delete pvc cart-data2 --ignore-not-found"
-  assert_called kubectl "-n shop delete pvc cart-uploads --ignore-not-found"
+  for path in /var/lib/uploads /var/lib/uploads/; do
+    reset_calls
+    RELEASE_VOLUMES="data|cart-data2" RELEASE_MOUNTS="data|$path" resolve pvc-pending
+    [ "$status" -eq 0 ] || { echo "$path: $output"; return 1; }
+    assert_called kubectl '"path":"/spec/template/spec/volumes/0"' || { echo "$path"; return 1; }
+    assert_called kubectl "-n shop delete pvc cart-data2 --ignore-not-found" || { echo "$path"; return 1; }
+    assert_called kubectl "-n shop delete pvc cart-uploads --ignore-not-found"
+  done
 }
 
 @test "pvc-pending: resolve never deletes a claim the app had before" {
@@ -3848,9 +3882,9 @@ MOVE_NEW=http://pricing-v2.shop.svc.cluster.local:8080/
     assert_called kubectl "-n shop delete svc pricing-v2 --ignore-not-found"
     assert_called kubectl "-n shop delete deploy pricing --ignore-not-found"
   done <<'EOF2'
-none|-n shop set env deploy/cart UPSTREAM_URL-
-|-n shop set env deploy/cart UPSTREAM_URL-
-http://db:1/|-n shop set env deploy/cart UPSTREAM_URL=http://db:1/
+none|-n shop set env deploy/cart -c app UPSTREAM_URL-
+|-n shop set env deploy/cart -c app UPSTREAM_URL-
+http://db:1/|-n shop set env deploy/cart -c app UPSTREAM_URL=http://db:1/
 EOF2
 }
 
@@ -3929,6 +3963,37 @@ EOF2
   [ "$made" -lt "$cleared" ] && [ "$cleared" -lt "$gone" ]
   assert_called kubectl "-n preview-150 patch mockservices.previews.example.com inventory"
   assert_called kubectl "delete crd mockservices.previews.example.com --ignore-not-found"
+}
+
+@test "namespace-stuck-terminating: resolve keeps its record while anything is left to remove" {
+  export RECORD_deleted_namespace=preview-142 RECORD_live_namespace=preview-150 RECORD_mocks_namespace=preview-mocks
+  export RECORD_crd=mockservices.previews.example.com
+  PREVIEW_TAKEN=namespace/preview-142 resolve namespace-stuck-terminating
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"namespace/preview-142"*"labctl incident resolve namespace-stuck-terminating"* ]] || false
+  [[ "$output" != *"Resolved."* ]] || false
+  refute_called kubectl "delete configmap labfault-namespace-stuck-terminating"
+  resolve namespace-stuck-terminating
+  [[ "$output" == *"Resolved."* ]] || false
+  assert_called kubectl "delete configmap labfault-namespace-stuck-terminating"
+}
+
+@test "an inject's waits and its undo fit in the five-minute run limit" {
+  # shellcheck source=/dev/null
+  . "$ROOT/incidents/_lib/workload.sh"
+  SECONDS=0
+  [ "$(time_left 100 60)" -le 60 ] && [ "$(time_left 100 60)" -ge 58 ]
+  SECONDS=70
+  [ "$(time_left 100 60)" -le 30 ]
+  SECONDS=500
+  [ "$(time_left 100 60)" -eq 1 ]
+  for fault in config-change-not-live namespace-stuck-terminating; do
+    dir="$ROOT/incidents/$fault"
+    budget="$(sed -n 's/^BUDGET=\([0-9]*\)$/\1/p' "$dir/inject.sh")"
+    undo="$(grep -o -e '--timeout=[0-9]*s' "$dir/resolve.sh" | tr -cd '0-9\n' | awk '{ s += $1 } END { print s }')"
+    [ "$((budget + undo))" -le 290 ] || { echo "$fault: $budget + $undo"; return 1; }
+    ! grep -n -e '--timeout=[0-9]' "$dir/inject.sh" || { echo "$fault has a wait outside its budget"; return 1; }
+  done
 }
 
 @test "namespace-stuck-terminating: resolve with no record deletes nothing" {

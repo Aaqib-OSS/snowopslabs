@@ -34,13 +34,11 @@ if [ "$recorded" -ne 0 ]; then
   exit 0
 fi
 OLD_URL="$(fault_state_get "$FAULT" old-url)"
-ORIG_REPLICAS="$(fault_state_get "$FAULT" replicas)"
-case "$ORIG_REPLICAS" in '' | *[!0-9]*) ORIG_REPLICAS=1 ;; esac
-if [ "$DESIRED_REPLICAS" -lt "$ORIG_REPLICAS" ]; then
-  echo "FAIL: $NS/$DEPLOY is scaled to $DESIRED_REPLICAS replicas, below the $ORIG_REPLICAS it ran with." >&2
-  echo "  Restore it: kubectl -n $NS scale deploy $DEPLOY --replicas=$ORIG_REPLICAS" >&2
+if [ -z "$OLD_URL" ]; then
+  echo "FAIL: could not read the state of the lab. Is the cluster reachable? kubectl get nodes" >&2
   exit 1
 fi
+assert_replicas_kept "$NS" "$DEPLOY" "$(fault_state_get "$FAULT" replicas)"
 
 deploy_get() {
   kubectl -n "$NS" get deploy "$DEPLOY" -o "jsonpath={.spec.template.spec.containers[0]$1}" 2>/dev/null || true
@@ -114,7 +112,14 @@ fi
 host_of() {
   printf '%s' "$1" | sed -e 's|^[a-z]*://||' -e 's|/.*$||'
 }
-if [ "$(host_of "$WANT")" = "$(host_of "$OLD_URL")" ]; then
+# service_of <url> - the Service behind a URL as <name>.<namespace>, whichever of
+# its DNS names the URL uses.
+service_of() {
+  host="$(host_of "$1" | sed -e 's|:.*$||' -e 's|\.$||' -e 's|\.svc\..*$||' -e 's|\.svc$||')"
+  case "$host" in *.*) ;; *) host="$host.$NS" ;; esac
+  printf '%s' "$host"
+}
+if [ "$(service_of "$WANT")" = "$(service_of "$OLD_URL")" ]; then
   echo "FAIL: requests work now, but the settings point at $(host_of "$OLD_URL") again, the address the pricing team is retiring." >&2
   echo "  Put the new address back in $CONFIG and get the app to use it." >&2
   exit 1

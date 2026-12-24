@@ -26,16 +26,22 @@ else
   # The ConfigMaps the app reads now: a hand fix may have pointed it at a new one.
   READS="$(kubectl -n "$NS" get deploy "$DEPLOY" -o 'jsonpath={range .spec.template.spec.containers[*]}{.env[*].valueFrom.configMapKeyRef.name}{" "}{.envFrom[*].configMapRef.name}{" "}{end}' 2>/dev/null || true)"
 
+  # With no list of the ConfigMaps from before, only the fault's own one goes.
+  [ -n "$CONFIGS_BEFORE" ] || READS=""
+
   # The app goes back first, so nothing reads the settings while they are removed.
   NAMED="$(kubectl -n "$NS" get deploy "$DEPLOY" -o 'jsonpath={range .spec.template.spec.containers[0].envFrom[*]}{.configMapRef.name}{"\n"}{end}' 2>/dev/null || true)"
-  for i in $(printf '%s\n' "$NAMED" | awk -v before=" $CONFIGS_BEFORE " '$1 != "" && index(before, " " $1 " ") == 0 { print NR - 1 }' | sort -rn); do
+  for i in $(printf '%s\n' "$NAMED" | awk -v before=" $CONFIGS_BEFORE " -v own="$CONFIG" \
+    '$1 == own || ($1 != "" && before !~ /^ *$/ && index(before, " " $1 " ") == 0) { print NR - 1 }' | sort -rn); do
     kubectl -n "$NS" patch deploy "$DEPLOY" --type=json \
       -p "[{\"op\":\"remove\",\"path\":\"/spec/template/spec/containers/0/envFrom/$i\"}]" >/dev/null 2>&1 || true
   done
+  # inject.sh changes the first container only, and another may have its own value.
+  CONTAINER="$(kubectl -n "$NS" get deploy "$DEPLOY" -o 'jsonpath={.spec.template.spec.containers[0].name}' 2>/dev/null || true)"
   if [ "$ORIG_URL" = none ] || [ -z "$ORIG_URL" ]; then
-    kubectl -n "$NS" set env "deploy/$DEPLOY" UPSTREAM_URL- >/dev/null 2>&1 || true
+    kubectl -n "$NS" set env "deploy/$DEPLOY" -c "$CONTAINER" UPSTREAM_URL- >/dev/null 2>&1 || true
   else
-    kubectl -n "$NS" set env "deploy/$DEPLOY" "UPSTREAM_URL=$ORIG_URL" >/dev/null 2>&1 || true
+    kubectl -n "$NS" set env "deploy/$DEPLOY" -c "$CONTAINER" "UPSTREAM_URL=$ORIG_URL" >/dev/null 2>&1 || true
   fi
 
   restore_replicas "$NS" "$DEPLOY" "$(fault_state_get "$FAULT" replicas)"

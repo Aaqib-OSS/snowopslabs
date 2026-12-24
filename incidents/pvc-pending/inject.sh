@@ -65,7 +65,23 @@ if [ -z "$MISSING_CLASS" ]; then
 fi
 
 REPLICAS="$(kubectl -n "$NS" get deploy "$DEPLOY" -o 'jsonpath={.spec.replicas}' 2>/dev/null || true)"
-CLAIMS="$(kubectl -n "$NS" get pvc -o 'jsonpath={.items[*].metadata.name}' 2>/dev/null || true)"
+# resolve.sh removes the volume by its name and path, and every claim that is not
+# in this list, so nothing is changed unless both are known.
+if ! CLAIMS="$(kubectl -n "$NS" get pvc -o 'jsonpath={.items[*].metadata.name}' 2>/dev/null)" ||
+  ! VOLUMES="$(kubectl -n "$NS" get deploy "$DEPLOY" \
+    -o 'jsonpath={range .spec.template.spec.volumes[*]}{.name}{"|"}{.persistentVolumeClaim.claimName}{"\n"}{end}' 2>/dev/null)" ||
+  ! MOUNTS="$(kubectl -n "$NS" get deploy "$DEPLOY" \
+    -o 'jsonpath={range .spec.template.spec.containers[0].volumeMounts[*]}{.name}{"|"}{.mountPath}{"\n"}{end}' 2>/dev/null)"; then
+  echo "ERROR: could not list the claims and volumes $NS/$DEPLOY has now, so they could not be put back." >&2
+  echo "  Is the cluster reachable? kubectl -n $NS get pvc" >&2
+  exit 1
+fi
+if [ -n "$(printf '%s\n' "$VOLUMES" | awk -F'|' -v v="$VOLUME" '$1 == v')" ] ||
+  [ -n "$(printf '%s\n' "$MOUNTS" | awk -F'|' -v d="$MOUNT_DIR" '{ sub(/\/$/, "", $2) } $2 == d')" ]; then
+  echo "ERROR: $NS/$DEPLOY already has a volume named $VOLUME or mounted at $MOUNT_DIR, which this fault would replace." >&2
+  echo "  Inject into another app: labctl app list" >&2
+  exit 1
+fi
 SELECTOR="$(workload_selector "$NS" "$DEPLOY")"
 
 # Arm the paging rule first so the on-call drill measures real detection.
@@ -75,7 +91,7 @@ render_rule "$SCRIPT_DIR/alerts/rule.yaml" | kubectl apply -n "$MON_NS" -f - >/d
 
 # Record what resolve and the check need, before anything changes.
 fault_state_save "$FAULT" "claim=$CLAIM" "volume=$VOLUME" "mount-dir=$MOUNT_DIR" \
-  "storage-class=$MISSING_CLASS" "claims-before=$CLAIMS" "replicas=${REPLICAS:-1}"
+  "storage-class=$MISSING_CLASS" "claims-before=${CLAIMS:-none}" "replicas=${REPLICAS:-1}"
 
 echo "Rolling out the new release of $NS/$DEPLOY..."
 render_targeted "$SCRIPT_DIR/manifests/claim.yaml" |

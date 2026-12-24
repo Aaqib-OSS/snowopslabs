@@ -13,12 +13,17 @@ IMAGE_DEPLOY="${UPSTREAM_IMAGE_WORKLOAD:-echo-server}"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 LIB="$(cd "$SCRIPT_DIR/../_lib" && pwd)"
 MON_NS="${MONITORING_NAMESPACE:-monitoring}"
+# Seconds for every wait here together. The run is stopped after five minutes,
+# and an undo has to fit in what is left.
+BUDGET=110
 # shellcheck source=incidents/_lib/state.sh
 . "$LIB/state.sh"
 # shellcheck source=incidents/_lib/render.sh
 . "$LIB/render.sh"
 # shellcheck source=incidents/_lib/participants.sh
 . "$LIB/participants.sh"
+# shellcheck source=incidents/_lib/workload.sh
+. "$LIB/workload.sh"
 
 deleted_phase() {
   kubectl get namespace "$DELETED_NS" -o 'jsonpath={.status.phase}' 2>/dev/null || true
@@ -60,7 +65,7 @@ fault_state_save "$FAULT" "deleted-namespace=$DELETED_NS" "live-namespace=$LIVE_
 
 echo "Setting up the preview environments..."
 kubectl apply -f "$SCRIPT_DIR/manifests/crd.yaml" >/dev/null
-kubectl wait --for=condition=Established "crd/$CRD" --timeout=60s >/dev/null
+kubectl wait --for=condition=Established "crd/$CRD" "--timeout=$(time_left "$BUDGET" 60)s" >/dev/null
 # A MockService whose definition was once force-deleted is still in the API
 # server's store and comes back with the definition, already being deleted.
 kubectl get "$CRD" -A -o 'jsonpath={range .items[*]}{.metadata.namespace} {.metadata.name}{"\n"}{end}' 2>/dev/null |
@@ -74,8 +79,9 @@ for pr in 142 150; do
     kubectl apply -f - >/dev/null
 done
 grant_participants "$MOCKS_NS"
-if ! kubectl -n "$MOCKS_NS" rollout status deploy/pr-150-inventory --timeout=90s >/dev/null 2>&1; then
-  echo "ERROR: the previews' mocks did not become ready within 90s. Check them: kubectl -n $MOCKS_NS get pods" >&2
+WAIT="$(time_left "$BUDGET" 90)"
+if ! kubectl -n "$MOCKS_NS" rollout status deploy/pr-150-inventory "--timeout=${WAIT}s" >/dev/null 2>&1; then
+  echo "ERROR: the previews' mocks did not become ready within ${WAIT}s. Check them: kubectl -n $MOCKS_NS get pods" >&2
   echo "Undoing the change..." >&2
   bash "$SCRIPT_DIR/resolve.sh" >/dev/null 2>&1 || true
   exit 1
@@ -86,7 +92,7 @@ kubectl delete namespace "$DELETED_NS" --wait=false >/dev/null
 
 # Return once the namespace says what it waits for, so the first status check
 # sees it. FAULT_WAIT_SECONDS=0 skips the wait.
-WAIT_SECONDS="${FAULT_WAIT_SECONDS:-60}"
+WAIT_SECONDS="$(time_left "$BUDGET" "${FAULT_WAIT_SECONDS:-60}")"
 waited=0
 seen=""
 while [ "$waited" -lt "$WAIT_SECONDS" ] && [ "$seen" != True ]; do
