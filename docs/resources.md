@@ -34,6 +34,8 @@ against:
 | gateway-api-migration | 2.8 GB | Envoy Gateway, cert-manager; an estimate until measured on a lab |
 | llm-inference-serving | 2.9 GB | KEDA, up to three model server replicas of about 290 MiB each |
 | cluster-upgrade-drill | 2.9 GB | adds a second agent node while it runs; runs alone |
+| mesh-service-identity | 2.9 GB | Istio |
+| llm-inference-routing | 3.0 GB | Istio; three simulated model servers |
 | node-drain-drill | 3.0 GB | adds a second agent node while it runs |
 | security-compliance | 3.1 GB | Kyverno, cert-manager |
 | chaos-engineering | 3.2 GB | Chaos Mesh, plus the stress it applies |

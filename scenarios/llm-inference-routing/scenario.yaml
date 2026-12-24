@@ -1,0 +1,145 @@
+apiVersion: scenario.snowops.net/v2
+name: llm-inference-routing
+displayName: "Route LLM Requests by Model Load"
+description: "A support chat on three model servers is quick twice and stuck the third time, because a batch job has filled one server's queue and an ordinary Service cannot see queues. You put the servers in an InferencePool, send a Gateway route to it, and let an endpoint picker choose by queue length, free cache and who has read the prompt before. The servers are vLLM simulators, so no GPU is needed."
+category: networking
+track: kubernetes
+level: advanced
+minutes: 45
+prerequisites:
+  platform:
+    # Istio, by name: its gateway is the one that asks the endpoint picker.
+    - mesh/istio
+  apps: []
+# Memory for this scenario's own workloads: three simulated model servers, the
+# endpoint picker, a gateway proxy and two clients.
+requirements:
+  memory: 450Mi
+runtimes:
+  - k3d
+  - kind
+
+objectives:
+  - "Show why round-robin fails for model servers, from their own queue metrics"
+  - "Group model servers in an InferencePool, and route to it from a Gateway"
+  - "Watch the endpoint picker avoid a full queue"
+  - "Keep chats with the same beginning on one server, where the prompt is in cache"
+  - "Decide what happens to requests when the picker itself is down"
+
+stages:
+  - name: gateway-api
+    description: The Gateway API and InferencePool definitions
+    components:
+      - name: definitions
+        type: script
+        script: scripts/install-crds.sh
+        uninstallScript: scripts/remove-crds.sh
+  - name: models
+    description: Three model servers behind a Service, a support chat, and a batch job that keeps one server busy
+    components:
+      - name: models
+        type: manifest
+        path: manifests/models.yaml
+      - name: picker
+        type: manifest
+        path: manifests/picker.yaml
+      - name: models-ready
+        type: script
+        script: scripts/wait-ready.sh
+
+checks:
+  - name: istiod-ready
+    type: kubectl
+    resource: deployment/istiod
+    namespace: istio-system
+    jsonpath: "{.status.readyReplicas}"
+    operator: ">="
+    value: "1"
+    remediation: "Istio is a platform prerequisite this scenario does not install. Bring it up: labctl platform up mesh/istio"
+
+  - name: model-servers-ready
+    type: kubectl
+    resource: statefulset/chat-model
+    namespace: llm-lab
+    jsonpath: "{.status.readyReplicas}"
+    operator: ">="
+    value: "3"
+    remediation: "All three model servers must run: kubectl -n llm-lab get pods -l app=chat-model"
+
+  - name: gateway-serves-model
+    type: script
+    script: checks/gateway-serves-model.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Create the pool (snippet 1), then the Gateway and its route (snippet 2). The picker starts serving once its pool exists."
+
+  - name: chats-avoid-busy-server
+    type: script
+    script: checks/chats-avoid-busy-server.sh
+    timeoutSeconds: 150
+    pending: true
+    remediation: "The HTTPRoute's backendRef must be the InferencePool, with its group and kind written out. A route to the Service chat-model spreads requests blindly."
+
+  - name: same-prompt-same-server
+    type: script
+    script: checks/same-prompt-same-server.sh
+    timeoutSeconds: 150
+    pending: true
+    remediation: "The picker scores servers by the prompt's beginning. Requests have to pass it, so the route must end at the pool, and the picker must be Ready."
+
+  - name: support-chat-fast
+    type: script
+    script: checks/support-chat-fast.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Point the client at the gateway: kubectl -n llm-lab set env deployment/support-chat CHAT_URL=http://chat-istio.llm-lab, then wait for ten answers."
+
+references:
+  - label: "Gateway API Inference Extension"
+    url: "https://gateway-api-inference-extension.sigs.k8s.io/"
+    note: "What the pool, the picker and the gateway each do."
+  - label: "Istio - Gateway API Inference Extension"
+    url: "https://istio.io/latest/docs/tasks/traffic-management/ingress/gateway-api-inference-extension/"
+    note: "The same resources in Istio's own walkthrough."
+  - label: "vLLM - Production metrics"
+    url: "https://docs.vllm.ai/en/stable/usage/metrics/"
+    note: "num_requests_waiting and the cache metrics the picker reads."
+
+snippets:
+  - label: "1. The model servers as a pool"
+    description: "The selector finds the pods, endpointPickerRef names who chooses among them. failureMode decides what the gateway does without the picker: FailOpen sends the request to any server, FailClose refuses it."
+    path: manifests/pool.yaml
+    exercise: true
+  - label: "2. A gateway, and a route to the pool"
+    description: "The backendRef is an InferencePool where you would expect a Service."
+    path: manifests/gateway.yaml
+    exercise: true
+
+explore:
+  commands:
+    - label: "1. Read the support chat: most answers take half a second, some never come"
+      command: "kubectl -n llm-lab logs deploy/support-chat --tail=12"
+    - label: "2. Ask each server how many requests it runs and how many wait"
+      command: "for i in 0 1 2; do echo \"chat-model-$i\"; kubectl -n llm-lab exec deploy/support-chat -- curl -s http://chat-model-$i.chat-model-pods:8000/metrics | grep -E '^vllm:num_requests_(running|waiting)'; done"
+    - label: "3. Read how the picker weighs a server"
+      command: "kubectl -n llm-lab get configmap chat-picker -o jsonpath='{.data.plugins\\.yaml}'"
+    - label: "4. Make the servers a pool (snippet 1), and wait for the picker"
+      command: "labctl scenario render llm-inference-routing manifests/pool.yaml | kubectl apply -f - && kubectl -n llm-lab wait --for=condition=Ready pod -l app=chat-picker --timeout=120s"
+    - label: "5. Open a gateway to it (snippet 2)"
+      command: "labctl scenario render llm-inference-routing manifests/gateway.yaml | kubectl apply -f - && kubectl -n llm-lab wait --for=condition=Programmed gateway/chat --timeout=120s"
+    - label: "6. Send six chats through the gateway, and see who answers"
+      command: "kubectl -n llm-lab exec deploy/support-chat -- sh -c 'for i in 1 2 3 4 5 6; do curl -s -m 10 -o /dev/null -D - http://chat-istio/v1/chat/completions -H \"Content-Type: application/json\" -d \"{\\\"model\\\":\\\"chat-small\\\",\\\"max_tokens\\\":5,\\\"messages\\\":[{\\\"role\\\":\\\"user\\\",\\\"content\\\":\\\"$i hello\\\"}]}\" | grep -i x-inference-pod; done'"
+    - label: "7. Move the support chat over, and read its log again"
+      command: "kubectl -n llm-lab set env deployment/support-chat CHAT_URL=http://chat-istio.llm-lab && kubectl -n llm-lab rollout status deployment/support-chat && sleep 25 && kubectl -n llm-lab logs deploy/support-chat --tail=10"
+    - label: "8. Take the picker away for a moment: FailOpen keeps answering, but blindly"
+      command: "kubectl -n llm-lab scale deployment chat-picker --replicas=0 && sleep 30 && kubectl -n llm-lab logs deploy/support-chat --tail=8; kubectl -n llm-lab scale deployment chat-picker --replicas=1 && kubectl -n llm-lab rollout status deployment/chat-picker"
+    - label: "9. Grade it, half a minute after the picker is back"
+      command: "labctl scenario verify llm-inference-routing --watch"
+  tips:
+    - "Requests to a web server cost about the same, so round robin is fair. One prompt can cost a model server a hundred times more than the next, so counting requests says nothing about load."
+    - "The queue is the number to look at. CPU stays low on a server whose accelerator is busy, which is why autoscaling and balancing by CPU both miss it."
+    - "The picker does not carry traffic. The gateway shows it the request, gets one address back, and sends the request there itself."
+    - "A server that has read a prompt's beginning skips that work the next time. Chats share a long system prompt, so sending them back to the same server saves more than spreading them."
+    - "The weights are a trade: prefix weighs 3 here and the queue 2, so a chat stays with its server until that server is clearly busier than the others."
+    - "FailClose is right when an unpicked request could go to a server that lacks the model or the adapter. FailOpen is right when any server can answer, as here."
+    - "Tear down with 'labctl scenario down llm-inference-routing'. The Gateway API definitions go too, unless something else in the cluster uses them."

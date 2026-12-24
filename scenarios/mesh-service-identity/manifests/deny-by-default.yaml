@@ -1,0 +1,8 @@
+# An ALLOW policy with no rules matches nothing, so every request to a pod in
+# id-shop is refused until another policy allows it.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: allow-nothing
+  namespace: id-shop
+spec: {}

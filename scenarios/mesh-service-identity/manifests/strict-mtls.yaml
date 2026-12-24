@@ -1,0 +1,10 @@
+# Pods in id-shop accept only connections made with a mesh certificate. The
+# default, PERMISSIVE, takes plain text as well.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: id-shop
+spec:
+  mtls:
+    mode: STRICT

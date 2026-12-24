@@ -42,8 +42,10 @@ is on 8080, and on WSL or in Codespaces a browser may need more:
 | `cluster-edge-routing` | Networking | advanced | 60m | Leave the cluster from one fixed address, and announce a Service to an outside router over BGP with the caller's address kept | 4.0 GB |
 | `service-across-clusters` | Networking | advanced | 50m | Join a second Cilium cluster, share Services between the two, keep traffic at home and watch it fail over | 4.6 GB |
 | `trace-dropped-packets` | Networking | advanced | 40m | Narrow a timeout down to one direction between nodes, capture the packet on both ends, and fix the rule that eats it at its source | 3.3 GB |
+| `llm-inference-routing` | Networking | advanced | 45m | Put model servers in an InferencePool and let an endpoint picker route by queue length and prompt cache | 3.0 GB |
 | `cluster-dns-routing` | Networking | intermediate | 35m | Forward a zone from CoreDNS, keep an old name alive with a rewrite, and see what ndots costs | 2.5 GB |
 | `second-pod-network` | Networking | advanced | 35m | Give pods a second interface with Multus and macvlan, and keep DNS and the default route where they were | 3.3 GB |
+| `mesh-service-identity` | Networking | intermediate | 35m | Require mesh certificates, refuse everything, then allow each caller one method on one path by its ServiceAccount | 2.9 GB |
 | `security-compliance` | Security | advanced | 60m | Take Kyverno policies from Audit to Enforce and issue a certificate with cert-manager | 3.1 GB |
 | `secrets-management` | Security | intermediate | 35m | Rotate a Vault secret into a running pod through External Secrets, with no restart | 2.7 GB |
 | `supply-chain-security` | Security | advanced | 50m | Scan an image with Trivy, sign it with cosign, and admit only signed images with Kyverno | 2.7 GB |
@@ -818,6 +820,36 @@ the agent or its rule does not pass.
 
 ---
 
+### Route LLM Requests by Model Load (`llm-inference-routing`)
+
+**Category:** networking · **Mesh:** Istio
+
+The model servers are vLLM simulators: they queue, cache prompts and report the
+metrics of the real one, and need no GPU.
+
+**What labctl stages:** the Gateway API and InferencePool definitions, and
+namespace `llm-lab` with three model servers behind a Service, a support chat
+that asks them in turn, a batch job that keeps one server's queue full, and an
+endpoint picker waiting for its pool.
+
+**What you do:** read the queues, make the servers an `InferencePool`, route a
+Gateway to it, move the support chat over, and see what happens while the picker
+is away.
+
+**Prerequisites:**
+- Platform: mesh/istio
+
+**Checks (6):** Istio and the three servers are ready · the gateway answers a chat
+request · twelve new chats all avoid the busy server and use more than one other ·
+chats that start with the same long prompt stay on one server · the support
+chat's last ten answers were quick.
+
+The busy server must still be busy for the grading to count, so stopping the
+batch job does not pass. `labctl scenario down` removes the definitions it
+installed, unless another Gateway uses them.
+
+---
+
 ### Teach Cluster DNS New Names (`cluster-dns-routing`)
 
 **Category:** networking · **Runtime:** kind, whose CoreDNS configuration is a
@@ -859,6 +891,27 @@ attach both pods to it with the addresses from the brief.
 **Checks (4):** Multus runs on every node · both pods have their address on a
 second interface · the store answers the client from another node and sees its
 storage address · the default route and cluster DNS still use the pod network.
+
+---
+
+### Decide Who May Call Whom in the Mesh (`mesh-service-identity`)
+
+**Category:** networking · **Mesh:** Istio
+
+**What labctl stages:** namespace `id-shop` with `payments` and three callers that
+have a sidecar (`checkout`, `reports`, `cron`), and `scanner` in `id-outside`,
+which has none. All four can call payments.
+
+**What you do:** require mutual TLS, refuse every request with an
+AuthorizationPolicy that allows nothing, then allow `checkout` to `POST /charge`
+and `reports` to `GET /report`, each by its ServiceAccount.
+
+**Prerequisites:**
+- Platform: mesh/istio
+
+**Checks (5):** Istio and payments are ready · scanner's plain-text connection is
+closed while checkout's is answered · checkout can charge and do nothing else,
+and nobody else can charge · reports can read its report and nothing else.
 
 ---
 

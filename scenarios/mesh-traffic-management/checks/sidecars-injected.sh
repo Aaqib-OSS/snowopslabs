@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Every canary pod must carry an istio-proxy container.
+# Every canary pod must carry an istio-proxy container. Istio runs it as an init
+# container that keeps running, where the cluster supports that.
 #
 # This is a guard, not a lesson. Without a sidecar the mesh sees none of this
 # workload's traffic: the VirtualService routes nothing, the PeerAuthentication
@@ -13,7 +14,7 @@ APP="${WORKLOAD_NAME}"
 
 PODS="$(kubectl -n "$NS" get pods -l "app=${APP}-canary" \
   --field-selector=status.phase=Running \
-  -o 'jsonpath={range .items[*]}{.metadata.name}{"="}{.spec.containers[*].name}{"\n"}{end}' 2>/dev/null || true)"
+  -o 'jsonpath={range .items[*]}{.metadata.name}{"="}{.spec.initContainers[*].name}{" "}{.spec.containers[*].name}{"\n"}{end}' 2>/dev/null || true)"
 
 if [ -z "$PODS" ]; then
   echo "FAIL: no Running canary pods found in $NS (label app=${APP}-canary)." >&2

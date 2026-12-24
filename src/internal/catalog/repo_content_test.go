@@ -89,7 +89,9 @@ func TestVerifiedContentSet(t *testing.T) {
 		"cluster-dns-routing":     true,
 		"service-across-clusters": true,
 		"trace-dropped-packets":   true,
+		"llm-inference-routing":   true,
 		"second-pod-network":      true,
+		"mesh-service-identity":   true,
 	}
 	verifiedScenarios := 0
 	for _, s := range c.Scenarios() {

@@ -1,0 +1,129 @@
+apiVersion: scenario.snowops.net/v2
+name: mesh-service-identity
+displayName: "Decide Who May Call Whom in the Mesh"
+description: "Give a payments service callers it can prove. Four pods can reach it today, one of them from outside the mesh in plain text. You require mesh certificates, refuse everything by default, then allow checkout to charge and reports to read, each by its ServiceAccount and nothing by its IP address. The checks send every caller's requests, the ones that must work and the ones that must not."
+category: networking
+track: kubernetes
+level: intermediate
+minutes: 35
+prerequisites:
+  platform:
+    # Istio, by name: the policies are Istio's own resources.
+    - mesh/istio
+  apps: []
+# Memory for this scenario's own workloads: five small agnhost pods, four of
+# them with a sidecar.
+requirements:
+  memory: 350Mi
+runtimes:
+  - k3d
+  - kind
+
+objectives:
+  - "Tell authentication (whose certificate is this) from authorization (what may it do) in a mesh"
+  - "Refuse plain-text callers with STRICT mutual TLS, without cutting off the mesh's own"
+  - "Close a namespace with an AuthorizationPolicy that allows nothing"
+  - "Allow one ServiceAccount one method on one path, and prove its neighbours are still refused"
+
+stages:
+  - name: shop
+    description: payments, three callers with a sidecar and one without
+    components:
+      - name: shop
+        type: manifest
+        path: manifests/shop.yaml
+      - name: pods-ready
+        type: script
+        script: scripts/wait-ready.sh
+
+checks:
+  - name: istiod-ready
+    type: kubectl
+    resource: deployment/istiod
+    namespace: istio-system
+    jsonpath: "{.status.readyReplicas}"
+    operator: ">="
+    value: "1"
+    remediation: "Istio is a platform prerequisite this scenario does not install. Bring it up: labctl platform up mesh/istio"
+
+  - name: payments-ready
+    type: kubectl
+    resource: deployment/payments
+    namespace: id-shop
+    jsonpath: "{.status.readyReplicas}"
+    operator: ">="
+    value: "1"
+    remediation: "The payments pod is still starting. Look: kubectl -n id-shop get pods"
+
+  - name: plaintext-refused
+    type: script
+    script: checks/plaintext-refused.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Require mutual TLS in id-shop: labctl scenario render mesh-service-identity manifests/strict-mtls.yaml | kubectl apply -f -"
+
+  - name: only-checkout-charges
+    type: script
+    script: checks/only-checkout-charges.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Refuse everything first (snippet 2), then allow checkout by its ServiceAccount, for POST on /charge (snippet 3)."
+
+  - name: reports-reads-only
+    type: script
+    script: checks/reports-reads-only.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Write the rule for reports yourself, from the one for checkout: its own ServiceAccount, method GET, path /report."
+
+references:
+  - label: "Istio - Authorization policy"
+    url: "https://istio.io/latest/docs/reference/config/security/authorization-policy/"
+    note: "Every field of from, to and when, and how ALLOW, DENY and CUSTOM combine."
+  - label: "Istio - Authentication policy"
+    url: "https://istio.io/latest/docs/tasks/security/authentication/authn-policy/"
+    note: "PeerAuthentication, and what PERMISSIVE lets through while you migrate."
+  - label: "Istio - Security concepts"
+    url: "https://istio.io/latest/docs/concepts/security/"
+    note: "Where a pod's identity comes from and who signs it."
+
+snippets:
+  - label: "1. Mesh certificates only"
+    description: "For the whole namespace. Pods without a sidecar can no longer connect."
+    path: manifests/strict-mtls.yaml
+    exercise: true
+  - label: "2. Refuse everything by default"
+    description: "An AuthorizationPolicy with an empty spec allows nothing."
+    path: manifests/deny-by-default.yaml
+    exercise: true
+  - label: "3. One caller, one method, one path"
+    description: "checkout's rule. reports needs one of its own."
+    path: manifests/checkout-charges.yaml
+    exercise: true
+
+explore:
+  commands:
+    - label: "1. See that everyone gets in today, the caller without a sidecar too"
+      command: "for c in id-shop/checkout id-shop/reports id-shop/cron id-outside/scanner; do echo \"$c: $(kubectl -n ${c%/*} exec deploy/${c#*/} -c app -- curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST http://payments.id-shop:8080/charge)\"; done"
+    - label: "2. Read the identity in checkout's certificate"
+      command: "kubectl -n id-shop exec deploy/checkout -c istio-proxy -- pilot-agent request GET certs 2>/dev/null | grep -m1 spiffe"
+    - label: "3. Require mesh certificates (snippet 1), then run command 1 again"
+      command: "labctl scenario render mesh-service-identity manifests/strict-mtls.yaml | kubectl apply -f -"
+    - label: "4. Refuse everything by default (snippet 2), then run command 1 again: 403 now, and 000 for the caller without a certificate"
+      command: "labctl scenario render mesh-service-identity manifests/deny-by-default.yaml | kubectl apply -f -"
+    - label: "5. Allow checkout to charge (snippet 3), then run command 1 again"
+      command: "labctl scenario render mesh-service-identity manifests/checkout-charges.yaml | kubectl apply -f -"
+    - label: "6. Read why payments refused a request"
+      command: "kubectl -n id-shop exec deploy/payments -c istio-proxy -- pilot-agent request POST 'logging?rbac=debug' >/dev/null 2>&1; sleep 1; kubectl -n id-shop exec deploy/cron -c app -- curl -s -X POST http://payments:8080/charge; echo; sleep 1; kubectl -n id-shop logs deploy/payments -c istio-proxy --tail=40 | grep 'enforced denied'"
+    - label: "7. Look up the fields, then write the rule reports needs: its own ServiceAccount, GET on /report"
+      command: "kubectl explain authorizationpolicy.spec.rules.to.operation"
+    - label: "8. Grade it"
+      command: "labctl scenario verify mesh-service-identity"
+  tips:
+    - "A policy can take ten seconds to reach the sidecars. If an answer looks like the old one, ask again."
+    - "Two refusals look different on purpose. 000 means the connection was closed: no certificate. 403 with 'RBAC: access denied' means the certificate was fine and no rule allows the request."
+    - "A pod's identity is its ServiceAccount, so give every app its own. Pods that share the default one cannot be told apart by any policy."
+    - "principals only works over mutual TLS. In PERMISSIVE mode a plain-text caller has no principal, so rules that name one never match it, and rules that name none do."
+    - "ALLOW policies add up: a request passes when any of them matches. That is why a namespace-wide rule quietly undoes a careful one."
+    - "Policies are enforced by the sidecar of the pod that receives the call. A workload without a sidecar enforces nothing."
+    - "Tear down with 'labctl scenario down mesh-service-identity'. Istio stays, because other scenarios use it."
