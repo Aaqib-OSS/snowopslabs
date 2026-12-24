@@ -3,7 +3,8 @@
 #
 # network-latency-metrics grades the two fixes by real requests, and refuses
 # the shortcuts: repairing the link, or opening coupons to everyone. The stage
-# must put stock behind the slow link, and teardown must leave no delay.
+# must put stock behind the slow link with CoreDNS off it, and teardown must
+# leave no delay.
 
 load 'helpers/stub'
 
@@ -11,7 +12,7 @@ setup() {
   stub_setup
   DRILL="$(project_root)/scenarios/network-latency-metrics"
   # The defaults are the solved lab: w2 has the slow link, stock runs on w1.
-  export SLOW=w2 STOCK_ON=w1 WORKERS='w1 w2' TOOK=0.004 CODE=200 CHECKOUT=200 OTHER=000
+  export SLOW=w2 STOCK_ON=w1 WORKERS='w1 w2' DNS_ON='cp cp' TOOK=0.004 CODE=200 CHECKOUT=200 OTHER=000
   stub_script sleep <<<'exit 0'
   stub_script kubectl <<'STUB'
 say() { [ "$1" = NONE ] && exit 1; printf '%s' "$1"; }
@@ -20,6 +21,7 @@ case "$*" in
   *"for i in 1 2 3 4 5"*) [ "$TOOK" = NONE ] || for t in 0.900 $TOOK $TOOK $TOOK 0.001; do echo "$CODE $t"; done ;;
   *"deploy/checkout"*coupons*) say "$CHECKOUT" ;;
   *"deploy/stock"*coupons*) say "$OTHER" ;;
+  *"k8s-app=kube-dns"*) printf '%s\n' $DNS_ON ;;
   *"get pods -l app=stock"*) printf '%s\n' $STOCK_ON ;;
 esac
 STUB
@@ -72,6 +74,24 @@ refused() {
   assert_success
   assert_called docker "exec w2 tc qdisc replace dev eth0 root netem delay 80ms"
   refute_called docker "exec w1 tc qdisc replace"
+}
+
+@test "latency stage: CoreDNS on the slow worker moves off it before the delay" {
+  STOCK_ON=w2 SLOW=none DNS_ON='w2 w2' run "$DRILL/scripts/stage-slow-link.sh"
+  assert_success
+  assert_called kubectl "^cordon w2"
+  restart=$(grep -n 'rollout restart deployment/coredns' "$STUB_LOG" | cut -d: -f1)
+  opened=$(grep -n 'uncordon w2' "$STUB_LOG" | tail -1 | cut -d: -f1)
+  delay=$(grep -n 'tc qdisc replace' "$STUB_LOG" | cut -d: -f1)
+  # Restarted before the delay, and w2 takes pods again for stock.
+  [ "$restart" -lt "$opened" ] && [ "$opened" -lt "$delay" ]
+}
+
+@test "latency stage: CoreDNS on the other nodes stays where it is" {
+  STOCK_ON=w2 SLOW=none DNS_ON='cp w1' run "$DRILL/scripts/stage-slow-link.sh"
+  assert_success
+  refute_called kubectl "rollout restart deployment/coredns"
+  refute_called kubectl "^cordon w2"
 }
 
 @test "latency stage: one worker, stock elsewhere and a kernel without netem are refused" {

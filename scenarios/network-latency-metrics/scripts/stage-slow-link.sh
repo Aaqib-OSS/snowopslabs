@@ -10,6 +10,16 @@ bad=$(workers | sed -n 2p)
 [ -n "$bad" ] || fail "this drill needs two worker nodes: one of them gets a slow link." \
   "Set AGENTS=2 in .env, then: labctl reset --rebuild"
 
+# CoreDNS runs off the slow node, so that only stock's own path is slow and
+# moving stock is enough to make checkout fast.
+dns_on=$(kubectl -n kube-system get pods -l k8s-app=kube-dns -o jsonpath='{range .items[*]}{.spec.nodeName}{"\n"}{end}')
+if printf '%s\n' "$dns_on" | grep -qx "$bad"; then
+  kubectl cordon "$bad" >/dev/null
+  kubectl -n kube-system rollout restart deployment/coredns >/dev/null
+  kubectl -n kube-system rollout status deployment/coredns --timeout=180s
+  kubectl uncordon "$bad" >/dev/null
+fi
+
 kubectl -n "$NS" delete prometheusrules --all >/dev/null
 kubectl -n "$NS" delete ciliumnetworkpolicies watch-what-checkout-sends watch-what-arrives --ignore-not-found >/dev/null
 
