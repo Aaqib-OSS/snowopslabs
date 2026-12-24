@@ -130,3 +130,21 @@ less() { printf '%s\n' "$OPEN" | grep -vF "$1"; }
   assert_success
   assert_called docker "rm -f lab-bank-1 lab-bank-2 lab-bank-retired"
 }
+
+@test "policies table: a line for each caller, with what it reaches" {
+  # The stub runs the script the pod is given, with curl answering for db only.
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *"{.data.retired-ip}"*) printf 172.18.0.9 ;;
+  *"{.data.bank-servers}"*) printf '172.18.0.7 172.18.0.8' ;;
+  *"deploy/toolbox"*) exit 1 ;;
+  *" exec "*) shift 7; "$@" ;;
+esac
+STUB
+  stub_script curl <<<'case "$*" in *"http://db.rules-shop:5432/"*) exit 0 ;; *) exit 28 ;; esac'
+  run "$DRILL/scripts/who-reaches-whom.sh"
+  assert_success
+  [[ "$output" =~ rules-shop\ web\ +-\ +-\ +\.\ +\.\ +yes\ +\. ]] || false
+  [[ "$output" =~ rules-shop\ db\ +\.\ +\.\ +\.\ +\.\ +-\ +-\ +\. ]] || false
+  [[ "$output" == *"rules-ops toolbox       no pod to call from"* ]] || false
+}
