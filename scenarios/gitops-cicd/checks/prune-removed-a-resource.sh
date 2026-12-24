@@ -39,7 +39,7 @@ if [ "$IN_CLUSTER" = "1" ]; then
   echo "FAIL: demo/service.yaml is gone from Git, but Service ${NS}/${SVC} is still running." >&2
   echo "  The deletion has not been reconciled. Either the sync has not happened yet -" >&2
   echo "    kubectl -n argocd patch application gitops-demo --type merge \\" >&2
-  echo "      -p '{\"operation\":{\"initiatedBy\":{\"username\":\"admin\"},\"sync\":{\"revision\":\"main\"}}}'" >&2
+  echo "      -p '{\"operation\":{\"initiatedBy\":{\"username\":\"admin\"},\"sync\":{\"revision\":\"main\",\"prune\":true}}}'" >&2
   echo " - or prune is off, in which case ArgoCD leaves orphans behind for ever:" >&2
   echo "    kubectl -n argocd get application gitops-demo -o jsonpath='{.spec.syncPolicy}'" >&2
   exit 1
