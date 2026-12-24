@@ -1,0 +1,21 @@
+# checkout's calls to the partner leave the cluster through the labelled node
+# and carry that node's address. Everything else it sends goes out as before.
+apiVersion: cilium.io/v2
+kind: CiliumEgressGatewayPolicy
+metadata:
+  name: checkout-to-partner
+  labels:
+    app.kubernetes.io/part-of: cluster-edge-routing
+spec:
+  selectors:
+    - podSelector:
+        matchLabels:
+          io.kubernetes.pod.namespace: edge-shop
+          app: checkout
+  destinationCIDRs:
+    - <partner-ip>/32
+  egressGateway:
+    nodeSelector:
+      matchLabels:
+        snowops.net/egress: "true"
+    interface: eth0

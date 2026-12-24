@@ -79,9 +79,14 @@ func TestVerifiedContentSet(t *testing.T) {
 	// Every scenario has been reviewed on a live cluster. A new scenario is
 	// listed here until its review passes.
 	unverifiedScenarios := map[string]bool{
-		"gateway-api-migration": true,
-		"supply-chain-security": true,
-		"llm-inference-serving": true,
+		"gateway-api-migration":   true,
+		"supply-chain-security":   true,
+		"llm-inference-serving":   true,
+		"cilium-network-policy":   true,
+		"cni-from-scratch":        true,
+		"pod-traffic-encryption":  true,
+		"cluster-edge-routing":    true,
+		"service-across-clusters": true,
 	}
 	verifiedScenarios := 0
 	for _, s := range c.Scenarios() {

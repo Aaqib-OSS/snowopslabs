@@ -1,0 +1,114 @@
+apiVersion: scenario.snowops.net/v2
+name: cni-from-scratch
+displayName: "Install the Network Plugin Yourself"
+description: "Start from a cluster that has no network: every node is NotReady and nothing gets an address. You read why from the node, install Cilium with the pod range and block size the network team gives you, prove that pods talk across nodes, then retire kube-proxy and clean up the rules it leaves behind. The checks look at real addresses, real requests and the nodes' own iptables."
+category: networking
+track: kubernetes
+level: advanced
+minutes: 45
+prerequisites:
+  platform: []
+  apps: []
+# Memory for this scenario's own workloads: Cilium on three nodes and three
+# small agnhost pods.
+requirements:
+  memory: 700Mi
+  agents: 2
+  exclusive: true
+runtimes:
+  - kind
+
+objectives:
+  - "Explain from the node's own status why it is NotReady and what a network plugin has to put there"
+  - "Install Cilium with a given pod range and a given block of addresses per node"
+  - "Prove pod traffic between nodes and Service names from inside a pod"
+  - "Replace kube-proxy, and remove the iptables rules that outlive it"
+
+stages:
+  - name: no-plugin
+    description: Checks that the cluster has no network plugin, and removes the one an earlier run installed
+    components:
+      - name: no-plugin
+        type: script
+        script: scripts/stage-no-plugin.sh
+        uninstallScript: scripts/remove-plugin.sh
+  - name: net-lab
+    description: A web app with a replica for each worker, a client, and the network team's brief, all waiting for a network
+    components:
+      - name: net-lab
+        type: manifest
+        path: manifests/net-lab.yaml
+
+checks:
+  - name: nodes-ready
+    type: script
+    script: checks/nodes-ready.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Install the plugin: fill in the API server's address in snippet 1 and run command 4."
+
+  - name: pod-range-follows-brief
+    type: script
+    script: checks/pod-range-follows-brief.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Read the brief again (command 1). The range and the mask are the two clusterPoolIPv4 values in snippet 1."
+
+  - name: pods-talk-across-nodes
+    type: script
+    script: checks/pods-talk-across-nodes.sh
+    timeoutSeconds: 90
+    pending: true
+    remediation: "Look at the pods first (kubectl -n net-lab get pods -o wide), then at what the agents say about the other nodes: kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg status --verbose"
+
+  - name: kube-proxy-replaced
+    type: script
+    script: checks/kube-proxy-replaced.sh
+    timeoutSeconds: 90
+    pending: true
+    remediation: "Delete the kube-proxy DaemonSet and ConfigMap (command 6), then its rules on every node (command 7)."
+
+references:
+  - label: "Kubernetes - Network plugins"
+    url: "https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/"
+    note: "What the container runtime loads, and from which directory."
+  - label: "Cilium - Cluster scope IPAM"
+    url: "https://docs.cilium.io/en/stable/network/concepts/ipam/cluster-pool/"
+    note: "How the operator splits a range into one block per node, and why a block cannot change later."
+  - label: "Cilium - Kubernetes without kube-proxy"
+    url: "https://docs.cilium.io/en/stable/network/kubernetes/kubeproxy-free/"
+    note: "The replacement, how to check it, and cleaning up the old rules."
+
+snippets:
+  - label: "1. Helm values for this cluster"
+    description: "Everything the brief asks for. Replace <api-server-host> with the control-plane node's address."
+    path: manifests/cilium-values.yaml
+    exercise: true
+    apply: "helm install cilium ... -f -   (command 4 in full)"
+
+explore:
+  commands:
+    - label: "1. See a cluster without a network"
+      command: "kubectl get nodes -o wide; kubectl get pods -A -o wide"
+    - label: "2. Read the reason from a node, and look at the empty directory it is about"
+      command: "kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{\": \"}{.status.conditions[?(@.type==\"Ready\")].message}{\"\\n\"}{end}'; docker exec $(kubectl get nodes -o jsonpath='{.items[0].metadata.name}') ls -la /etc/cni/net.d"
+    - label: "3. Read what the network team decided"
+      command: "kubectl -n net-lab get configmap network-brief -o jsonpath='{.data}' | tr ',' '\\n'"
+    - label: "4. Install Cilium with those values (snippet 1) and wait for the nodes"
+      command: "labctl scenario render cni-from-scratch manifests/cilium-values.yaml | sed \"s/<api-server-host>/$(kubectl get nodes -l node-role.kubernetes.io/control-plane -o jsonpath='{.items[0].status.addresses[?(@.type==\"InternalIP\")].address}')/\" | helm install cilium cilium --repo https://helm.cilium.io --version $(sed -n 's/^CILIUM_CHART_VERSION=//p' {{.ProjectRoot}}/config/versions.env) -n kube-system -f - && kubectl wait --for=condition=Ready nodes --all --timeout=300s"
+    - label: "5. See which block each node got, and where the pods landed"
+      command: "kubectl get ciliumnodes -o custom-columns=NODE:.metadata.name,BLOCK:.spec.ipam.podCIDRs && kubectl -n net-lab wait --for=condition=Available deployment --all --timeout=180s && kubectl -n net-lab get pods -o wide"
+    - label: "6. Retire kube-proxy, now that Cilium answers for Services"
+      command: "kubectl -n kube-system delete daemonset,configmap kube-proxy"
+    - label: "7. Find the rules it left, and remove them from every node"
+      command: "for n in $(kubectl get nodes -o jsonpath='{.items[*].metadata.name}'); do docker exec $n sh -c 'before=$(iptables-save | grep -c KUBE-); iptables-save | grep -v KUBE- | iptables-restore; echo \"$(hostname): $before lines before, $(iptables-save | grep -c KUBE-) after\"'; done"
+    - label: "8. Grade it"
+      command: "labctl scenario verify cni-from-scratch"
+  tips:
+    - "Runs on a lab built with no network plugin: set PROFILE=kind, CNI_PROVIDER=none and AGENTS=2 in .env, then 'labctl reset --rebuild'. That replaces the lab you have now."
+    - "Pods on the host network run without a plugin. That is why the API server and kube-proxy are up while CoreDNS waits, and why the plugin can install itself as a DaemonSet."
+    - "Give Cilium the API server's own address. The kubernetes Service has a cluster IP that kube-proxy answers for, and you are about to remove kube-proxy."
+    - "Get the range right the first time. A node keeps the block it was given, so changing the values later moves no pod and no node."
+    - "A /25 holds 126 addresses, and the kubelet starts at most 110 pods on a node. A /26 would run out first."
+    - "Deleting kube-proxy leaves its iptables rules on every node. They keep sending Service traffic to the pods that existed at that moment, which looks fine until those pods are replaced."
+    - "Tear down with 'labctl scenario down cni-from-scratch'. It removes Cilium and puts kube-proxy back, so the cluster has no network again and you can start over. To get a normal lab, unset CNI_PROVIDER and run 'labctl reset --rebuild'."

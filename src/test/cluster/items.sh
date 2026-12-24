@@ -2,7 +2,9 @@
 # Prints one JSON object per item with an executable test/solve.sh, for the
 # cluster-suite matrix: its kind and name, the runtime to build it on (kind
 # unless the scenario's runtimes leave kind out) and how many workers it needs
-# (the scenario's requirements.agents, default 1).
+# (the scenario's requirements.agents, default 1), and the network plugin the
+# cluster is built with: the one test/cni names, cilium for a scenario that
+# needs network/cilium, otherwise empty, the runtime's own.
 #
 # Usage: items.sh [root]   (default: this checkout)
 set -eu
@@ -16,6 +18,7 @@ for f in "$root"/scenarios/*/test/solve.sh "$root"/incidents/*/test/solve.sh; do
   kind=${kind%s}
   profile=kind
   agents=1
+  cni=
   if [ "$kind" = scenario ]; then
     spec="$dir/scenario.yaml"
     runtimes=$(awk '/^runtimes:/ { on = 1; next } on && /^  - / { print $2; next } on { exit }' "$spec")
@@ -24,6 +27,8 @@ for f in "$root"/scenarios/*/test/solve.sh "$root"/incidents/*/test/solve.sh; do
     fi
     want=$(awk '/^requirements:/ { on = 1; next } on && /^  agents:/ { print $2; exit } on && /^[^ ]/ { exit }' "$spec")
     [ -z "$want" ] || agents=$want
+    ! grep -Eq '^ +- network/cilium *$' "$spec" || cni=cilium
+    [ ! -f "$dir/test/cni" ] || cni=$(cat "$dir/test/cni")
   fi
-  printf '{"kind":"%s","name":"%s","profile":"%s","agents":%s}\n' "$kind" "$name" "$profile" "$agents"
+  printf '{"kind":"%s","name":"%s","profile":"%s","agents":%s,"cni":"%s"}\n' "$kind" "$name" "$profile" "$agents" "$cni"
 done

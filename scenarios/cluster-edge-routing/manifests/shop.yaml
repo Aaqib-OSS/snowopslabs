@@ -1,0 +1,93 @@
+# checkout calls the partner every two seconds. catalog should be reachable
+# from the network outside: a LoadBalancer Service that nothing serves yet.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: edge-shop
+  labels:
+    app.kubernetes.io/part-of: cluster-edge-routing
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout
+  namespace: edge-shop
+spec:
+  selector:
+    matchLabels:
+      app: checkout
+  template:
+    metadata:
+      labels:
+        app: checkout
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: client
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          command: [sh, -c]
+          args:
+            - |
+              while true; do
+                echo "$(date -u +%T) partner -> $(curl -s -m 2 "$PARTNER_URL" || echo no answer)"
+                sleep 2
+              done
+          env:
+            - name: PARTNER_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: network-brief
+                  key: partner-url
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalog
+  namespace: edge-shop
+spec:
+  selector:
+    matchLabels:
+      app: catalog
+  template:
+    metadata:
+      labels:
+        app: catalog
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: api
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          args: [netexec, --http-port=8080, --udp-port=-1]
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /hostname
+              port: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalog
+  namespace: edge-shop
+  labels:
+    app: catalog
+spec:
+  type: LoadBalancer
+  selector:
+    app: catalog
+  ports:
+    - port: 80
+      targetPort: 8080

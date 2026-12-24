@@ -1,0 +1,41 @@
+# With both directions denied, a call needs a rule at each end: out of the
+# client and into the server. The http rule is on the server's side.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: storefront-egress
+  namespace: np-shop
+spec:
+  endpointSelector:
+    matchLabels:
+      app: storefront
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app: orders
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: orders-api
+  namespace: np-shop
+spec:
+  endpointSelector:
+    matchLabels:
+      app: orders
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app: storefront
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+          rules:
+            http:
+              - method: GET
+                path: /orders(/.*)?

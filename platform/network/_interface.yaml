@@ -1,0 +1,37 @@
+# Cluster Network Provider Interface
+# The CNI plugin that gives pods their IPs and connects them.
+# Current implementations: cilium
+
+name: network
+description: The cluster's network plugin (CNI). It gives every pod an IP, carries traffic between nodes and enforces network policies. A cluster has one, chosen when the cluster is created.
+# A node runs one CNI plugin; two would fight over every pod's interface.
+selection: exclusive
+
+provides:
+  - Pod IPs and pod-to-pod traffic across nodes
+  - Service load balancing in place of kube-proxy
+  - NetworkPolicy enforcement, plus the provider's own policy kinds
+  - Flow visibility for the traffic it carries
+
+requires:
+  kubernetes_resources:
+    - A cluster created without a network plugin (CNI_PROVIDER=cilium or none, PROFILE=kind)
+  ports: []
+
+scripts:
+  install.sh: "Install the plugin via Helm; refuse a cluster that already runs another one"
+  uninstall.sh: "Remove the plugin and its CRDs; pods have no network until another is installed"
+  status.sh: "Show the agents, the operator and what the plugin reports about itself"
+
+values:
+  values.yaml: "Helm chart values for the provider"
+
+conventions:
+  - The plugin is part of the cluster, not an add-on - labctl reset keeps it
+  - runtimes/kind/up.sh installs it before anything else, because no pod starts without it
+
+implementations:
+  cilium:
+    chart: cilium/cilium
+    namespace: kube-system
+    notes: "Replaces kube-proxy with eBPF. Hubble, the egress gateway and the BGP control plane are on; encryption is off."

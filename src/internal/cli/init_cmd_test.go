@@ -248,6 +248,49 @@ func TestInit_Failures(t *testing.T) {
 	}
 }
 
+// A cluster built without a network plugin gets nothing installed until it has
+// one, and init says how to add it.
+func TestInit_NoNetworkPlugin(t *testing.T) {
+	nodes := func(answer string) func(t *testing.T, l *terminal) {
+		return func(t *testing.T, l *terminal) {
+			if err := os.Rename(filepath.Join(l.Bin, "kubectl"), filepath.Join(l.Bin, "kubectl.healthy")); err != nil {
+				t.Fatal(err)
+			}
+			l.Stub(t, "kubectl", "#!/bin/sh\ncase \"$*\" in *'get nodes --no-headers'*) "+answer+" ;; esac\nexec \"$(dirname \"$0\")/kubectl.healthy\" \"$@\"\n")
+		}
+	}
+	tests := []struct {
+		name    string
+		prepare func(t *testing.T, l *terminal)
+		wantErr string // empty when init goes on
+	}{
+		{"the nodes wait for one", nodes("echo 'lab-control-plane NotReady control-plane 1m v1.37.0'; exit 0"), "labctl platform up network/cilium"},
+		{"the nodes cannot be read", nodes("echo 'connection refused' >&2; exit 1"), "reading the nodes"},
+		{"one was installed by hand", nodes("echo 'lab-control-plane Ready control-plane 1m v1.37.0'; exit 0"), ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("CNI_PROVIDER", "none")
+			l := newTerminal(t)
+			quickWaits(t)
+			tt.prepare(t, l)
+			r := l.run("init", "--lean")
+			if tt.wantErr == "" {
+				if r.exitCode() != 0 || !strings.Contains(r.stdout, "installing traefik") {
+					t.Errorf("exit code = %d, want the install to go on:\n%s\n%s", r.exitCode(), r.stdout, r.stderr)
+				}
+				return
+			}
+			if r.exitCode() != 1 || !strings.Contains(r.stderr, tt.wantErr) {
+				t.Errorf("exit code = %d, stderr = %q, want it to say %q", r.exitCode(), r.stderr, tt.wantErr)
+			}
+			if strings.Contains(r.stdout, "installing traefik") {
+				t.Errorf("init installed into a cluster without a network plugin:\n%s", r.stdout)
+			}
+		})
+	}
+}
+
 // A lab whose port is held by something else is moved to free ports, and init
 // then reports the URLs on the new port.
 func TestInit_MovesTheIngressOffATakenPort(t *testing.T) {

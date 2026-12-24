@@ -87,6 +87,9 @@ func runInit(cmd *cobra.Command, args []string, lean bool) error {
 		return fmt.Errorf("bringing up the cluster failed: %w", err)
 	}
 	reloadIngress()
+	if err := requireNetwork(ctx); err != nil {
+		return err
+	}
 
 	// An existing lab has nothing to install, and helm upgrades would race
 	// pods that are still restarting, so it only waits for them instead.
@@ -117,6 +120,24 @@ func runInit(cmd *cobra.Command, args []string, lean bool) error {
 		}
 	}
 	return nil
+}
+
+// requireNetwork fails when a lab built with CNI_PROVIDER=none still has no
+// network plugin: nothing labctl would install next could start.
+func requireNetwork(ctx context.Context) error {
+	if cfg.CNIProvider != "none" {
+		return nil
+	}
+	nodes, err := k8s.NotReadyNodes(ctx)
+	if err != nil {
+		return fmt.Errorf("reading the nodes of a cluster built without a network plugin: %w", err)
+	}
+	if len(nodes) == 0 {
+		return nil
+	}
+	return errors.New("the cluster is up, but it has no network plugin (CNI_PROVIDER=none), so nothing can run on it yet.\n" +
+		"Install one yourself, or let the lab: labctl platform up network/cilium\n" +
+		"Then re-run 'labctl start'")
 }
 
 // preflightDocker fails when the Docker engine cannot be reached or is below

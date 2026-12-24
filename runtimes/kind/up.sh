@@ -14,12 +14,25 @@ set -euo pipefail
 #   AGENTS           number of worker nodes (default: 1)
 #   KIND_NODE_IMAGE  pin the node image, e.g. kindest/node:v1.29.4 (default: kind's)
 #   REGISTRY_MIRRORS <registry>=<mirror>,... pulled through first (default: none)
+#   CNI_PROVIDER     the network plugin (default: the one kind installs):
+#                      cilium  Cilium, which also replaces kube-proxy
+#                      none    no plugin; nodes stay NotReady until you install one
 
 CLUSTER_NAME="${1:-${CLUSTER_NAME:-snowops-kind}}"
 HTTP_PORT="${HTTP_PORT:-80}"
 HTTPS_PORT="${HTTPS_PORT:-443}"
 AGENTS="${AGENTS:-1}"
 KIND_NODE_IMAGE="${KIND_NODE_IMAGE:-}"
+CNI_PROVIDER="${CNI_PROVIDER:-}"
+
+case "$CNI_PROVIDER" in
+  '' | cilium | none) ;;
+  *)
+    echo "ERROR: CNI_PROVIDER='$CNI_PROVIDER' is not one the lab knows." >&2
+    echo "  Use cilium, or none for a cluster without a network plugin, or leave it out for kind's own." >&2
+    exit 1
+    ;;
+esac
 
 for bin in docker kind kubectl; do
   if ! command -v "$bin" >/dev/null 2>&1; then
@@ -40,6 +53,13 @@ done
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/_lib/mirrors.sh"
 
 ensure_docker_running || exit 1
+
+# install_cni gives the cluster the plugin CNI_PROVIDER names. Kind's own needs
+# nothing, and installing Cilium again converges, so an interrupted run heals.
+install_cni() {
+  [ "$CNI_PROVIDER" = cilium ] || return 0
+  CLUSTER_NAME="$CLUSTER_NAME" bash "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/platform/network/cilium/install.sh"
+}
 
 # An existing cluster is only usable if its kubeconfig entry is present and its
 # API answers. A cluster whose containers linger but whose context was removed
@@ -84,6 +104,12 @@ if kind get clusters 2>/dev/null | grep -qx "$CLUSTER_NAME"; then
     waited=$((waited + 5))
   done
   echo "Cluster '$CLUSTER_NAME' is healthy; skipping creation."
+  # Without Cilium's agents this is a cluster an earlier run left half built, or
+  # one built with another plugin, which the installer refuses.
+  if [ "$CNI_PROVIDER" = cilium ] &&
+    [ -z "$(kubectl -n kube-system get daemonset cilium -o name 2>/dev/null || true)" ]; then
+    install_cni || exit 1
+  fi
   record_ingress_ports "$CLUSTER_NAME" "${CLUSTER_NAME}-control-plane"
   write_outputs "$CLUSTER_NAME" kind "$(lab_kubeconfig_file "$CLUSTER_NAME")" "kind-$CLUSTER_NAME"
   exit 0
@@ -114,7 +140,7 @@ mirrors="$(mirror_pairs)" || exit 1
 # to reschedule pods.
 node_image_line=""
 if [ -n "$KIND_NODE_IMAGE" ]; then
-  node_image_line="  image: ${KIND_NODE_IMAGE}"
+  node_image_line="    image: ${KIND_NODE_IMAGE}"
 fi
 
 config_file="$(mktemp)"
@@ -128,6 +154,13 @@ trap 'rm -f "$config_file"' EXIT
     echo "  - |-"
     echo '    [plugins."io.containerd.grpc.v1.cri".registry]'
     echo '      config_path = "/etc/containerd/certs.d"'
+  fi
+  if [ -n "$CNI_PROVIDER" ]; then
+    echo "networking:"
+    echo "  disableDefaultCNI: true"
+    # Cilium answers for Services itself. With no plugin the cluster keeps
+    # kube-proxy, as kubeadm leaves one, because most plugins rely on it.
+    if [ "$CNI_PROVIDER" = cilium ]; then echo "  kubeProxyMode: none"; fi
   fi
   echo "nodes:"
   echo "  - role: control-plane"
@@ -156,7 +189,10 @@ trap 'rm -f "$config_file"' EXIT
 echo "Creating kind cluster '$CLUSTER_NAME' (control-plane + ${AGENTS} worker(s))..."
 # kind adds the context to the user's kubeconfig and switches to it, so the
 # create runs against that file; the lab's own kubeconfig is written after.
-with_user_kubeconfig kind create cluster --name "$CLUSTER_NAME" --config "$config_file" --wait 120s
+# Nodes without a network plugin never turn Ready, so then there is no wait.
+ready_wait=120s
+[ -z "$CNI_PROVIDER" ] || ready_wait=0s
+with_user_kubeconfig kind create cluster --name "$CLUSTER_NAME" --config "$config_file" --wait "$ready_wait"
 
 if [ -n "$mirrors" ]; then
   # shellcheck disable=SC2046 # one node name per word
@@ -165,10 +201,16 @@ fi
 
 refresh_kubeconfigs || exit 1
 kubectl config use-context "kind-$CLUSTER_NAME"
+install_cni || exit 1
 record_ingress_ports "$CLUSTER_NAME" "${CLUSTER_NAME}-control-plane"
 write_outputs "$CLUSTER_NAME" kind "$(lab_kubeconfig_file "$CLUSTER_NAME")" "kind-$CLUSTER_NAME"
 
 echo ""
+if [ "$CNI_PROVIDER" = none ]; then
+  echo "kind cluster '$CLUSTER_NAME' is up, with no network plugin: its nodes are NotReady and pods stay Pending."
+  echo "  Install one yourself, or let the lab: labctl platform up network/cilium"
+  exit 0
+fi
 echo "kind cluster '$CLUSTER_NAME' is ready."
 echo "  Host ports ${HTTP_PORT}/${HTTPS_PORT} -> ingress on the control-plane node."
 echo "  Install ingress: labctl platform up ingress"

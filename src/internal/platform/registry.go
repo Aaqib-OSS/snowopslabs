@@ -57,7 +57,8 @@ func (p *Provider) Namespace() string {
 }
 
 // SharesNamespace reports whether this provider shares its namespace with
-// other providers, as monitoring, logging and tracing providers do. For those,
+// something else: monitoring, logging and tracing providers with each other,
+// a network plugin with the control plane in kube-system. For those,
 // the namespace existing does not show the provider is installed; callers must
 // check something specific to it, such as its Helm release.
 func (p *Provider) SharesNamespace() bool {
@@ -66,7 +67,7 @@ func (p *Provider) SharesNamespace() bool {
 		top = top[:i]
 	}
 	switch top {
-	case "monitoring", "logging", "tracing":
+	case "monitoring", "logging", "tracing", "network":
 		return true
 	default:
 		return false

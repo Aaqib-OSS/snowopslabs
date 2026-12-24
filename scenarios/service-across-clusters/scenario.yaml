@@ -1,0 +1,125 @@
+apiVersion: scenario.snowops.net/v2
+name: service-across-clusters
+displayName: "One Service, Two Clusters"
+description: "Connect your cluster to a second one and let a Service have pods in both. The stock service runs only in the west cluster and your web app cannot reach it. You join the two clusters with Cilium's cluster mesh, share the Service so its ordinary name works from here, and set up catalog to stay local while it is healthy and fail over when it is not. The checks look at which cluster's pod answered."
+category: networking
+track: kubernetes
+level: advanced
+minutes: 50
+prerequisites:
+  platform:
+    - network/cilium
+  apps: []
+# Memory for this scenario's own workloads: the second cluster's node with
+# Cilium, and the cluster mesh API server in the first.
+requirements:
+  memory: 1500Mi
+runtimes:
+  - kind
+
+objectives:
+  - "Name what two clusters need before they can be joined: their own IDs, pod ranges that do not overlap, and one certificate authority"
+  - "Connect a running cluster to another with Helm values, and read the connection's state from the agents"
+  - "Share a Service so that its name in one cluster reaches pods in the other"
+  - "Keep traffic local while local pods are healthy, and watch it move when they are gone"
+
+stages:
+  - name: shop
+    description: Your side of the shop, where stock is a Service without a pod
+    components:
+      - name: shop
+        type: manifest
+        path: manifests/shop.yaml
+  - name: west
+    description: A second kind cluster with Cilium, its own catalog and stock pods, and its side of the connection ready
+    components:
+      - name: west-cluster
+        type: script
+        script: scripts/stage-west.sh
+        uninstallScript: scripts/unstage-west.sh
+
+checks:
+  - name: cilium-ready
+    type: kubectl
+    resource: daemonset/cilium
+    namespace: kube-system
+    jsonpath: "{.status.numberReady}"
+    operator: ">="
+    value: "1"
+    remediation: "This drill needs a cluster whose network plugin is Cilium, chosen when the cluster is built. Set PROFILE=kind and CNI_PROVIDER=cilium in .env, then: labctl reset --rebuild"
+
+  - name: clusters-connected
+    type: script
+    script: checks/clusters-connected.sh
+    timeoutSeconds: 90
+    pending: true
+    remediation: "Add your side of the connection to the Cilium release: snippet 1, with the west cluster's address from west-brief (command 4)."
+
+  - name: stock-answers-from-west
+    type: script
+    script: checks/stock-answers-from-west.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Mark the Service as shared in your cluster too: kubectl -n mesh-shop annotate service stock service.cilium.io/global=true"
+
+  - name: catalog-prefers-home
+    type: script
+    script: checks/catalog-prefers-home.sh
+    timeoutSeconds: 120
+    pending: true
+    remediation: "catalog needs both annotations: service.cilium.io/global=true to have the west pod as a backend, and service.cilium.io/affinity=local to leave it alone while yours is healthy."
+
+references:
+  - label: "Cilium - Setting up cluster mesh"
+    url: "https://docs.cilium.io/en/stable/network/clustermesh/clustermesh/"
+    note: "The requirements list, and the same steps with the cilium command."
+  - label: "Cilium - Global Services and load balancing"
+    url: "https://docs.cilium.io/en/stable/network/clustermesh/services/"
+    note: "The global and shared annotations, and what each cluster sees."
+  - label: "Cilium - Service affinity"
+    url: "https://docs.cilium.io/en/stable/network/clustermesh/affinity/"
+    note: "local, remote and none, with an example of each."
+
+snippets:
+  - label: "1. Your side of the connection, as Helm values"
+    description: "Replace <west-ip> with the address in west-brief."
+    path: manifests/clustermesh-values.yaml
+    exercise: true
+    apply: "helm upgrade cilium ... --reuse-values -f -   (command 4 in full)"
+  - label: "2. The two annotations"
+    description: "On the Service, in your cluster. The west team has set the first one on theirs."
+    yaml: |
+      metadata:
+        annotations:
+          service.cilium.io/global: "true"     # its pods in every cluster are backends
+          service.cilium.io/affinity: "local"  # use this cluster's while they are healthy
+
+explore:
+  commands:
+    - label: "1. See that stock has a name here and nothing behind it"
+      command: "kubectl -n mesh-shop get service,endpointslice,pod && kubectl -n mesh-shop exec deploy/web -- curl -s -m 3 http://stock/hostname"
+    - label: "2. Look at the west cluster, where its pod runs"
+      command: "kubectl --kubeconfig {{.StateDir}}/west.kubeconfig -n mesh-shop get pods -o wide"
+    - label: "3. Check what must differ between the clusters: the ID, the name and the pod range"
+      command: "for k in \"${KUBECONFIG:-$HOME/.kube/config}\" {{.StateDir}}/west.kubeconfig; do kubectl --kubeconfig $k -n kube-system get cm cilium-config -o jsonpath='{.data.cluster-name} {.data.cluster-id} {.data.cluster-pool-ipv4-cidr}{\"\\n\"}'; done"
+    - label: "4. Connect your cluster (snippet 1), and restart the agents so they read it now"
+      command: "labctl scenario render service-across-clusters manifests/clustermesh-values.yaml | sed \"s/<west-ip>/$(kubectl -n mesh-shop get cm west-brief -o jsonpath='{.data.west-ip}')/\" | helm upgrade cilium cilium --repo https://helm.cilium.io --version $(sed -n 's/^CILIUM_CHART_VERSION=//p' {{.ProjectRoot}}/config/versions.env) -n kube-system --reuse-values -f - >/dev/null && kubectl -n kube-system rollout status deployment/clustermesh-apiserver && kubectl -n kube-system rollout restart ds/cilium && kubectl -n kube-system rollout status ds/cilium"
+    - label: "5. Read the connection's state from an agent"
+      command: "kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg status --verbose | grep -A8 ClusterMesh"
+    - label: "6. Share stock, and call it again"
+      command: "kubectl -n mesh-shop annotate service stock service.cilium.io/global=true && sleep 5 && kubectl -n mesh-shop exec deploy/web -- curl -s -m 5 http://stock/hostname"
+    - label: "7. Share catalog, and count which cluster answers"
+      command: "kubectl -n mesh-shop annotate service catalog service.cilium.io/global=true && sleep 5 && kubectl -n mesh-shop exec deploy/web -- sh -c 'for i in $(seq 20); do curl -s -m 3 http://catalog/hostname; echo; done' | sort | uniq -c"
+    - label: "8. Keep catalog at home, then take its pod away and count again"
+      command: "kubectl -n mesh-shop annotate service catalog service.cilium.io/affinity=local && kubectl -n mesh-shop scale deployment catalog --replicas=0 && sleep 5 && kubectl -n mesh-shop exec deploy/web -- sh -c 'for i in $(seq 20); do curl -s -m 3 http://catalog/hostname; echo; done' | sort | uniq -c"
+    - label: "9. Bring your pod back, and grade it once traffic is home again"
+      command: "kubectl -n mesh-shop scale deployment catalog --replicas=1 && kubectl -n mesh-shop rollout status deployment/catalog && labctl scenario verify service-across-clusters"
+  tips:
+    - "Runs on a lab built with Cilium, because a cluster's network plugin cannot be swapped later: set PROFILE=kind and CNI_PROVIDER=cilium in .env, then 'labctl reset --rebuild'. That replaces the lab you have now."
+    - "The list of clusters is a Secret mounted in the agents. Without a restart they see a change when the kubelet refreshes the mount, up to a minute and a half later."
+    - "Plan the ranges before you build. Two clusters whose pod ranges overlap cannot be joined, and a cluster's range and ID cannot change while it runs."
+    - "The connection carries state, not requests: each cluster reads the other's Services, pods and identities. Requests go straight from node to node, so every node must reach every node of the other cluster."
+    - "A Service is matched by name and namespace. stock in mesh-shop here and stock in mesh-shop there are one Service, once both are marked global."
+    - "The EndpointSlice still shows no address for stock. The remote pods are in Cilium's own tables: 'cilium-dbg shell -- db/show backends' lists every backend it has heard of, shared or not, and 'cilium-dbg service list' only those in use now."
+    - "Without affinity, half of catalog's requests leave for the other cluster even when your pod is idle next door. That costs latency, and money where traffic between zones is billed."
+    - "Tear down with 'labctl scenario down service-across-clusters'. It deletes the west cluster and disconnects yours."

@@ -1,0 +1,164 @@
+apiVersion: scenario.snowops.net/v2
+name: cilium-network-policy
+displayName: "Network Policy with Cilium and Hubble"
+description: "Close an open namespace without breaking the shop inside it. Three clients call the orders service: a storefront, another team's crawler, and one nobody wrote down. You deny everything by default, let the storefront read orders and nothing else with an HTTP rule, then find the call you broke in Hubble's flow log and allow exactly that one. Each step is graded by sending the requests, allowed and refused, from the pods themselves."
+category: networking
+track: kubernetes
+level: intermediate
+minutes: 45
+prerequisites:
+  platform:
+    - network/cilium
+    - ingress
+    - monitoring/metrics
+    - monitoring/grafana
+  apps: []
+# Memory for this scenario's own workloads: five small agnhost containers and
+# the probe pod a check starts.
+requirements:
+  memory: 150Mi
+runtimes:
+  - kind
+
+objectives:
+  - "Read who talks to whom in Hubble's flow log before you write any policy"
+  - "Deny all traffic in and out of the namespace by default, and keep DNS working"
+  - "Allow the storefront to GET /orders, and have Cilium answer 403 to any other method or path"
+  - "Find the call your policies broke from Hubble's drop records, and allow that call and no more"
+
+stages:
+  - name: shop
+    description: The orders service and its two clients in np-shop, and another team's crawler in np-other
+    components:
+      - name: shop
+        type: manifest
+        path: manifests/shop.yaml
+      - name: clean-policies
+        type: script
+        script: scripts/stage-clean-policies.sh
+        uninstallScript: scripts/unstage-policies.sh
+
+  - name: flow-metrics
+    description: Hubble's flow metrics in Prometheus, and the dashboard that shows who is refused
+    components:
+      - name: hubble-scrape
+        type: manifest
+        path: manifests/hubble-metrics.yaml
+      - name: policy-dashboard
+        type: grafana-dashboard
+        path: dashboards/
+        namespace: "{{.MonitoringNamespace}}"
+
+checks:
+  - name: cilium-ready
+    type: kubectl
+    resource: daemonset/cilium
+    namespace: kube-system
+    jsonpath: "{.status.numberReady}"
+    operator: ">="
+    value: "1"
+    remediation: "This drill needs a cluster whose network plugin is Cilium, chosen when the cluster is built. Set PROFILE=kind and CNI_PROVIDER=cilium in .env, then: labctl reset --rebuild"
+
+  - name: shop-ready
+    type: kubectl
+    resource: deployment/orders
+    namespace: np-shop
+    jsonpath: "{.status.readyReplicas}"
+    operator: ">="
+    value: "1"
+    remediation: "The orders pod is still starting. Look: kubectl -n np-shop get pods"
+
+  - name: flow-metrics-scraped
+    type: promql
+    query: 'count(hubble_flows_processed_total)'
+    operator: ">="
+    value: "1"
+    remediation: "Prometheus has no Hubble metrics yet. It scrapes them within a minute of activation; after that, check the agents serve them: kubectl -n kube-system get svc hubble-metrics"
+
+  - name: closed-by-default
+    type: script
+    script: checks/closed-by-default.sh
+    timeoutSeconds: 120
+    pending: true
+    remediation: "Deny both directions for every pod in np-shop and allow DNS: labctl scenario render cilium-network-policy manifests/default-deny.yaml | kubectl apply -f -. The storefront needs its own rules after that."
+
+  - name: storefront-reads-only
+    type: script
+    script: checks/storefront-reads-only.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Allow GET /orders from the storefront with an http rule, not only the port: labctl scenario render cilium-network-policy manifests/storefront-reads-orders.yaml | kubectl apply -f -"
+
+  - name: stock-sync-restored
+    type: script
+    script: checks/stock-sync-restored.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Your default deny broke a client nobody listed. Read np-shop's drops in Hubble (command 5), then write the two rules that call needs: egress from the client, ingress to orders, on the port you saw."
+
+  # The evidence an audit asks for: the refusal, counted, with both names on it.
+  - name: refusals-recorded
+    type: promql
+    query: 'sum(increase(hubble_drop_total{reason="POLICY_DENIED",source_workload="crawler",destination_workload="orders"}[{{.SinceActivation}}]))'
+    operator: ">"
+    value: "0"
+    pending: true
+    remediation: "No refused call from the crawler is on record yet. It calls every five seconds, so once np-shop denies it the count arrives within a minute."
+
+references:
+  - label: "Cilium - Layer 7 policy examples"
+    url: "https://docs.cilium.io/en/stable/security/policy/language/#layer-7-examples"
+    note: "HTTP and DNS rules under toPorts, and what a request that matches none of them gets."
+  - label: "Cilium - Policy enforcement modes"
+    url: "https://docs.cilium.io/en/stable/security/policy/intro/#policy-enforcement-modes"
+    note: "Why selecting a pod in one direction denies everything else in that direction."
+  - label: "Cilium - Inspecting network flows with the Hubble CLI"
+    url: "https://docs.cilium.io/en/stable/observability/hubble/hubble-cli/"
+    note: "The filters used here: --namespace, --verdict, --protocol."
+  - label: "Kubernetes - Network policies"
+    url: "https://kubernetes.io/docs/concepts/services-networking/network-policies/"
+    note: "The portable API. It covers the default deny and the port rules here, but not HTTP methods."
+
+snippets:
+  - label: "1. Deny by default, with DNS allowed"
+    description: "endpointSelector: {} selects every pod in the namespace. The empty ingress rule matches no peer, so nothing comes in. The only egress rule is DNS, so nothing else goes out."
+    path: manifests/default-deny.yaml
+    exercise: true
+  - label: "2. The storefront reads orders"
+    description: "Two policies, one for each end of the call. The http rule sits on the orders side and names the method and path, so a DELETE through the same port gets a 403 from Cilium's proxy."
+    path: manifests/storefront-reads-orders.yaml
+    exercise: true
+  - label: "3. The call you broke"
+    description: "Not given: the drop records name the client and the port. Snippet 2 has the shape. This call needs no http rule, only the port."
+    yaml: |
+      # spec for the client:   endpointSelector <the client's app label>, egress toEndpoints app=orders, toPorts <port>
+      # spec for the server:   endpointSelector app=orders, ingress fromEndpoints <the client's app label>, toPorts <port>
+
+explore:
+  urls:
+    - label: "Grafana - flows, refusals and HTTP answers by workload"
+      url: "http://grafana.{{.IngressURLSuffix}}/d/cilium-network-policy"
+  commands:
+    - label: "1. See who opens connections to whom, from every node"
+      command: "kubectl -n kube-system exec ds/cilium -c cilium-agent -- hubble observe --server $(kubectl -n kube-system get svc hubble-relay -o jsonpath='{.spec.clusterIP}'):80 --namespace np-shop --tcp-flags SYN --last 30 | grep -v 'SYN, ACK'"
+    - label: "2. Watch the three clients, before and after each policy"
+      command: "for c in np-shop/storefront np-shop/stock-sync np-other/crawler; do echo \"$c\"; kubectl -n ${c%/*} logs deploy/${c#*/} -c client --tail=3; done"
+    - label: "3. Deny by default (snippet 1), then run command 2 again"
+      command: "labctl scenario render cilium-network-policy manifests/default-deny.yaml | kubectl apply -f -"
+    - label: "4. Let the storefront read orders (snippet 2), then try a delete from it"
+      command: "labctl scenario render cilium-network-policy manifests/storefront-reads-orders.yaml | kubectl apply -f - && sleep 3 && kubectl -n np-shop exec deploy/storefront -- curl -s -m 3 -X DELETE -w ' %{http_code}\\n' http://orders:8080/orders/1"
+    - label: "5. List what is refused in the shop, and find the call that should not be"
+      command: "kubectl -n kube-system exec ds/cilium -c cilium-agent -- hubble observe --server $(kubectl -n kube-system get svc hubble-relay -o jsonpath='{.spec.clusterIP}'):80 --namespace np-shop --verdict DROPPED --last 20"
+    - label: "6. See the HTTP requests themselves, with their answers"
+      command: "kubectl -n kube-system exec ds/cilium -c cilium-agent -- hubble observe --server $(kubectl -n kube-system get svc hubble-relay -o jsonpath='{.spec.clusterIP}'):80 --namespace np-shop --protocol http --last 10"
+    - label: "7. Grade it"
+      command: "labctl scenario verify cilium-network-policy"
+  tips:
+    - "Runs on a lab built with Cilium, because a cluster's network plugin cannot be swapped later: set PROFILE=kind and CNI_PROVIDER=cilium in .env, then 'labctl reset --rebuild'. That replaces the lab you have now."
+    - "Look before you deny. The flow log in command 1 already shows all three clients, with the port each one uses. A policy written from memory misses the one nobody mentioned."
+    - "A policy that selects a pod for ingress denies every other ingress to it, and egress works the same way. That is why the storefront's call needs two rules once both directions are closed: out of the storefront and into orders."
+    - "000 and 403 are two different refusals. 000 is a packet Cilium dropped, so the client waits until it times out. 403 is an answer from Cilium's proxy, which read the request and found no http rule for it."
+    - "An http rule holds only for the port it sits under, and only if no other rule allows that port without one. A second policy with the bare port lets every method through again."
+    - "If every client breaks at once after the default deny, look at DNS first. Without egress to kube-dns on port 53 no client can find the Service, however right its own rule is."
+    - "The crawler keeps trying and stays refused. That is the point of the last check: the refusals are counted in Prometheus with the source and destination on them, which is what an audit asks to see."
+    - "Tear down with 'labctl scenario down cilium-network-policy': both namespaces go, and your policies with them. Cilium stays, because it is the cluster's network."

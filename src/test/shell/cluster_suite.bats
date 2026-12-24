@@ -423,26 +423,31 @@ STUB
   refute_called kubectl "set resources"
 }
 
-@test "the matrix lists each item with a solve script, on the runtime and workers it needs" {
+@test "the matrix lists each item with a solve script, on the runtime, workers and network plugin it needs" {
   items="$BATS_TEST_TMPDIR/items-root"
-  for s in plain k3d-only two-workers no-solve; do mkdir -p "$items/scenarios/$s/test"; done
+  for s in plain k3d-only two-workers on-cilium no-plugin no-solve; do mkdir -p "$items/scenarios/$s/test"; done
   printf 'name: plain\nruntimes:\n  - k3d\n  - kind\nobjectives: []\n' >"$items/scenarios/plain/scenario.yaml"
   printf 'name: k3d-only\nrequirements:\n  agents: 2\n  exclusive: true\nruntimes:\n  - k3d\n' >"$items/scenarios/k3d-only/scenario.yaml"
   printf 'name: two-workers\nrequirements:\n  agents: 2\n' >"$items/scenarios/two-workers/scenario.yaml"
+  printf 'name: on-cilium\nprerequisites:\n  platform:\n    - network/cilium\n  apps: []\n' >"$items/scenarios/on-cilium/scenario.yaml"
+  printf 'name: no-plugin\n' >"$items/scenarios/no-plugin/scenario.yaml"
+  printf 'none\n' >"$items/scenarios/no-plugin/test/cni"
   printf 'name: no-solve\n' >"$items/scenarios/no-solve/scenario.yaml"
   mkdir -p "$items/incidents/a-fault/test"
-  for f in scenarios/plain scenarios/k3d-only scenarios/two-workers incidents/a-fault; do
+  for f in scenarios/plain scenarios/k3d-only scenarios/two-workers scenarios/on-cilium scenarios/no-plugin incidents/a-fault; do
     printf '#!/bin/sh\n' >"$items/$f/test/solve.sh"
     chmod +x "$items/$f/test/solve.sh"
   done
 
   run "$ROOT/src/test/cluster/items.sh" "$items"
   [ "$status" -eq 0 ]
-  [ "${#lines[@]}" -eq 4 ]
-  [[ "$output" == *'{"kind":"scenario","name":"plain","profile":"kind","agents":1}'* ]] || false
-  [[ "$output" == *'{"kind":"scenario","name":"k3d-only","profile":"k3d","agents":2}'* ]] || false
-  [[ "$output" == *'{"kind":"scenario","name":"two-workers","profile":"kind","agents":2}'* ]] || false
-  [[ "$output" == *'{"kind":"incident","name":"a-fault","profile":"kind","agents":1}'* ]] || false
+  [ "${#lines[@]}" -eq 6 ]
+  [[ "$output" == *'{"kind":"scenario","name":"plain","profile":"kind","agents":1,"cni":""}'* ]] || false
+  [[ "$output" == *'{"kind":"scenario","name":"k3d-only","profile":"k3d","agents":2,"cni":""}'* ]] || false
+  [[ "$output" == *'{"kind":"scenario","name":"two-workers","profile":"kind","agents":2,"cni":""}'* ]] || false
+  [[ "$output" == *'{"kind":"scenario","name":"on-cilium","profile":"kind","agents":1,"cni":"cilium"}'* ]] || false
+  [[ "$output" == *'{"kind":"scenario","name":"no-plugin","profile":"kind","agents":1,"cni":"none"}'* ]] || false
+  [[ "$output" == *'{"kind":"incident","name":"a-fault","profile":"kind","agents":1,"cni":""}'* ]] || false
   [[ "$output" != *no-solve* ]] || false
 }
 

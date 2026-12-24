@@ -1,6 +1,7 @@
 # The cluster suite (docs/TESTING.md, "Real cluster"): every item that has a
 # test/solve.sh runs end to end through src/test/cluster/run.sh, on kind unless
-# the scenario supports only k3d, with the workers it requires. A
+# the scenario supports only k3d, with the workers and network plugin it
+# requires. A
 # scenario must fail verify untouched, pass once solved and leave nothing
 # behind; a fault must fail its check, be restored by resolve, and pass after
 # its hand fix.
@@ -41,6 +42,7 @@ jobs:
     env:
       PROFILE: ${{ matrix.profile }}
       AGENTS: ${{ matrix.agents }}
+      CNI_PROVIDER: ${{ matrix.cni }}
       RECORD: 1
     strategy:
       fail-fast: false

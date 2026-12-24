@@ -1,0 +1,6 @@
+# Helm values that turn on WireGuard for traffic between pods on different
+# nodes. Every agent makes its own key pair and publishes the public half on
+# its CiliumNode, so there is no secret to create or rotate.
+encryption:
+  enabled: true
+  type: wireguard

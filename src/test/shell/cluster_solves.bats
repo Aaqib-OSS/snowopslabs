@@ -686,6 +686,114 @@ STUB
   refute_called kubectl "patch clusterpolicy"
 }
 
+# ── cilium scenarios ─────────────────────────────────────────────────────────
+
+@test "cilium-network-policy closes the namespace, then allows the call Hubble shows dropped" {
+  solve_copy cilium-network-policy
+  kubectl_with <<'STUB'
+case "$*" in
+  *"get svc hubble-relay"*) printf 10.96.0.9 ;;
+  *"hubble observe --server 10.96.0.9:80"*) echo 'np-shop/stock-sync-1:4 <> np-shop/orders-1:9090 policy-verdict DROPPED' ;;
+esac
+STUB
+  run "$SOLVE"
+  assert_success
+  in_order kubectl "rollout status deployment/crawler" "hubble observe"
+  grep -q "rendered: manifests/default-deny.yaml" "$APPLIED"
+  grep -q "rendered: manifests/storefront-reads-orders.yaml" "$APPLIED"
+  grep -q "name: stock-sync-egress" "$APPLIED"
+  grep -q "name: orders-stock-feed" "$APPLIED"
+}
+
+@test "cilium-network-policy stops when Hubble never shows the drop" {
+  solve_copy cilium-network-policy
+  kubectl_with <<<''
+  run "$SOLVE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Hubble showing the dropped stock sync"* ]] || false
+  ! grep -q "stock-sync-egress" "$APPLIED"
+}
+
+# pin_cilium gives the scratch root the version file the Cilium solves read.
+pin_cilium() {
+  mkdir -p "$SCRATCH/config"
+  echo 'CILIUM_CHART_VERSION=9.9.9' >"$SCRATCH/config/versions.env"
+}
+
+@test "pod-traffic-encryption turns on pod encryption, then node encryption, at the pinned version" {
+  solve_copy pod-traffic-encryption
+  pin_cilium
+  stub_command kubectl
+  stub_command helm
+  run "$SOLVE"
+  assert_success
+  in_order helm "--version 9.9.9 -n kube-system --reuse-values --set encryption.enabled=true" "--set encryption.nodeEncryption=true"
+  assert_call_count kubectl 2 "rollout status daemonset/cilium"
+}
+
+@test "cluster-edge-routing opens the way out first, then announces the Service" {
+  solve_copy cluster-edge-routing
+  kubectl_with <<'STUB'
+case "$*" in
+  *"{.data.partner-allows}"*) printf 172.18.0.4 ;;
+  *"get nodes"*) printf 'w1 172.18.0.3 fc00::3\nw2 172.18.0.4 fc00::4\n' ;;
+  *"exec deploy/checkout"*) echo 'welcome 172.18.0.4' ;;
+esac
+STUB
+  stub_script docker <<<"echo 'B>* 192.0.2.16/32 [20/0] via 172.18.0.3'"
+  run "$SOLVE"
+  assert_success
+  assert_called kubectl "label node w2 snowops.net/egress=true"
+  in_order kubectl "label node" "exec deploy/checkout" 'patch service catalog -p {"spec":{"externalTrafficPolicy":"Local"}}'
+  for file in egress-gateway address-pool bgp; do grep -q "rendered: manifests/$file.yaml" "$APPLIED"; done
+}
+
+@test "cluster-edge-routing stops when the partner never lets checkout in" {
+  solve_copy cluster-edge-routing
+  kubectl_with <<<''
+  stub_command docker
+  run "$SOLVE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"the partner letting checkout in"* ]] || false
+}
+
+@test "cni-from-scratch installs the plugin, then removes kube-proxy and its rules from every node" {
+  solve_copy cni-from-scratch
+  pin_cilium
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *"control-plane"*) printf 172.18.0.2 ;;
+  *"get nodes"*) printf 'cp w1' ;;
+esac
+STUB
+  stub_script helm <<<'cat >/dev/null'
+  stub_command docker
+  run "$SOLVE"
+  assert_success
+  assert_called helm "install cilium cilium --repo https://helm.cilium.io --version 9.9.9"
+  in_order kubectl "wait --for=condition=Ready nodes" "delete daemonset,configmap kube-proxy"
+  assert_called docker "exec cp sh -c iptables-save | grep -v KUBE- | iptables-restore"
+  assert_called docker "exec w1 sh -c iptables-save"
+}
+
+@test "service-across-clusters connects the clusters, then shares both Services" {
+  solve_copy service-across-clusters
+  pin_cilium
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *west-brief*) printf 172.18.0.9 ;;
+  *"http://stock/hostname"*) echo stock-abc ;;
+esac
+STUB
+  stub_script labctl <<<'echo "ips: [<west-ip>]"'
+  stub_script helm <<<'cat >>"$APPLIED"'
+  run "$SOLVE"
+  assert_success
+  grep -q "172.18.0.9" "$APPLIED"
+  assert_called helm "--version 9.9.9 -n kube-system --reuse-values"
+  in_order kubectl "deployment/clustermesh-apiserver" "annotate service stock catalog service.cilium.io/global=true" "catalog service.cilium.io/affinity=local"
+}
+
 @test "every scenario has a solve script" {
   for dir in "$ROOT"/scenarios/*/; do
     [ -f "$dir/scenario.yaml" ] || continue

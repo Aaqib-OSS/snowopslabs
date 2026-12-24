@@ -190,6 +190,34 @@ How each profile applies it:
 
 ---
 
+## Network plugin
+
+A cluster needs a network plugin (CNI) before a pod can get an address. Each
+profile brings its own, and most labs never have to choose. A `kind` lab can be
+built with another one, or with none, through `CNI_PROVIDER` in `.env` or the
+environment:
+
+| `CNI_PROVIDER` | The cluster you get |
+|---|---|
+| empty (default) | kindnet and kube-proxy, as kind ships them. |
+| `cilium` | [Cilium](../platform/README.md#network) as the network plugin, with its eBPF replacement for kube-proxy. The scenarios that need `network/cilium` run on this one. |
+| `none` | kube-proxy and no network plugin: every node is `NotReady` until you install one, so you can practise that. `labctl start` stops there and says how to go on. |
+
+```bash
+PROFILE=kind
+CNI_PROVIDER=cilium
+AGENTS=2
+```
+
+- It applies when the cluster is created. To change it, run
+  `labctl reset --rebuild`, which removes the lab and what runs in it.
+- An existing cluster built with `CNI_PROVIDER=cilium` whose Cilium is gone gets
+  it back on the next `labctl start`.
+- `k3d` refuses the setting: k3s has its network plugin built in.
+- Cilium adds about 200 MB per node to the memory the lab uses.
+
+---
+
 ## Teardown ordering & safety
 
 `make teardown` runs, in order: destroy apps → `platform down` → `runtime down`.

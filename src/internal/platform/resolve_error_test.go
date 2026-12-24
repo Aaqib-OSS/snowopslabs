@@ -88,10 +88,10 @@ func TestProviderNamespace_DefaultMonitoringWhenEmpty(t *testing.T) {
 	}
 }
 
-// Shared-namespace providers can't be detected by namespace existence (they all
-// live in the monitoring namespace), so SharesNamespace must flag exactly the
-// monitoring/logging/tracing categories - including nested ones like
-// monitoring/metrics - and nothing else.
+// Shared-namespace providers can't be detected by namespace existence, so
+// SharesNamespace must flag exactly the monitoring/logging/tracing categories
+// (the monitoring namespace, including nested ones like monitoring/metrics)
+// and network plugins (kube-system), and nothing else.
 func TestProviderSharesNamespace(t *testing.T) {
 	tests := []struct {
 		category string
@@ -102,6 +102,7 @@ func TestProviderSharesNamespace(t *testing.T) {
 		{"monitoring/metrics", "prometheus", true},
 		{"logging", "loki", true},
 		{"tracing", "tempo", true},
+		{"network", "cilium", true},
 		{"ingress", "traefik", false},
 		{"gitops", "argocd", false},
 		{"secrets", "vault", false},

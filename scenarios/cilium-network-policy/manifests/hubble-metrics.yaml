@@ -1,0 +1,18 @@
+# Scrapes the flow metrics every Cilium agent serves on port 9965.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: hubble
+  namespace: np-shop
+  labels:
+    app.kubernetes.io/part-of: cilium-network-policy
+spec:
+  namespaceSelector:
+    matchNames: [kube-system]
+  selector:
+    matchLabels:
+      k8s-app: hubble
+  endpoints:
+    - port: hubble-metrics
+      interval: 10s
+      honorLabels: true

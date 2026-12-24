@@ -188,17 +188,26 @@ func (a Action) String() string {
 	return a.Kind + " " + a.Target
 }
 
-// categoryPriority orders platform installs: ingress first, because every
-// other URL depends on it, then monitoring, which scenarios' dashboards need.
+// categoryPriority orders platform installs: the network plugin first, because
+// no pod starts without one, then ingress, because every URL depends on it,
+// then monitoring, which scenarios' dashboards need.
 func categoryPriority(component string) int {
-	switch strings.SplitN(component, "/", 2)[0] {
-	case "ingress":
+	switch category(component) {
+	case "network":
 		return 0
-	case "monitoring":
+	case "ingress":
 		return 1
-	default:
+	case "monitoring":
 		return 2
+	default:
+		return 3
 	}
+}
+
+// category is the top-level category of a "category/provider" component.
+func category(component string) string {
+	top, _, _ := strings.Cut(component, "/")
+	return top
 }
 
 func sortPlatform(components []string) []string {
@@ -213,8 +222,8 @@ func sortPlatform(components []string) []string {
 	return out
 }
 
-// RestorePlan turns a snapshot into ordered actions: platform (ingress, then
-// monitoring, then the rest), then apps, then scenarios. Every step is
+// RestorePlan turns a snapshot into ordered actions: platform (the network
+// plugin, ingress, monitoring, then the rest), then apps, then scenarios. Every step is
 // idempotent, so restoring over a partly restored lab is safe.
 func RestorePlan(s *Snapshot) []Action {
 	var plan []Action
@@ -232,7 +241,8 @@ func RestorePlan(s *Snapshot) []Action {
 
 // ResetPlan returns the actions that take the lab back to its state after
 // `labctl start`: stop traffic, deactivate scenarios, destroy apps, and
-// uninstall platform components in reverse priority, keeping ingress.
+// uninstall platform components in reverse priority, keeping ingress and the
+// network plugin, which the cluster cannot run without.
 func ResetPlan(installedPlatform, deployedApps, activeScenarios []string) []Action {
 	return ResetPlanKeeping(installedPlatform, deployedApps, activeScenarios, nil)
 }
@@ -252,7 +262,7 @@ func ResetPlanKeeping(installedPlatform, deployedApps, activeScenarios, keepApps
 	}
 	sorted := sortPlatform(installedPlatform)
 	for _, ref := range slices.Backward(sorted) {
-		if categoryPriority(ref) == 0 { // keep ingress
+		if c := category(ref); c == "ingress" || c == "network" {
 			continue
 		}
 		plan = append(plan, Action{Kind: "platform-uninstall", Target: ref})

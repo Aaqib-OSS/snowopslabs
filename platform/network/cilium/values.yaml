@@ -1,0 +1,71 @@
+## Cilium Helm chart values
+## https://docs.cilium.io/en/stable/helm-reference/
+## install.sh adds what depends on the cluster: its name and the API server's address.
+
+# A changed setting takes effect only in a restarted agent, so an upgrade that
+# changes one restarts them, a node at a time.
+rollOutCiliumPods: true
+
+# Cilium answers for Services in eBPF, so the cluster needs no kube-proxy.
+kubeProxyReplacement: true
+
+# The operator hands each node a /24 out of the range kind gives its pods.
+ipam:
+  mode: cluster-pool
+  operator:
+    clusterPoolIPv4PodCIDRList: ["10.244.0.0/16"]
+    clusterPoolIPv4MaskSize: 24
+
+# The egress gateway needs masquerading done in eBPF rather than iptables.
+bpf:
+  masquerade: true
+
+# A cluster ID other than 0 lets the lab connect to a second cluster later.
+cluster:
+  id: 1
+
+# These add no traffic of their own; they act once their resources exist.
+egressGateway:
+  enabled: true
+bgpControlPlane:
+  enabled: true
+
+hubble:
+  relay:
+    enabled: true
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+  metrics:
+    # The workload labels are what lets a graph say who was refused by whom.
+    enabled:
+      - dns
+      - tcp
+      - "flow:labelsContext=source_namespace,source_workload,destination_namespace,destination_workload"
+      - "drop:labelsContext=source_namespace,source_workload,destination_namespace,destination_workload"
+      - "httpV2:labelsContext=source_namespace,source_workload,destination_namespace,destination_workload"
+
+prometheus:
+  enabled: true
+
+operator:
+  replicas: 1
+  rollOutPods: true
+  prometheus:
+    enabled: true
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 192Mi
+
+envoy:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi

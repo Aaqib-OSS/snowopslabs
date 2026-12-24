@@ -107,6 +107,7 @@ var providerTitles = map[string]string{
 	"envoy-gateway":    "Envoy Gateway",
 	"loki":             "Loki",
 	"tempo":            "Tempo",
+	"cilium":           "Cilium",
 }
 
 // pieceTitle names a platform prerequisite in plain words: the provider that
