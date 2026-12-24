@@ -952,7 +952,8 @@ to have `tc netem`, which Docker Desktop, Colima and most Linux distributions do
 **What labctl stages:**
 - Namespace `lat-shop`: `checkout`, which calls `pricing` (slow code), `stock`
   (behind a link with 80 ms of extra delay) and `coupons` (a policy with the wrong
-  port)
+  port). CoreDNS is restarted on the other nodes if it runs on the slow one, so
+  that only stock's path is slow.
 - Hubble's metrics in Prometheus, and the dashboard
   `http://grafana.snowops.localhost/d/network-latency-metrics`
 
