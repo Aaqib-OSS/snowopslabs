@@ -27,9 +27,9 @@ render() {
 }
 
 # prom <query> prints the value of an instant query, read through the lab's
-# ingress the way the scenarios' checks read it.
+# ingress the way the scenarios' checks read it, on the lab's own HTTP port.
 prom() {
-  url="${PROMETHEUS_URL:-http://prometheus.${INGRESS_URL_SUFFIX:-${DOMAIN_SUFFIX:-${CLUSTER_NAME:-snowops}.localhost}}}"
+  url="${PROMETHEUS_URL:-http://prometheus.${INGRESS_URL_SUFFIX:-${DOMAIN_SUFFIX:-${CLUSTER_NAME:-snowops}.localhost}${HTTP_PORT:+:$HTTP_PORT}}}"
   curl -s -m 20 --get "$url/api/v1/query" --data-urlencode "query=$1" |
     sed -n 's/.*"value":\[[^,]*,"\([^"]*\)".*/\1/p' | head -1
 }

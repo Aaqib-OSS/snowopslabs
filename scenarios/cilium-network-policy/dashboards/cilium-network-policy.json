@@ -34,8 +34,8 @@
       },
       "targets": [
         {
-          "expr": "sum by (source_workload, destination_workload) (rate(hubble_drop_total{reason=\"POLICY_DENIED\",destination_workload=\"orders\"}[1m]))",
-          "legendFormat": "{{source_workload}} to {{destination_workload}}"
+          "expr": "sum by (source_app, destination_app) (rate(hubble_drop_total{reason=\"POLICY_DENIED\",destination_app=\"orders\"}[1m]))",
+          "legendFormat": "{{source_app}} to {{destination_app}}"
         }
       ],
       "fieldConfig": {
@@ -66,8 +66,8 @@
       },
       "targets": [
         {
-          "expr": "sum by (source_workload) (rate(hubble_flows_processed_total{type=\"PolicyVerdict\",verdict=~\"FORWARDED|REDIRECTED\",destination_workload=\"orders\"}[1m]))",
-          "legendFormat": "{{source_workload}}"
+          "expr": "sum by (source_app) (rate(hubble_flows_processed_total{type=\"PolicyVerdict\",verdict=~\"FORWARDED|REDIRECTED\",destination_app=\"orders\"}[1m]))",
+          "legendFormat": "{{source_app}}"
         }
       ],
       "fieldConfig": {
@@ -98,7 +98,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (method, status) (rate(hubble_http_requests_total{destination_workload=\"orders\"}[1m]))",
+          "expr": "sum by (method, status) (rate(hubble_http_requests_total{destination_app=\"orders\"}[1m]))",
           "legendFormat": "{{method}} {{status}}"
         }
       ],

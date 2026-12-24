@@ -1,0 +1,25 @@
+# A Service without a selector has no pods to find, so you write its endpoints:
+# the label ties the slice to the Service, the address is outside the cluster.
+apiVersion: v1
+kind: Service
+metadata:
+  name: billing
+  namespace: svc-shop
+spec:
+  ports:
+    - name: http
+      port: 8080
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: billing-1
+  namespace: svc-shop
+  labels:
+    kubernetes.io/service-name: billing
+addressType: IPv4
+ports:
+  - name: http
+    port: 8080
+endpoints:
+  - addresses: ["<billing-ip>"]

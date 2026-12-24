@@ -14,7 +14,7 @@ printf '%s\n' "$pods" | while read -r pod ip node; do
   [ "$got" = "$pod" ] || fail "the client cannot reach $pod ($ip) on $node: ${got:-no answer}." \
     "Pods on one node reach each other without a tunnel. Between nodes the traffic goes through Cilium's: kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg status --verbose"
 done
-got=$(from_client http://web.net-lab.svc.cluster.local/hostname)
+got=$(from_client http://web.net-lab/hostname)
 case "$got" in
   web-*) ;;
   *) fail "the client gets no answer from the Service by its name: ${got:-no answer}." \

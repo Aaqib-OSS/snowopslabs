@@ -1,0 +1,96 @@
+# web grows from 2 pods to 30, which its nodes have the CPU and memory for.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ip-lab
+  labels:
+    app.kubernetes.io/part-of: pod-ip-exhaustion
+---
+# What the network team can offer.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: network-brief
+  namespace: ip-lab
+data:
+  in-use-today: "10.60.0.0/26, cut into /28 blocks, one for each node"
+  new-range: "10.61.0.0/16 is free and yours"
+  must-fit: "110 pods on a node, the kubelet's limit, and 200 nodes"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: ip-lab
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      terminationGracePeriodSeconds: 1
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: web
+      containers:
+        - name: web
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          args: [netexec, --http-port=8080, --udp-port=-1]
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /hostname
+              port: 8080
+          resources:
+            requests:
+              cpu: 1m
+              memory: 8Mi
+            limits:
+              memory: 32Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: ip-lab
+spec:
+  selector:
+    app: web
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: client
+  namespace: ip-lab
+spec:
+  selector:
+    matchLabels:
+      app: client
+  template:
+    metadata:
+      labels:
+        app: client
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: shell
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          args: [pause]
+          resources:
+            requests:
+              cpu: 1m
+              memory: 8Mi
+            limits:
+              memory: 64Mi

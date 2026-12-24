@@ -1132,11 +1132,14 @@ emulated_arch() {
 }
 
 # fake_clock makes `date +%s` advance 10 seconds on every call, so a wait on
-# the wall clock runs out without the test waiting.
+# the wall clock runs out without the test waiting. The load runs beside the
+# wait and reads the clock too, so each new time replaces the file whole:
+# written in place, the other one can read it empty.
 fake_clock() {
   stub_script date <<'STUB'
 n="$(cat "$STUB_DIR/clock" 2>/dev/null || echo 1000)"
-echo $((n + 10)) >"$STUB_DIR/clock"
+echo $((n + 10)) >"$STUB_DIR/clock.$$"
+mv -f "$STUB_DIR/clock.$$" "$STUB_DIR/clock"
 echo "$n"
 STUB
 }

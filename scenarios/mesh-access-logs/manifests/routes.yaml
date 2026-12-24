@@ -1,0 +1,84 @@
+# The routing the platform team rolled out last night. catalog's works. search,
+# reports and invoices each have a mistake, and mutual TLS is required.
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: catalog
+  namespace: log-shop
+spec:
+  hosts: [catalog]
+  http:
+    - route:
+        - destination:
+            host: catalog
+            subset: v1
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: catalog
+  namespace: log-shop
+spec:
+  host: catalog
+  subsets:
+    - name: v1
+      labels:
+        version: v1
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: search
+  namespace: log-shop
+spec:
+  hosts: [search]
+  http:
+    - route:
+        - destination:
+            host: search
+            subset: stable
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: search
+  namespace: log-shop
+spec:
+  host: search
+  subsets:
+    - name: stable
+      labels:
+        version: v2
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: reports
+  namespace: log-shop
+spec:
+  hosts: [reports]
+  http:
+    - timeout: 500ms
+      route:
+        - destination:
+            host: reports
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: invoices
+  namespace: log-shop
+spec:
+  host: invoices
+  trafficPolicy:
+    tls:
+      mode: DISABLE
+---
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: log-shop
+spec:
+  mtls:
+    mode: STRICT

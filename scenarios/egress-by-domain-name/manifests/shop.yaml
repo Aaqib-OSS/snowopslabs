@@ -1,0 +1,90 @@
+# checkout calls its ledger in the cluster and a payment provider outside it.
+# A library it ships also reports to a tracker nobody asked for.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: egress-shop
+  labels:
+    app.kubernetes.io/part-of: egress-by-domain-name
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ledger
+  namespace: egress-shop
+spec:
+  selector:
+    matchLabels:
+      app: ledger
+  template:
+    metadata:
+      labels:
+        app: ledger
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: api
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          args: [netexec, --http-port=8080, --udp-port=-1]
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /hostname
+              port: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ledger
+  namespace: egress-shop
+spec:
+  selector:
+    app: ledger
+  ports:
+    - port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout
+  namespace: egress-shop
+spec:
+  selector:
+    matchLabels:
+      app: checkout
+  template:
+    metadata:
+      labels:
+        app: checkout
+    spec:
+      # Look up a name with a dot in it as it is. By default a pod tries every
+      # domain of its search list first, and the host's own domain is in there.
+      # The policy refuses that lookup, and the resolver gives up on the name.
+      dnsConfig:
+        options:
+          - {name: ndots, value: "1"}
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: client
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          command: [sh, -c]
+          args:
+            - |
+              call() { curl -s -m 2 -o /dev/null -w "$1 -> %{http_code} %{remote_ip}" "http://$1:8080/hostname"; }
+              while true; do
+                echo "$(date -u +%T) $(call ledger) | $(call api.payhub.example) | $(call eu.receipts.payhub.example) | $(call collect.tracker.example)"
+                sleep 3
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi

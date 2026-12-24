@@ -1,0 +1,14 @@
+# Every node answers on nodePort and passes the request to a stock pod.
+apiVersion: v1
+kind: Service
+metadata:
+  name: stock
+  namespace: svc-shop
+spec:
+  type: NodePort
+  selector:
+    app: stock
+  ports:
+    - name: http
+      port: 8080
+      nodePort: 30080

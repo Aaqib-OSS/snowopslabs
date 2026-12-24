@@ -1,0 +1,7 @@
+# The new plan. A /25 has room for the 110 pods the kubelet starts at most, and
+# a /16 has 512 of them, one for each node.
+ipam:
+  mode: cluster-pool
+  operator:
+    clusterPoolIPv4PodCIDRList: ["10.61.0.0/16"]
+    clusterPoolIPv4MaskSize: 25

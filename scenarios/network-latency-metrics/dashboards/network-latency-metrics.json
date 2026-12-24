@@ -1,0 +1,151 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "links": [],
+  "schemaVersion": 39,
+  "tags": [
+    "cilium",
+    "hubble",
+    "latency"
+  ],
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "title": "Network Latency and Drops",
+  "uid": "network-latency-metrics",
+  "panels": [
+    {
+      "title": "What checkout waited for an answer",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum by (destination_app) (rate(hubble_http_request_duration_seconds_sum{destination_namespace=\"lat-shop\",reporter=\"client\"}[1m])) / sum by (destination_app) (rate(hubble_http_request_duration_seconds_count{destination_namespace=\"lat-shop\",reporter=\"client\"}[1m]))",
+          "legendFormat": "{{destination_app}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "description": "Average time per request, measured on checkout's node."
+    },
+    {
+      "title": "What the service needed to answer",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum by (destination_app) (rate(hubble_http_request_duration_seconds_sum{destination_namespace=\"lat-shop\",reporter=\"server\"}[1m])) / sum by (destination_app) (rate(hubble_http_request_duration_seconds_count{destination_namespace=\"lat-shop\",reporter=\"server\"}[1m]))",
+          "legendFormat": "{{destination_app}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "description": "The same requests, measured on the node of the service that answers."
+    },
+    {
+      "title": "Time spent on the network",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "(sum by (destination_app) (rate(hubble_http_request_duration_seconds_sum{destination_namespace=\"lat-shop\",reporter=\"client\"}[1m])) / sum by (destination_app) (rate(hubble_http_request_duration_seconds_count{destination_namespace=\"lat-shop\",reporter=\"client\"}[1m]))) - on (destination_app) (sum by (destination_app) (rate(hubble_http_request_duration_seconds_sum{destination_namespace=\"lat-shop\",reporter=\"server\"}[1m])) / sum by (destination_app) (rate(hubble_http_request_duration_seconds_count{destination_namespace=\"lat-shop\",reporter=\"server\"}[1m])))",
+          "legendFormat": "{{destination_app}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "description": "The first graph less the second. Slow code does not show here. It can dip below zero when both pods share a node."
+    },
+    {
+      "title": "Dropped packets, per second",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum by (reason, source_app, destination_app) (rate(hubble_drop_total{destination_namespace=\"lat-shop\"}[1m]))",
+          "legendFormat": "{{source_app}} to {{destination_app}}: {{reason}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "description": "Packets Cilium dropped, with the reason and both ends."
+    }
+  ]
+}

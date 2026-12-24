@@ -1,0 +1,194 @@
+# checkout calls three services on every order. All its customers know is that
+# ordering became slow, and that coupons stopped working.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lat-shop
+  labels:
+    app.kubernetes.io/part-of: network-latency-metrics
+---
+# pricing runs on the control-plane node, so that checkout, pricing and stock
+# are on three nodes: when one agent sees both ends of a request, it times only
+# one of them right.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pricing
+  namespace: lat-shop
+spec:
+  selector:
+    matchLabels:
+      app: pricing
+  template:
+    metadata:
+      labels:
+        app: pricing
+    spec:
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ""
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: api
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          args: [netexec, --http-port=8080, --udp-port=-1]
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            tcpSocket:
+              port: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pricing
+  namespace: lat-shop
+spec:
+  selector:
+    app: pricing
+  ports:
+    - port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stock
+  namespace: lat-shop
+spec:
+  selector:
+    matchLabels:
+      app: stock
+  template:
+    metadata:
+      labels:
+        app: stock
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: api
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          args: [netexec, --http-port=8080, --udp-port=-1]
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            tcpSocket:
+              port: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: stock
+  namespace: lat-shop
+spec:
+  selector:
+    app: stock
+  ports:
+    - port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: coupons
+  namespace: lat-shop
+spec:
+  selector:
+    matchLabels:
+      app: coupons
+  template:
+    metadata:
+      labels:
+        app: coupons
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: api
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          args: [netexec, --http-port=8080, --udp-port=-1]
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            tcpSocket:
+              port: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: coupons
+  namespace: lat-shop
+spec:
+  selector:
+    app: coupons
+  ports:
+    - port: 8080
+---
+# The coupons team locked their service down and moved its callers' port later.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: coupons-callers
+  namespace: lat-shop
+spec:
+  endpointSelector:
+    matchLabels:
+      app: coupons
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app: checkout
+      toPorts:
+        - ports:
+            - port: "8081"
+              protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout
+  namespace: lat-shop
+spec:
+  selector:
+    matchLabels:
+      app: checkout
+  template:
+    metadata:
+      labels:
+        app: checkout
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: client
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          command: [sh, -c]
+          args:
+            - |
+              call() { curl -s -m 2 -o /dev/null -w "$1 %{http_code} %{time_total}s" "http://$1:8080$2"; }
+              while true; do
+                echo "$(date -u +%T) $(call pricing '/shell?cmd=sleep%200.12') | $(call stock /hostname) | $(call coupons /hostname)"
+                sleep 0.5
+              done
+          resources:
+            requests:
+              cpu: 20m
+              memory: 16Mi
+            limits:
+              memory: 64Mi

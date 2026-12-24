@@ -1,0 +1,112 @@
+apiVersion: scenario.snowops.net/v2
+name: pod-ip-exhaustion
+displayName: "The Nodes Are Out of Pod Addresses"
+description: "Scale an app to 30 pods on nodes with plenty of CPU and memory, and a third of them never start. Each node was given 16 addresses the day the cluster was built. You find that in the events, work out a plan that fits 110 pods on a node and 200 nodes, change Cilium's values, see that nothing moves, and then take the nodes over to the new range one at a time. The checks count real pods, their addresses and what answers."
+category: networking
+track: kubernetes
+level: advanced
+minutes: 45
+prerequisites:
+  platform: []
+  apps: []
+# Memory for this scenario's own workloads: Cilium on three nodes and 31 small
+# agnhost pods.
+requirements:
+  memory: 1100Mi
+  agents: 2
+  exclusive: true
+runtimes:
+  - kind
+
+objectives:
+  - "Recognise address exhaustion: pods that are scheduled, and stay in ContainerCreating"
+  - "Work out a block size and a range from pods per node and the number of nodes"
+  - "Explain why changing the values moves no node that already has a block"
+  - "Move nodes to a new range one at a time, and find the pods left behind on the old one"
+
+stages:
+  - name: small-plan
+    description: Cilium, installed with the address plan the cluster was built with
+    components:
+      - name: small-plan
+        type: script
+        script: scripts/stage-small-plan.sh
+        uninstallScript: scripts/unstage-plugin.sh
+  - name: shop
+    description: web, scaled from 2 pods to 30, a client, and what the network team can offer
+    components:
+      - name: shop
+        type: manifest
+        path: manifests/shop.yaml
+      - name: grow-web
+        type: script
+        script: scripts/grow-web.sh
+
+checks:
+  - name: new-plan-fits
+    type: script
+    script: checks/new-plan-fits.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Give Cilium the new range and a /25 for each node (snippet 1), then move each node: delete its CiliumNode and restart its agent (commands 6 and 8)."
+
+  - name: web-has-all-pods
+    type: script
+    script: checks/web-has-all-pods.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Once a node has its new block, delete the pods that still use the old one (command 7)."
+
+  - name: web-answers-everywhere
+    type: script
+    script: checks/web-answers-everywhere.sh
+    timeoutSeconds: 90
+    remediation: "Compare the pods' addresses with the nodes' blocks: kubectl get ciliumnodes -o custom-columns=NODE:.metadata.name,BLOCK:.spec.ipam.podCIDRs; kubectl -n ip-lab get pods -o wide"
+
+references:
+  - label: "Cilium - Cluster scope IPAM"
+    url: "https://docs.cilium.io/en/stable/network/concepts/ipam/cluster-pool/"
+    note: "How blocks are handed out, and how to add to a range that is used up."
+  - label: "Kubernetes - Considerations for large clusters"
+    url: "https://kubernetes.io/docs/setup/best-practices/cluster-large/"
+    note: "The limits on pods for each node and on nodes that a plan has to fit."
+  - label: "Kubernetes - Cluster networking"
+    url: "https://kubernetes.io/docs/concepts/cluster-administration/networking/"
+    note: "Which ranges a cluster needs, and why they must not overlap."
+
+snippets:
+  - label: "1. The new address plan"
+    description: "Only the plan. --reuse-values keeps the rest of the release as it is."
+    path: manifests/cilium-values.yaml
+    exercise: true
+    apply: "helm upgrade cilium ... --reuse-values -f -   (command 5 in full)"
+
+explore:
+  commands:
+    - label: "1. See where the 30 pods are stuck"
+      command: "kubectl -n ip-lab get pods --no-headers | awk '{print $3}' | sort | uniq -c; kubectl describe nodes | grep -A3 'Resource  '"
+    - label: "2. Read the reason: the pods have a node, but no address"
+      command: "kubectl -n ip-lab get events --field-selector reason=FailedCreatePodSandBox | tail -2"
+    - label: "3. Look at the plan: the block of every node, and how much of it is taken"
+      command: "kubectl get ciliumnodes -o custom-columns=NODE:.metadata.name,BLOCK:.spec.ipam.podCIDRs; for p in $(kubectl -n kube-system get pods -l k8s-app=cilium -o name); do kubectl -n kube-system exec $p -c cilium-agent -- cilium-dbg status | grep IPAM; done"
+    - label: "4. Read what the network team offers, and work out the block size"
+      command: "kubectl -n ip-lab get configmap network-brief -o yaml | sed -n '/^data/,/^kind/p' | sed '1d;$d'; for m in 28 27 26 25 24; do echo \"/$m: $((2**(32-m)-4)) pods on a node, $((2**(m-16))) nodes in a /16\"; done"
+    - label: "5. Give Cilium the new plan (snippet 1), and see that no node moved"
+      command: "labctl scenario render pod-ip-exhaustion manifests/cilium-values.yaml | helm upgrade cilium cilium --repo https://helm.cilium.io --version $(sed -n 's/^CILIUM_CHART_VERSION=//p' {{.ProjectRoot}}/config/versions.env) -n kube-system --reuse-values -f - >/dev/null && kubectl -n kube-system rollout restart deploy/cilium-operator && kubectl -n kube-system rollout status deploy/cilium-operator && kubectl get ciliumnodes -o custom-columns=NODE:.metadata.name,BLOCK:.spec.ipam.podCIDRs"
+    - label: "6. Move one node: delete its CiliumNode, start its agent again, and see the block it gets"
+      command: "n=$(kubectl get nodes -l '!node-role.kubernetes.io/control-plane' -o jsonpath='{.items[0].metadata.name}'); kubectl delete ciliumnode $n && kubectl -n kube-system delete pod -l k8s-app=cilium --field-selector spec.nodeName=$n && sleep 3 && kubectl -n kube-system rollout status ds/cilium --timeout=180s && kubectl get ciliumnodes -o custom-columns=NODE:.metadata.name,BLOCK:.spec.ipam.podCIDRs"
+    - label: "7. Find the pods left on that node's old block, and start them again"
+      command: "n=$(kubectl get nodes -l '!node-role.kubernetes.io/control-plane' -o jsonpath='{.items[0].metadata.name}'); old() { kubectl get pods -A --field-selector spec.nodeName=$n --no-headers -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,IP:.status.podIP | grep ' 10[.]60[.]'; }; old; old | while read -r ns pod ip; do kubectl -n $ns delete pod $pod --wait=false >/dev/null; done; sleep 20; kubectl -n ip-lab get pods -o wide | awk '{print $6, $7, $3}' | sort | head -40"
+    - label: "8. Do the same for the other nodes, one after the other"
+      command: "for n in $(kubectl get ciliumnodes -o jsonpath='{range .items[*]}{.metadata.name}{\" \"}{.spec.ipam.podCIDRs[0]}{\"\\n\"}{end}' | grep ' 10[.]60[.]' | cut -d' ' -f1); do kubectl delete ciliumnode $n && kubectl -n kube-system delete pod -l k8s-app=cilium --field-selector spec.nodeName=$n && sleep 3 && kubectl -n kube-system rollout status ds/cilium --timeout=180s; kubectl get pods -A --field-selector spec.nodeName=$n --no-headers -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,IP:.status.podIP | grep ' 10[.]60[.]' | while read -r ns pod ip; do kubectl -n $ns delete pod $pod --wait=false; done; done; kubectl -n ip-lab rollout status deploy/web --timeout=180s"
+    - label: "9. Grade it"
+      command: "labctl scenario verify pod-ip-exhaustion"
+  tips:
+    - "Runs on a lab built with no network plugin, because it installs its own: set PROFILE=kind, CNI_PROVIDER=none and AGENTS=2 in .env, then 'labctl reset --rebuild'. That replaces the lab you have now."
+    - "Pending and ContainerCreating are two different problems. Pending means no node would take the pod. ContainerCreating with a sandbox error means a node took it and could not give it a network."
+    - "The scheduler counts CPU, memory and the kubelet's 110 pods. It knows nothing about addresses, so it keeps sending pods to a node that has none left."
+    - "Plan from the limits, not from today: pods on a node give the block size, nodes give the range. A new node that finds no free block stays without a network altogether."
+    - "The range must not overlap the nodes' network, the Services' range, or anything the pods have to reach. That is why it comes from the network team."
+    - "In production you would add new nodes, which get new blocks, drain the old ones and remove them. Nothing on a running node has to change that way."
+    - "While a node moves, its pods with old addresses cannot be reached from other nodes. Move one node, start its pods again, and only then go on."
+    - "Tear down with 'labctl scenario down pod-ip-exhaustion'. It removes Cilium, so the cluster has no network again. To get a normal lab, unset CNI_PROVIDER and run 'labctl reset --rebuild'."

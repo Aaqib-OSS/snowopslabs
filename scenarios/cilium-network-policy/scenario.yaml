@@ -99,7 +99,7 @@ checks:
   # The evidence an audit asks for: the refusal, counted, with both names on it.
   - name: refusals-recorded
     type: promql
-    query: 'sum(increase(hubble_drop_total{reason="POLICY_DENIED",source_workload="crawler",destination_workload="orders"}[{{.SinceActivation}}]))'
+    query: 'sum(increase(hubble_drop_total{reason="POLICY_DENIED",source_app="crawler",destination_app="orders"}[{{.SinceActivation}}]))'
     operator: ">"
     value: "0"
     pending: true

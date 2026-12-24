@@ -92,6 +92,11 @@ func TestVerifiedContentSet(t *testing.T) {
 		"llm-inference-routing":   true,
 		"second-pod-network":      true,
 		"mesh-service-identity":   true,
+		"service-types":           true,
+		"egress-by-domain-name":   true,
+		"pod-ip-exhaustion":       true,
+		"network-latency-metrics": true,
+		"mesh-access-logs":        true,
 	}
 	verifiedScenarios := 0
 	for _, s := range c.Scenarios() {

@@ -1,0 +1,46 @@
+# Cilium counts connections for every pod. Requests, and how long they took, it
+# only sees where an http rule sends the traffic through its proxy. {} matches
+# every request, so these policies change what is measured and refuse nothing.
+#
+# One end each: what checkout waits for, and what the callee needs to answer.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: watch-what-checkout-sends
+  namespace: lat-shop
+spec:
+  endpointSelector:
+    matchLabels:
+      app: checkout
+  egress:
+    - toEntities: [cluster]
+    - toEndpoints:
+        - matchExpressions:
+            - {key: app, operator: In, values: [pricing, stock]}
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+          rules:
+            http: [{}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: watch-what-arrives
+  namespace: lat-shop
+spec:
+  endpointSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [pricing, stock]}
+  ingress:
+    - fromEntities: [cluster]
+    - fromEndpoints:
+        - matchLabels:
+            app: checkout
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+          rules:
+            http: [{}]

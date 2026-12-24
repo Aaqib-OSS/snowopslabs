@@ -1,0 +1,124 @@
+apiVersion: scenario.snowops.net/v2
+name: mesh-access-logs
+displayName: "Ask the Sidecar: Access Logs in the Mesh"
+description: "Three of a storefront's four calls fail, every pod is healthy, and two of the three services never saw a request. The caller's sidecar knows why. You turn access logs on for one workload and for failures only, read the response flag behind each 5xx, and fix three different causes: an empty route, a timeout that is too short and a TLS mode that does not match. The checks send the same calls, and look for your log lines."
+category: networking
+track: kubernetes
+level: intermediate
+minutes: 35
+prerequisites:
+  platform:
+    # Istio, by name: the log setting and the routes are Istio's own resources.
+    - mesh/istio
+  apps: []
+# Memory for this scenario's own workloads: five small agnhost pods, each with
+# a sidecar.
+requirements:
+  memory: 400Mi
+runtimes:
+  - k3d
+  - kind
+
+objectives:
+  - "Turn access logs on for one workload with the Telemetry API, for failed requests only"
+  - "Read a sidecar's log line: the status, the response flag, the upstream and the time it took"
+  - "Tell three causes of a 5xx apart by their flags: UH, UT and UC"
+  - "Fix each at its cause, and keep the timeout and mutual TLS in place"
+
+stages:
+  - name: shop
+    description: storefront and the four services it calls, all in the mesh
+    components:
+      - name: shop
+        type: manifest
+        path: manifests/shop.yaml
+      - name: routes
+        type: manifest
+        path: manifests/routes.yaml
+      - name: pods-ready
+        type: script
+        script: scripts/wait-ready.sh
+
+checks:
+  - name: istiod-ready
+    type: kubectl
+    resource: deployment/istiod
+    namespace: istio-system
+    jsonpath: "{.status.readyReplicas}"
+    operator: ">="
+    value: "1"
+    remediation: "Istio is a platform prerequisite this scenario does not install. Bring it up: labctl platform up mesh/istio"
+
+  - name: failures-logged
+    type: script
+    script: checks/failures-logged.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "Turn the log on for storefront, for answers of 500 and up: labctl scenario render mesh-access-logs manifests/access-logs.yaml | kubectl apply -f -"
+
+  - name: search-answers
+    type: script
+    script: checks/search-answers.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "The subset in search's DestinationRule selects no pod. Compare: kubectl -n log-shop get destinationrule search -o yaml; kubectl -n log-shop get pods -l app=search --show-labels"
+
+  - name: reports-has-time
+    type: script
+    script: checks/reports-has-time.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "A report takes a second and the route allows half of one. Raise the timeout: kubectl -n log-shop edit virtualservice reports"
+
+  - name: invoices-over-mtls
+    type: script
+    script: checks/invoices-over-mtls.sh
+    timeoutSeconds: 60
+    pending: true
+    remediation: "The caller is told to use plain text where mutual TLS is required. Set the mode to ISTIO_MUTUAL: kubectl -n log-shop edit destinationrule invoices"
+
+references:
+  - label: "Istio - Telemetry API"
+    url: "https://istio.io/latest/docs/tasks/observability/logs/telemetry-api/"
+    note: "Which workload logs what, and filters on the answer."
+  - label: "Istio - Access log format"
+    url: "https://istio.io/latest/docs/tasks/observability/logs/access-log/"
+    note: "Every field of the default line, in order."
+  - label: "Envoy - Response flags"
+    url: "https://www.envoyproxy.io/docs/envoy/latest/configuration/observability/access_log/usage#config-access-log-format-response-flags"
+    note: "What each short code after the status means."
+
+snippets:
+  - label: "1. Log one workload's failures"
+    description: "The selector picks the sidecar, the filter picks the requests."
+    path: manifests/access-logs.yaml
+    exercise: true
+
+explore:
+  commands:
+    - label: "1. See which calls fail, and that the pods are fine"
+      command: "kubectl -n log-shop logs deploy/storefront -c app --tail=3; kubectl -n log-shop get pods"
+    - label: "2. Count the calls each service received, in its own log"
+      command: "for a in catalog search reports invoices; do echo \"$a received $(kubectl -n log-shop logs deploy/$a -c app | grep -cE 'GET /(hostname|shell)') calls\"; done"
+    - label: "3. Turn on the log of storefront's sidecar, for failures only (snippet 1)"
+      command: "labctl scenario render mesh-access-logs manifests/access-logs.yaml | kubectl apply -f - && sleep 12 && kubectl -n log-shop logs deploy/storefront -c istio-proxy --tail=3"
+    - label: "4. Keep the status, the flag and its reason, and count them"
+      command: "kubectl -n log-shop logs deploy/storefront -c istio-proxy --tail=60 | grep '^\\[' | awk '{print $5, $6, $7}' | sort | uniq -c"
+    - label: "5. UH, no healthy upstream: see which pods search's route selects"
+      command: "kubectl -n log-shop get destinationrule search -o jsonpath='{.spec.subsets}'; echo; kubectl -n log-shop get pods -l app=search --show-labels"
+    - label: "6. UT, upstream request timeout: compare the route's limit with the time a report takes"
+      command: "kubectl -n log-shop get virtualservice reports -o jsonpath='{.spec.http[0].timeout}'; echo; kubectl -n log-shop exec deploy/reports -c app -- curl -s -o /dev/null -w '%{time_total}s\\n' 'http://localhost:8080/shell?cmd=sleep%201'"
+    - label: "7. UC, upstream connection termination: compare how the caller connects with what the service accepts"
+      command: "kubectl -n log-shop get destinationrule invoices -o jsonpath='{.spec.trafficPolicy.tls}'; echo; kubectl -n log-shop get peerauthentication default -o jsonpath='{.spec.mtls}'; echo"
+    - label: "8. Fix all three with kubectl edit, then watch the calls"
+      command: "kubectl -n log-shop logs deploy/storefront -c app --tail=2"
+    - label: "9. Grade it"
+      command: "labctl scenario verify mesh-access-logs"
+  tips:
+    - "Start with the caller's sidecar. A request that never arrived leaves no trace at the service, as with search and invoices here, and that silence is already half the answer."
+    - "The flag is the short code right after the status. UH: nobody to send it to. UT: it took too long. UC: the other end hung up. NR, which this drill does not show, means that no route matched."
+    - "A dash where the flag should be means the service itself sent that status. Then its own log is the place to look."
+    - "Logging every request of every workload costs CPU, disk and money. One workload and a filter answer the question you have today."
+    - "Raising a timeout is a decision about the caller: it waits that long, holding a connection. Removing it lets one stuck report block the storefront."
+    - "Turning mutual TLS off for invoices would make the error go away as well, and let anyone in the cluster read invoices."
+    - "Tear down with 'labctl scenario down mesh-access-logs'. Istio stays, because other scenarios use it."
