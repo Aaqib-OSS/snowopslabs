@@ -28,10 +28,10 @@ kubectl get deploy,svc -n preview-mocks                  # pr-142-inventory is s
 ```
 
 When a cluster's namespace conditions are not enough, this lists every object of
-every kind in the namespace:
+every kind in the namespace. It leaves out the kinds you may not read:
 
 ```bash
-kubectl api-resources --verbs=list --namespaced -o name | xargs -n 1 kubectl get -n preview-142 --ignore-not-found --show-kind
+kubectl api-resources --verbs=list --namespaced -o name | xargs -n 1 kubectl get -n preview-142 --ignore-not-found --show-kind 2>/dev/null
 ```
 
 ## Fix

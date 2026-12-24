@@ -149,8 +149,8 @@ SOLVE_AS=participant make test-cluster ITEM=incident/<name>
 ```
 
 A solve that is refused needs `grant_participants` in `inject.sh`
-([fault contract](../../incidents/README.md)). Every fault passed this run on
-2026-12-22, on k3d with `go-api`:
+([fault contract](../../incidents/README.md)). Every fault has passed this
+run on k3d with `go-api`, the newest on 2026-12-24:
 
 | Fault | Access it needs outside the apps' namespaces |
 |---|---|
@@ -158,7 +158,8 @@ A solve that is refused needs `grant_participants` in `inject.sh`
 | `rbac-forbidden-serviceaccount` | `ops`, granted by `inject.sh` |
 | `webhook-cert-expired` | `pod-policy`, granted by `inject.sh`; patch on the webhook configuration `pod-policy`, in the cluster-wide role |
 | `postgres-too-many-clients` | commands and the app's credentials in `postgres`, granted by `inject.sh` and taken back by `resolve.sh` |
-| The other 20 | none |
+| `namespace-stuck-terminating` | `preview-mocks`, granted by `inject.sh`; patch on `MockService` objects, in the cluster-wide role |
+| The other 23 | none |
 
 ### I6: The false-fix test
 

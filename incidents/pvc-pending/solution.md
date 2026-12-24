@@ -37,7 +37,7 @@ The obvious edit is refused, because the class of a claim is fixed when it is
 created:
 
 ```text
-spec: Forbidden: spec is immutable after creation except resources.requests
+spec: Forbidden: spec is immutable after creation except resources.requests and volumeAttributesClassName for bound claims
 ```
 
 Make the claim again. That is safe here because it never got a volume. On a
