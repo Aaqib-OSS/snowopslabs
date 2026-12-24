@@ -28,9 +28,10 @@ func requireApp(name string) error {
 }
 
 var appBuildCmd = &cobra.Command{
-	Use:   "build [app-name]",
-	Short: "Build an app's image",
-	Args:  cobra.ExactArgs(1),
+	Use:               "build [app-name]",
+	Short:             "Build an app's image",
+	Args:              cobra.ExactArgs(1),
+	ValidArgsFunction: completeFirstArg(appNames),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		appName := args[0]
 		if err := requireApp(appName); err != nil {
@@ -42,9 +43,10 @@ var appBuildCmd = &cobra.Command{
 }
 
 var appDeployCmd = &cobra.Command{
-	Use:   "deploy [app-name]",
-	Short: "Deploy an app to the cluster",
-	Args:  cobra.ExactArgs(1),
+	Use:               "deploy [app-name]",
+	Short:             "Deploy an app to the cluster",
+	Args:              cobra.ExactArgs(1),
+	ValidArgsFunction: completeFirstArg(appNames),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		appName := args[0]
 		if err := requireApp(appName); err != nil {
@@ -60,9 +62,10 @@ var appDeployCmd = &cobra.Command{
 }
 
 var appDestroyCmd = &cobra.Command{
-	Use:   "destroy [app-name]",
-	Short: "Remove an app from the cluster",
-	Args:  cobra.ExactArgs(1),
+	Use:               "destroy [app-name]",
+	Short:             "Remove an app from the cluster",
+	Args:              cobra.ExactArgs(1),
+	ValidArgsFunction: completeFirstArg(appNames),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		appName := args[0]
 		if err := requireApp(appName); err != nil {

@@ -109,9 +109,10 @@ func challengeListCmd() *cobra.Command {
 
 func challengeInfoCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "info <name>",
-		Short: "Show what a challenge asks of you",
-		Args:  cobra.ExactArgs(1),
+		Use:               "info <name>",
+		Short:             "Show what a challenge asks of you",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeFirstArg(challengeNames),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			eng := challengeEngine()
 			c, err := eng.Load(args[0])
@@ -144,7 +145,8 @@ memory they add and asks before installing them. --yes installs them without
 asking. When an incident is already active, it asks before resolving it, and --yes
 resolves it without asking. Without a terminal to ask on, it stops and prints the
 command to run.`,
-		Args: cobra.ExactArgs(1),
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeFirstArg(challengeNames),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
 			eng := challengeEngine()

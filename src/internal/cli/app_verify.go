@@ -29,7 +29,8 @@ claim. Use --static for the declaration phase alone.
 
 An app is only checked for what it claims, so it is never failed for lacking a
 capability it never advertised.`,
-	Args: cobra.ExactArgs(1),
+	Args:              cobra.ExactArgs(1),
+	ValidArgsFunction: completeFirstArg(appNames),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
 		appCfg, err := config.LoadAppConfig(cfg.ProjectRoot, name)

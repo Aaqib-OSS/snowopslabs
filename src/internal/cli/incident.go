@@ -130,7 +130,8 @@ fault; add --silent to hide which one (real game-day mode) and --seed N for
 a reproducible pick across a team. Use --from with --random to pick only from
 the faults named, and --not-since and --exclude to skip recently used or
 explicitly named faults.`,
-	Args: cobra.MaximumNArgs(1),
+	Args:              cobra.MaximumNArgs(1),
+	ValidArgsFunction: completeFirstArg(incidentNames),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := ""
 		if len(args) == 1 {
@@ -362,9 +363,10 @@ func tidyAfterFix(cmd *cobra.Command, name string, target incsvc.Target, silent 
 }
 
 var incidentResolveCmd = &cobra.Command{
-	Use:   "resolve [fault-name]",
-	Short: "Undo the incident without fixing it",
-	Args:  cobra.MaximumNArgs(1),
+	Use:               "resolve [fault-name]",
+	Short:             "Undo the incident without fixing it",
+	Args:              cobra.MaximumNArgs(1),
+	ValidArgsFunction: completeFirstArg(incidentNames),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := ""
 		if len(args) == 1 {
@@ -459,9 +461,10 @@ func chargeHints(n int) {
 var solutionYes bool
 
 var incidentSolutionCmd = &cobra.Command{
-	Use:   "solution [fault-name]",
-	Short: "Show the full walkthrough (a spoiler)",
-	Args:  cobra.MaximumNArgs(1),
+	Use:               "solution [fault-name]",
+	Short:             "Show the full walkthrough (a spoiler)",
+	Args:              cobra.MaximumNArgs(1),
+	ValidArgsFunction: completeFirstArg(incidentNames),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := ""
 		if len(args) == 1 {
@@ -520,9 +523,10 @@ var incidentHistoryCmd = &cobra.Command{
 }
 
 var incidentInfoCmd = &cobra.Command{
-	Use:   "info [fault-name]",
-	Short: "Show an incident's details, references and fix snippets",
-	Args:  cobra.ExactArgs(1),
+	Use:               "info [fault-name]",
+	Short:             "Show an incident's details, references and fix snippets",
+	Args:              cobra.ExactArgs(1),
+	ValidArgsFunction: completeFirstArg(incidentNames),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		f, err := incEng.Get(args[0])
 		if err != nil {
