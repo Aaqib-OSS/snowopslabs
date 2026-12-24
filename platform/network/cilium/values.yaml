@@ -30,6 +30,14 @@ egressGateway:
 bgpControlPlane:
   enabled: true
 
+# Answers ARP for LoadBalancer addresses, for a network without a BGP router.
+# Each announced Service takes a lease in the API, hence the higher rate limit.
+l2announcements:
+  enabled: true
+k8sClientRateLimit:
+  qps: 20
+  burst: 40
+
 hubble:
   relay:
     enabled: true
@@ -38,13 +46,14 @@ hubble:
         cpu: 10m
         memory: 32Mi
   metrics:
-    # The workload labels are what lets a graph say who was refused by whom.
+    # These labels let a graph say who was refused by whom. An agent knows the
+    # workloads of its own node only, and the app label of pods on any node.
     enabled:
       - dns
       - tcp
-      - "flow:labelsContext=source_namespace,source_workload,destination_namespace,destination_workload"
-      - "drop:labelsContext=source_namespace,source_workload,destination_namespace,destination_workload"
-      - "httpV2:labelsContext=source_namespace,source_workload,destination_namespace,destination_workload"
+      - "flow:labelsContext=source_namespace,source_workload,destination_namespace,destination_workload,source_app,destination_app"
+      - "drop:labelsContext=source_namespace,source_workload,destination_namespace,destination_workload,source_app,destination_app"
+      - "httpV2:labelsContext=source_namespace,source_workload,destination_namespace,destination_workload,source_app,destination_app"
 
 prometheus:
   enabled: true
