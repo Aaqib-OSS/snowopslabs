@@ -1548,6 +1548,12 @@ something live state alone cannot see:
 > The object round-trips, the data does not. For stateful data use a volume
 > snapshot or Velero with restic.
 
+> **Restore is point-in-time.** It re-applies the captured object specs
+> wholesale, so drift after the backup (a scale-up, a new image, a changed
+> probe) is overwritten. When an HPA owns a Deployment's scaling, strip
+> `spec.replicas` from that Deployment in the archive before restoring. Without
+> that strip, the captured count competes with the HPA's.
+
 > **Deleting the whole namespace** also works, `restore.sh` recreates it before
 > applying, but the archive deliberately skips Helm release Secrets, so the
 > workload comes back as loose objects with no release behind them. Finish with
