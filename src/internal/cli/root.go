@@ -266,8 +266,9 @@ func pinsWorkload(cmd *cobra.Command) bool {
 // skipSharedInit reports whether a command runs without the setup in
 // PersistentPreRunE (config, scriptExec and the engines). These commands
 // diagnose a broken environment (doctor), need no config (help, completion,
-// validate, labctl on its own), download the lab (get), run labctl again for each
-// request (mcp), or operate directly on the run store.
+// validate, labctl on its own), load it themselves (shell completion requests),
+// download the lab (get), run labctl again for each request (mcp), or operate
+// directly on the run store.
 //
 // Run-store commands are skipped only under `runs`: other commands
 // with those names, such as `scenario list`, need the engines.
@@ -276,7 +277,7 @@ func skipSharedInit(cmd *cobra.Command) bool {
 		return true // the no-argument screen
 	}
 	switch cmd.Name() {
-	case "completion", "help", "doctor", "runs", "validate", "get", "mcp":
+	case "completion", cobra.ShellCompRequestCmd, "help", "doctor", "runs", "validate", "get", "mcp":
 		return true
 	case "list", "logs", "cancel", "recover":
 		p := cmd.Parent()
@@ -596,6 +597,7 @@ func init() {
 	_ = rootCmd.PersistentFlags().MarkHidden("project-dir") // only fails for a flag that is not defined
 	rootCmd.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, "enable debug-level logging (config load, script exec, API calls)")
 	rootCmd.PersistentFlags().StringVar(&appOverride, "app", "", "the app to run this command against (default: APP_NAME)")
+	_ = rootCmd.RegisterFlagCompletionFunc("app", completeNames(appNames)) // only fails for a flag that is not defined
 
 	rootCmd.AddCommand(learnCmd())
 	rootCmd.AddCommand(challengeCmd())

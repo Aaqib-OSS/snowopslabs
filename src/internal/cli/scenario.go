@@ -159,7 +159,8 @@ yet, it lists them with the memory they add and asks before installing them.
 --yes (or --deploy-prereqs) installs them without asking. Without a terminal to
 ask on, it stops and prints the command to run. Either way the memory check
 runs first, and a scenario that will not fit says how much to give Docker.`,
-	Args: cobra.ExactArgs(1),
+	Args:              cobra.ExactArgs(1),
+	ValidArgsFunction: completeFirstArg(scenarioNames),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
 		// Check the prerequisite apps are running, or deploy them with
@@ -215,9 +216,10 @@ runs first, and a scenario that will not fit says how much to give Docker.`,
 }
 
 var scenarioDownCmd = &cobra.Command{
-	Use:   "down [scenario-name]",
-	Short: "Remove a scenario's setup",
-	Args:  cobra.ExactArgs(1),
+	Use:               "down [scenario-name]",
+	Short:             "Remove a scenario's setup",
+	Args:              cobra.ExactArgs(1),
+	ValidArgsFunction: completeFirstArg(scenarioNames),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
 		if s, err := scenes.Get(name); err == nil && !s.Active {
@@ -244,16 +246,18 @@ var scenarioResetCmd = &cobra.Command{
 it deactivates the scenario (if active) and re-activates it, both as recorded,
 cancellable runs. Because component installs are idempotent, a retry converges
 in seconds rather than minutes.`,
-	Args: cobra.ExactArgs(1),
+	Args:              cobra.ExactArgs(1),
+	ValidArgsFunction: completeFirstArg(scenarioNames),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runScenarioReset(cmd, args[0])
 	},
 }
 
 var scenarioStatusCmd = &cobra.Command{
-	Use:   "status [scenario-name]",
-	Short: "Show a scenario's state",
-	Args:  cobra.MaximumNArgs(1),
+	Use:               "status [scenario-name]",
+	Short:             "Show a scenario's state",
+	Args:              cobra.MaximumNArgs(1),
+	ValidArgsFunction: completeFirstArg(scenarioNames),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		statuses := scenes.Status()
 		if len(statuses) == 0 {
@@ -321,7 +325,8 @@ if any check fails, so it is safe to use in CI and scripts.
 
 With --watch, checks are re-run every --interval until they all pass or
 --timeout elapses - useful right after 'scenario up' while pods settle.`,
-	Args: cobra.ExactArgs(1), // a failing check is a result, not a usage error
+	Args:              cobra.ExactArgs(1), // a failing check is a result, not a usage error
+	ValidArgsFunction: completeFirstArg(scenarioNames),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// Check the app the scenario was activated against; check scripts read
 		// WORKLOAD_* from scriptExec.
@@ -550,7 +555,8 @@ for the app named by --app, or the app the scenario was activated for. Use it to
 apply a manifest the scenario leaves to you:
 
   labctl scenario render node-drain-drill manifests/baseline.yaml --app go-api | kubectl apply -f -`,
-	Args: cobra.ExactArgs(2),
+	Args:              cobra.ExactArgs(2),
+	ValidArgsFunction: completeFirstArg(scenarioNames),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		s, err := scenes.Get(args[0])
 		if err != nil {
@@ -569,10 +575,11 @@ apply a manifest the scenario leaves to you:
 }
 
 var scenarioInfoCmd = &cobra.Command{
-	Use:     "info [scenario-name]",
-	Aliases: []string{"show"},
-	Short:   "Show what a scenario asks of you",
-	Args:    cobra.ExactArgs(1),
+	Use:               "info [scenario-name]",
+	Aliases:           []string{"show"},
+	Short:             "Show what a scenario asks of you",
+	Args:              cobra.ExactArgs(1),
+	ValidArgsFunction: completeFirstArg(scenarioNames),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		s, err := scenes.Get(args[0])
 		if err != nil {

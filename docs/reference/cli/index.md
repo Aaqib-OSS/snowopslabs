@@ -115,6 +115,11 @@ no commit to compare, `labctl` prints one warning on stderr and carries on. Run
 
 `labctl` can generate shell tab-completion for zsh, bash, fish, and PowerShell.
 
+It completes commands and flags, and the names in your lab: scenarios after
+`labctl scenario up`, incidents after `labctl incident inject`, challenges after
+`labctl challenge start`, and apps after `labctl app deploy` and `--app`. The
+names come from the lab's files, so no cluster has to be running.
+
 ### zsh
 
 macOS uses zsh by default. To enable completion for every session:

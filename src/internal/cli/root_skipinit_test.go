@@ -35,6 +35,7 @@ func TestSkipSharedInit_LeafNameCollisions(t *testing.T) {
 		{"usage status skips", newTree("usage", "status"), true},
 		{"usage show skips", newTree("usage", "show"), true},
 		{"top-level status does NOT skip", &cobra.Command{Use: "status"}, false},
+		{"shell completion requests skip", &cobra.Command{Use: cobra.ShellCompRequestCmd}, true},
 		{"doctor skips", &cobra.Command{Use: "doctor"}, true},
 		{"mcp skips", &cobra.Command{Use: "mcp"}, true},
 		{"validate skips", &cobra.Command{Use: "validate"}, true},
