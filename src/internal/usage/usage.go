@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,10 +41,14 @@ const (
 const (
 	// DefaultURL is the receiver the maintainers run.
 	DefaultURL = "https://usage.labs.snowops.net/v1/events"
-	// Deadline bounds one send, dial and answer included.
-	Deadline = 300 * time.Millisecond
+	// Deadline bounds one send. Every send opens a new connection, so it has to
+	// fit DNS, TCP, TLS and the answer from a receiver on another continent.
+	Deadline = 2 * time.Second
 	// MaxOutbox is how many events the outbox keeps; older ones go first.
 	MaxOutbox = 100
+	// MaxAgeDays is how many days back the receiver takes an event. It refuses
+	// a whole batch over one older event.
+	MaxAgeDays = 2
 
 	// External is the item sent for anything from an external content root.
 	External = "external"
@@ -51,6 +56,8 @@ const (
 	settingFile = "usage.json"
 	outboxFile  = "usage-outbox.jsonl"
 	firstPrefix = "usage-first-"
+
+	dayFormat = "2006-01-02"
 )
 
 // Prompt is the consent question, word for word.
@@ -250,7 +257,7 @@ func (c *Client) Preview(ev Event, item string) Payload {
 		OS:      c.GOOS,
 		Arch:    c.GOARCH,
 		Profile: c.Profile,
-		Day:     c.Now().UTC().Format("2006-01-02"),
+		Day:     c.Now().UTC().Format(dayFormat),
 	}
 	if ev != InitSucceeded {
 		p.Item = item
@@ -275,8 +282,9 @@ func (c *Client) seen(ev Event) bool {
 }
 
 // Record appends an event to the outbox when counts are on and a receiver is
-// set. With counts off it does nothing at all. Failures are swallowed: a
-// command never fails because of a count.
+// set, and drops kept events that are too old to send. With counts off it does
+// nothing at all. Failures are swallowed: a command never fails because of a
+// count.
 func (c *Client) Record(ev Event, item string) {
 	if !c.Enabled() || c.URL() == "" {
 		return
@@ -285,7 +293,7 @@ func (c *Client) Record(ev Event, item string) {
 	if os.MkdirAll(c.Home, 0o750) != nil {
 		return
 	}
-	lines := append(c.readOutbox(), string(Line(p)))
+	lines := append(c.sendable(c.readOutbox()), string(Line(p)))
 	if len(lines) > MaxOutbox {
 		lines = lines[len(lines)-MaxOutbox:]
 	}
@@ -293,6 +301,16 @@ func (c *Client) Record(ev Event, item string) {
 		return
 	}
 	_ = os.WriteFile(c.markerPath(ev), nil, 0o600)
+}
+
+// sendable keeps the lines the receiver still takes: whole events from the last
+// MaxAgeDays days.
+func (c *Client) sendable(lines []string) []string {
+	oldest := c.Now().UTC().AddDate(0, 0, -MaxAgeDays).Format(dayFormat)
+	return slices.DeleteFunc(lines, func(l string) bool {
+		var p Payload
+		return json.Unmarshal([]byte(l), &p) != nil || p.Day < oldest
+	})
 }
 
 func (c *Client) readOutbox() []string {
