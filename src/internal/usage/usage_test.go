@@ -279,7 +279,7 @@ func TestFailuresKeepTheOutbox(t *testing.T) {
 		down   bool
 	}{
 		{"receiver down", 0, 0, true},
-		{"slow past the deadline", http.StatusAccepted, 3 * Deadline, false},
+		{"slow past the deadline", http.StatusAccepted, Deadline + time.Second, false},
 		{"server error", http.StatusInternalServerError, 0, false},
 		{"refused", http.StatusBadRequest, 0, false},
 	}
@@ -306,6 +306,62 @@ func TestFailuresKeepTheOutbox(t *testing.T) {
 			}
 			if got := len(outboxLines(t, c)); got != 1 {
 				t.Errorf("outbox has %d lines, want the 1 unsent event", got)
+			}
+		})
+	}
+}
+
+func TestADistantReceiverGetsTheEvent(t *testing.T) {
+	rcv := &receiver{}
+	srv := httptest.NewServer(rcv.handler(http.StatusAccepted, 800*time.Millisecond))
+	defer srv.Close()
+	c := newClient(t, map[string]string{EnvURL: srv.URL})
+	if err := c.Set(true); err != nil {
+		t.Fatal(err)
+	}
+	c.Record(FaultResolved, "oom-kill")
+	c.Flush()
+
+	if n := len(outboxLines(t, c)); n != 0 {
+		t.Errorf("outbox has %d lines after an answer in 800ms, want 0", n)
+	}
+}
+
+func TestEventsTheReceiverRefusesAreDropped(t *testing.T) {
+	line := func(day string) string {
+		return `{"event":"init_succeeded","first":true,"version":"1.13.0","os":"linux","arch":"arm64","profile":"k3d","day":"` + day + `"}`
+	}
+	tests := []struct {
+		name string
+		kept string
+		want int
+	}{
+		{"two days old is sent", line("2026-12-14"), 2},
+		{"three days old is dropped", line("2026-12-13"), 1},
+		{"last month is dropped", line("2026-11-30"), 1},
+		{"a cut-off line is dropped", `{"event":"init_suc`, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rcv := &receiver{}
+			srv := httptest.NewServer(rcv.handler(http.StatusAccepted, 0))
+			defer srv.Close()
+			c := newClient(t, map[string]string{EnvURL: srv.URL}) // the day is 2026-12-16
+			if err := c.Set(true); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(c.OutboxPath(), []byte(tt.kept+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			c.Record(FaultResolved, "oom-kill")
+			c.Flush()
+
+			var events []Payload
+			if err := json.Unmarshal([]byte(rcv.bodies[0]), &events); err != nil {
+				t.Fatalf("posted %s: %v", rcv.bodies[0], err)
+			}
+			if len(events) != tt.want || events[len(events)-1].Event != FaultResolved {
+				t.Errorf("posted %s, want %d events ending with the new one", rcv.bodies[0], tt.want)
 			}
 		})
 	}

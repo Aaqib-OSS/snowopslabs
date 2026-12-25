@@ -127,15 +127,16 @@ Sending never changes what a command does or prints.
 
 - An event is appended to `$SNOWOPS_HOME/usage-outbox.jsonl` when it happens.
 - At the end of the command that recorded it, `labctl` posts the outbox with a
-  300 ms deadline. Whatever is not acknowledged stays in the outbox and is tried
+  2 second deadline. Whatever is not acknowledged stays in the outbox and is tried
   at the end of the next command that records an event.
 - No retries within a command, no error output, no exit-code change. The outbox
-  keeps at most 100 lines; older lines are dropped first.
+  keeps at most 100 lines; older lines are dropped first, and so is any event
+  more than 2 days old, which the receiver refuses.
 - With usage counts off, nothing is recorded and no connection is opened.
 - `labctl usage off` deletes the outbox.
 
-The 300 ms bound is the only cost, paid only when counts are on and only by a
-command that just recorded a success.
+The wait for the receiver is the only cost, at most 2 seconds, paid only when
+counts are on and only by a command that just recorded a success.
 
 ### Receiver
 

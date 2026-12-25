@@ -290,7 +290,7 @@ func TestUsage_ReceiverTroubleChangesNothingTheUserSees(t *testing.T) {
 		setup func(r *usageReceiver)
 	}{
 		{"down", func(r *usageReceiver) { r.srv.Close() }},
-		{"slow", func(r *usageReceiver) { r.delay = 3 * usage.Deadline }},
+		{"slow", func(r *usageReceiver) { r.delay = usage.Deadline + time.Second }},
 		{"500", func(r *usageReceiver) { r.status = http.StatusInternalServerError }},
 	}
 	for _, tt := range tests {

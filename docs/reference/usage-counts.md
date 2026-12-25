@@ -88,7 +88,7 @@ machine with marker files named `usage-first-<event>` in `$SNOWOPS_HOME`.
 ## When it is sent
 
 An event is appended to `$SNOWOPS_HOME/usage-outbox.jsonl` when it happens. At
-the end of that command, `labctl` posts the outbox with a 300 ms deadline.
+the end of that command, `labctl` posts the outbox with a 2 second deadline.
 What the receiver does not acknowledge stays in the outbox and goes out at the
 end of the next command that records an event.
 
@@ -96,9 +96,12 @@ end of the next command that records an event.
   nothing, even when it fails.
 - There are no retries within a command.
 - The outbox keeps at most 100 lines. The oldest go first.
+- An event that could not be sent within 2 days is dropped. The receiver does
+  not take older ones.
 - With counts off, nothing is recorded and no connection is opened.
-- The only cost is the 300 ms bound, paid only when counts are on and only by a
-  command that just recorded a success.
+- The only cost is the wait for the receiver: usually under a second, and never
+  more than 2 seconds. Only a command that just recorded a success pays it, and
+  only when counts are on.
 
 ## Pointing them somewhere else
 
