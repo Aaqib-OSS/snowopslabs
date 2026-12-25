@@ -30,7 +30,14 @@ Argo CD, Istio, Kafka and Vault when they need them, not mocks.
 
 ## Try it
 
-On macOS, Linux or Windows (in WSL2), with Docker or without it:
+**In your browser, nothing to install:**
+[fix your first outage](https://labs.snowops.net/app/lab/?recorded=crashloop-bad-config).
+A config change took an app down; find out why and fix it with `kubectl`. It is
+a recorded run, so the usual commands answer with real output from a lab
+cluster, and you need no account.
+
+**On your machine, with a real cluster:** macOS, Linux or Windows (in WSL2),
+with Docker or without it:
 
 ```bash
 curl -fsSL https://labs.snowops.net/install.sh | sh

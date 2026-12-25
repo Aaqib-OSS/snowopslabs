@@ -15,9 +15,9 @@ existing one. Smaller known problems are tracked as
 - **The lab.** One command (`labctl start`) builds a local k3d or kind cluster
   with a real platform stack, on macOS, Linux and WSL2. It checks Docker has
   room before a scenario or fault starts, and keeps state outside your clone.
-- **Scenarios.** Thirteen scenarios across observability, autoscaling, delivery,
-  security, networking, data, cost and day-2 operations, each graded by checks
-  against the live cluster.
+- **Scenarios.** Labs across observability, autoscaling, delivery, security,
+  networking, data, cost and day-2 operations, each graded by checks against the
+  live cluster.
 - **Incidents.** Reversible faults with hints, silent and random game-day mode,
   time-to-resolve measurement, and on-call drills that page through Alertmanager.
 - **Learning paths and challenges.** Guided modules gated by checks, and timed
