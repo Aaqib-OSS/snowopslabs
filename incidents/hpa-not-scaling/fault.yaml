@@ -1,0 +1,35 @@
+name: hpa-not-scaling
+verified: false
+displayName: "Autoscaler set, replica count stuck"
+description: "Traffic to {{.WorkloadName}} has gone up and it still runs the number of pods it started with. It has an autoscaler for exactly this, and somebody checked its settings: the target and the limits are right. Nothing crashes, every pod is Ready, and the nodes have room for more. If traffic keeps climbing, the pods that are there have to take all of it."
+category: resources
+severity: medium
+track: kubernetes
+level: intermediate
+minutes: 20
+target:
+  namespace: "{{.WorkloadNamespace}}"
+  workload: "{{.WorkloadName}}"
+prerequisites:
+  apps:
+    - "{{.WorkloadName}}"
+detection:
+  name: autoscaler-scales-on-cpu
+  type: script
+  script: checks/resolved.sh
+  timeoutSeconds: 40
+expectAlert: LabFaultAutoscalerInactive
+
+references:
+  - label: "Kubernetes - Horizontal Pod Autoscaling"
+    url: "https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/"
+    note: "How the replica count is worked out from a metric, and what a percentage target is a percentage of."
+  - label: "Kubernetes - HorizontalPodAutoscaler walkthrough"
+    url: "https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale-walkthrough/"
+    note: "An autoscaler that works, and how to read its status conditions."
+  - label: "Kubernetes - Resource management for pods and containers"
+    url: "https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/"
+    note: "What requests and limits are for, and what a container gets when one of them is not set."
+  - label: "Kubernetes - Resource metrics pipeline"
+    url: "https://kubernetes.io/docs/tasks/debug/debug-cluster/resource-metrics-pipeline/"
+    note: "Where the autoscaler and kubectl top read CPU use from."
