@@ -47,7 +47,8 @@ values too, or the next release removes it again.
 
 The value matters. Utilization is use divided by request, so a request far above
 what the app needs makes the percentage small, and the autoscaler reads its
-metric and still never adds a pod.
+metric and still never adds a pod. A target raised out of reach does the same.
+The check compares both with what a pod used when the traffic went up.
 
 Verify with `labctl incident status`. The check needs an autoscaler that reads
 CPU and has scaled the app on it, with the minimum it had. That takes about a

@@ -28,7 +28,8 @@ container_cpu() {
 
 undo() {
   echo "Undoing the change..." >&2
-  bash "$SCRIPT_DIR/resolve.sh" >/dev/null 2>&1 || true
+  bash "$SCRIPT_DIR/resolve.sh" >/dev/null 2>&1 ||
+    echo "  The undo did not finish. Run it again: labctl incident resolve <incident name>" >&2
   exit 1
 }
 
@@ -49,7 +50,12 @@ if [ -n "$(fault_state_get "$FAULT" autoscaler)" ]; then
     exit 0
   fi
   # A run that was fixed or left half way starts again from the lab's own state.
-  bash "$SCRIPT_DIR/resolve.sh" >/dev/null 2>&1 || true
+  # Without that, this run would record the wrong numbers as the originals.
+  if ! bash "$SCRIPT_DIR/resolve.sh" >/dev/null 2>&1; then
+    echo "ERROR: an earlier run of this incident could not be undone, so nothing was changed." >&2
+    echo "  See that the cluster answers, then inject again: kubectl -n $NS get deploy $DEPLOY" >&2
+    exit 1
+  fi
   APP_CPU="$(container_cpu | head -1)"
   LIMIT="${APP_CPU##*|}"
   REQUEST="${APP_CPU#*|}"
@@ -89,8 +95,12 @@ case "$REPLICAS" in '' | *[!0-9]* | 0) REPLICAS=1 ;; esac
 render_rule "$SCRIPT_DIR/alerts/rule.yaml" | kubectl apply -n "$MON_NS" -f - >/dev/null 2>&1 ||
   echo "Note: the alert rule could not be installed (a lab without monitoring has none), so this incident does not page. The brief is your alert."
 
-fault_state_save "$FAULT" "autoscaler=$HPA" "min-replicas=$REPLICAS" \
-  "original-request=${REQUEST:-none}" "original-limit=${LIMIT:-none}"
+# record [key=value] - save what resolve.sh puts back, and a value more.
+record() {
+  fault_state_save "$FAULT" "autoscaler=$HPA" "min-replicas=$REPLICAS" \
+    "original-request=${REQUEST:-none}" "original-limit=${LIMIT:-none}" "$@"
+}
+record
 
 echo "Sending more traffic to $NS/$DEPLOY and rolling out its new release..."
 
@@ -140,6 +150,8 @@ if [ "$TARGET" -lt 5 ]; then
   echo "  If it does, inject again with FAULT_RPS set above its default of 120." >&2
   undo
 fi
+# The check asks for an autoscaler that would act on this much.
+record "demand-millicores=$DEMAND" || undo
 
 # Both go in one release. With only the request gone, Kubernetes would fill it
 # in from the limit and the autoscaler would keep working.
