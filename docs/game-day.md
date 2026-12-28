@@ -47,7 +47,7 @@ break: the one `APP_NAME` names in `.env` (`go-api` by default), written
 
 | Docker size | Game day |
 |---|---|
-| 2 CPU / 4 GB | Works for the faults that change config or networking. `oom-kill`, `cpu-throttling` and `noisy-neighbor` start load and leave little headroom |
+| 2 CPU / 4 GB | Works for the faults that change config or networking. `oom-kill`, `cpu-throttling`, `hpa-not-scaling` and `noisy-neighbor` start load and leave little headroom |
 | 4 CPU / 8 GB | Any fault, with room for people to run `kubectl top`, port-forwards and Grafana at once |
 
 [Resources](resources.md) has the details and how to give Docker more. The

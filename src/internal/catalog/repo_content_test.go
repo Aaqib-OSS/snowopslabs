@@ -119,6 +119,7 @@ func TestVerifiedContentSet(t *testing.T) {
 	// here until its review passes.
 	unverifiedIncidents := map[string]bool{
 		"config-change-not-live":      true,
+		"hpa-not-scaling":             true,
 		"namespace-stuck-terminating": true,
 		"node-taint-not-tolerated":    true,
 		"pvc-pending":                 true,

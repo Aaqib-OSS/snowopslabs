@@ -75,6 +75,17 @@ case "$*" in
   *"apply"*"-f -"*) cat >>"$STUB_DIR/applied.yaml" ;;
   *"create configmap"*) echo "kind: ConfigMap" ;;
 
+  # hpa-not-scaling: CPU_SETTINGS are the containers' "<name>|<request>|<limit>"
+  # lines, METRICS_API whether the metrics API is available, HPA_MESSAGE what
+  # the autoscaler's ScalingActive condition says and HPAS_LEFT the "<target>
+  # <name>" lines of the autoscalers resolve finds; DEPLOY_GONE says the
+  # Deployment was deleted
+  *"get deploy cart --ignore-not-found -o name"*) [ -n "${DEPLOY_GONE-}" ] || echo deployment.apps/cart ;;
+  *"get deploy"*'containers[*]}{.name}{"|"}{.resources.requests.cpu}'*) printf '%s\n' "${CPU_SETTINGS-app|50m|200m}" ;;
+  *"get apiservice v1beta1.metrics.k8s.io"*) printf '%s' "${METRICS_API-True}" ;;
+  *"get hpa cart "*"go-template"*) printf '%s' "${HPA_MESSAGE-}" ;;
+  *"get hpa"*'{.spec.scaleTargetRef.name}{" "}'*) printf '%s\n' "${HPAS_LEFT-cart cart}" ;;
+
   # pvc-pending: CLASSES_NOW are the cluster's StorageClasses, CLAIM_CLASS the
   # class of the release's claim ("none" for no such claim), CLAIMS_NOW the
   # claims in the namespace; RELEASE_VOLUMES ("name|claim" lines) and
@@ -421,6 +432,7 @@ liveness-probe-kill|patch deploy cart --type=json
 probe-misconfigured|readinessProbe/httpGet/path
 missing-secret-key|patch secret cart-secret --type=json
 cpu-throttling|set resources deploy/cart --limits=cpu=
+hpa-not-scaling|-n shop patch deploy cart --type=json
 dns-egress-blocked|apply -n shop -f -
 postgres-too-many-clients|set env deploy/cart --from=secret/cart-db
 webhook-cert-expired|-n shop rollout restart deploy/cart
@@ -1883,6 +1895,226 @@ record_rotation() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"No record of the rotated Secret key"* ]] || false
   refute_called kubectl "patch"
+}
+
+# ── hpa-not-scaling ───────────────────────────────────────────────────────────
+
+@test "hpa-not-scaling: inject removes the CPU request and limit in one release and adds the autoscaler after it" {
+  TOP_CPU=40m REPLICAS=2 inject hpa-not-scaling
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  assert_call_count kubectl 1 "patch deploy cart"
+  assert_called kubectl '"op":"remove","path":"/spec/template/spec/containers/0/resources/requests/cpu"},{"op":"remove","path":"/spec/template/spec/containers/0/resources/limits/cpu"'
+  assert_called kubectl "--from-literal=original-request=50m --from-literal=original-limit=200m"
+  assert_called kubectl "--from-literal=min-replicas=2"
+  assert_called kubectl "--from-literal=original-limit=200m --from-literal=demand-millicores=40"
+  [ "$(line_of "demand-millicores=40")" -lt "$(line_of "patch deploy cart")" ]
+  [ "$(line_of "patch deploy cart")" -lt "$(line_of "-n shop apply -f -")" ]
+  grep -q '^kind: HorizontalPodAutoscaler' "$STUB_DIR/applied.yaml"
+  grep -q '^  minReplicas: 2$' "$STUB_DIR/applied.yaml"
+  grep -q '^  maxReplicas: 6$' "$STUB_DIR/applied.yaml"
+}
+
+@test "hpa-not-scaling: inject aims the autoscaler at half of what a pod uses under the load it starts" {
+  # CPU under load | container settings | target
+  while IFS=';' read -r top settings want; do
+    : >"$STUB_DIR/applied.yaml"
+    TOP_CPU="$top" CPU_SETTINGS="$settings" inject hpa-not-scaling
+    [ "$status" -eq 0 ] || { echo "$top: $output"; return 1; }
+    grep -q "averageUtilization: $want\$" "$STUB_DIR/applied.yaml" || { echo "$top $settings"; cat "$STUB_DIR/applied.yaml"; return 1; }
+  done <<'TABLE'
+40m;app|50m|200m;40
+40m;app||200m;10
+190m;app|50m|200m;80
+TABLE
+  assert_called kubectl "create configmap traffic-profile"
+}
+
+@test "hpa-not-scaling: inject removes only the setting the workload has" {
+  CPU_SETTINGS="app|50m|" inject hpa-not-scaling
+  [ "$status" -eq 0 ]
+  assert_called kubectl "resources/requests/cpu"
+  refute_called kubectl "resources/limits/cpu"
+  assert_called kubectl "--from-literal=original-limit=none"
+}
+
+@test "hpa-not-scaling: inject refuses a lab the fault cannot run on, and changes nothing" {
+  # variable=value | what the message says
+  while IFS=';' read -r state want; do
+    reset_calls
+    export "${state?}"
+    inject hpa-not-scaling
+    unset "${state%%=*}"
+    [ "$status" -ne 0 ] || { echo "$state was accepted"; return 1; }
+    [[ "$output" == *"$want"* ]] || { echo "$state: $output"; return 1; }
+    refute_called kubectl "patch deploy"
+    refute_called kubectl "create configmap"
+  done <<'TABLE'
+METRICS_API=False;no working metrics API
+METRICS_API=;no working metrics API
+HPA_TARGET=cart;already has a HorizontalPodAutoscaler
+CPU_SETTINGS=app||;container app of shop/cart sets no CPU request
+CPU_SETTINGS=;deployment shop/cart not found
+TABLE
+  CPU_SETTINGS="$(printf 'app|50m|200m\nproxy||')" inject hpa-not-scaling
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"container proxy of shop/cart sets no CPU request"* ]] || false
+}
+
+@test "hpa-not-scaling: inject undoes itself when the load is too small to scale on" {
+  RECORD_autoscaler="" TOP_CPU=2m inject hpa-not-scaling
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"too little for an autoscaler"* ]] || false
+  refute_called kubectl "patch deploy"
+  assert_called kubectl "delete configmap labfault-hpa-not-scaling"
+}
+
+@test "hpa-not-scaling: inject returns once the autoscaler says the request is missing" {
+  FAULT_WAIT_SECONDS=2 HPA_MESSAGE="failed to get cpu utilization: missing request for cpu in container app of Pod cart-abc" \
+    inject hpa-not-scaling
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "hpa-not-scaling: inject undoes itself when the symptom never shows" {
+  FAULT_WAIT_SECONDS=1 HPA_MESSAGE="the HPA was able to successfully calculate a replica count" inject hpa-not-scaling
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"did not show the symptom"* ]] || false
+  assert_called kubectl "delete configmap labfault-hpa-not-scaling"
+}
+
+@test "hpa-not-scaling: a second inject changes nothing" {
+  RECORD_autoscaler=cart CPU_SETTINGS="app||" inject hpa-not-scaling
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  refute_called kubectl "patch"
+  refute_called kubectl "apply"
+  refute_called kubectl "create configmap"
+}
+
+@test "hpa-not-scaling: inject keeps an earlier run's record when that run cannot be undone" {
+  # The request is there, so the earlier run is half undone. Recording again
+  # would save its numbers as the originals.
+  RECORD_autoscaler=cart RECORD_min_replicas=1 RECORD_original_request=50m RECORD_original_limit=200m \
+    CPU_SETTINGS="app|2|2" CPU_REQUEST=2 CPU_LIMIT=2 FAIL_ON="set resources" inject hpa-not-scaling
+  [ "$status" -ne 0 ] || { echo "injected over the record: $output"; return 1; }
+  [[ "$output" == *"could not be undone"* ]] || { echo "$output"; return 1; }
+  [[ "$output" != *"hpa-not-scaling"* ]] || false
+  refute_called kubectl "create configmap"
+  refute_called kubectl "patch deploy"
+}
+
+@test "hpa-not-scaling: inject says so when its own undo fails" {
+  RECORD_autoscaler="" inject_with_failing_undo
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"The undo did not finish"* ]] || { echo "$output"; return 1; }
+  [[ "$output" != *"hpa-not-scaling"* ]] || false
+}
+
+# A load too small to scale on makes inject run its resolve.sh, which fails here.
+inject_with_failing_undo() {
+  cp -R "$ROOT/incidents" "$BATS_TEST_TMPDIR/incidents"
+  mkdir -p "$BATS_TEST_TMPDIR/src/services"
+  cp -R "$ROOT/src/services/traffic" "$BATS_TEST_TMPDIR/src/services/traffic"
+  printf '#!/usr/bin/env bash\nexit 1\n' >"$BATS_TEST_TMPDIR/incidents/hpa-not-scaling/resolve.sh"
+  TOP_CPU=2m run bash "$BATS_TEST_TMPDIR/incidents/hpa-not-scaling/inject.sh"
+}
+
+@test "hpa-not-scaling: resolve keeps the record and says so when it cannot restore the lab" {
+  export RECORD_autoscaler=cart RECORD_min_replicas=1 RECORD_original_request=50m REPLICAS=3 CPU_REQUEST=2 CPU_LIMIT=2
+  # the call that fails | recorded limit
+  while IFS='|' read -r broken limit; do
+    export RECORD_original_limit="$limit"
+    reset_calls
+    FAIL_ON="$broken" resolve hpa-not-scaling
+    [ "$status" -ne 0 ] || { echo "$broken: reported success: $output"; return 1; }
+    [[ "$output" != *"Resolved."* ]] || { echo "$broken: $output"; return 1; }
+    [[ "$output" == *"labctl incident resolve hpa-not-scaling"* ]] || { echo "$broken: $output"; return 1; }
+    refute_called kubectl "delete configmap labfault-hpa-not-scaling"
+    # The next run still has the record and finishes.
+    resolve hpa-not-scaling
+    [ "$status" -eq 0 ] || { echo "$broken, second run: $output"; return 1; }
+    assert_called kubectl "delete configmap labfault-hpa-not-scaling"
+  done <<'TABLE'
+get deploy cart --ignore-not-found|200m
+set resources deploy/cart|200m
+patch deploy cart|none
+delete hpa cart|200m
+scale deploy/cart|200m
+TABLE
+}
+
+@test "hpa-not-scaling: resolve finishes when the Deployment is gone" {
+  RECORD_autoscaler=cart RECORD_min_replicas=1 RECORD_original_request=50m RECORD_original_limit=200m \
+    DEPLOY_GONE=yes CPU_REQUEST="" CPU_LIMIT="" REPLICAS="" resolve hpa-not-scaling
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  refute_called kubectl "set resources"
+  refute_called kubectl "scale deploy/cart"
+  assert_called kubectl "-n shop delete hpa cart --ignore-not-found"
+  assert_called kubectl "delete configmap labfault-hpa-not-scaling"
+}
+
+@test "hpa-not-scaling: resolve restores each recorded setting while the check fails" {
+  export RECORD_autoscaler=cart RECORD_min_replicas=1
+  # recorded request | recorded limit | request now | limit now | the call ("" for none)
+  while IFS='|' read -r request limit now_request now_limit want; do
+    reset_calls
+    RECORD_original_request="$request" RECORD_original_limit="$limit" CPU_REQUEST="$now_request" CPU_LIMIT="$now_limit" \
+      resolve hpa-not-scaling
+    [ "$status" -eq 0 ] || { echo "$request/$limit: $output"; return 1; }
+    if [ -n "$want" ]; then
+      assert_called kubectl "$want" || { echo "$request/$limit from $now_request/$now_limit"; return 1; }
+    else
+      refute_called kubectl "set resources"
+      refute_called kubectl "patch deploy"
+    fi
+  done <<'TABLE'
+50m|200m|||set resources deploy/cart -c app --limits=cpu=200m --requests=cpu=50m
+50m|none|||set resources deploy/cart -c app --requests=cpu=50m
+50m|200m|2|2|set resources deploy/cart -c app --limits=cpu=200m --requests=cpu=50m
+50m|none|50m|200m|"op":"remove","path":"/spec/template/spec/containers/0/resources/limits/cpu"
+50m|200m|50m|200m|
+TABLE
+}
+
+@test "hpa-not-scaling: resolve removes every autoscaler of the workload, and scales back to the recorded count" {
+  RECORD_autoscaler=cart RECORD_min_replicas=1 REPLICAS=3 HPAS_LEFT="$(printf 'cart cart\ncart by-hand\nother other')" \
+    resolve hpa-not-scaling
+  [ "$status" -eq 0 ]
+  assert_called kubectl "-n shop delete hpa cart --ignore-not-found"
+  assert_called kubectl "-n shop delete hpa by-hand --ignore-not-found"
+  refute_called kubectl "delete hpa other"
+  assert_called kubectl "-n shop scale deploy/cart --replicas=1"
+  assert_called kubectl "delete job traffic-k6"
+}
+
+@test "hpa-not-scaling: resolve keeps the numbers of a fix the check accepts" {
+  cp -R "$ROOT/incidents" "$BATS_TEST_TMPDIR/incidents"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$BATS_TEST_TMPDIR/incidents/hpa-not-scaling/checks/resolved.sh"
+  RECORD_autoscaler=cart RECORD_min_replicas=1 RECORD_original_request=50m RECORD_original_limit=200m \
+    CPU_REQUEST=60m CPU_LIMIT="" run bash "$BATS_TEST_TMPDIR/incidents/hpa-not-scaling/resolve.sh"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already fixed"* ]] || false
+  refute_called kubectl "set resources"
+  assert_called kubectl "-n shop delete hpa cart --ignore-not-found"
+}
+
+@test "hpa-not-scaling: resolve puts the CPU settings back after a fix that needed none of them" {
+  # A CPU target in millicores works without a request. The autoscaler goes with
+  # the drill, so what the fault removed from the workload must come back.
+  cp -R "$ROOT/incidents" "$BATS_TEST_TMPDIR/incidents"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$BATS_TEST_TMPDIR/incidents/hpa-not-scaling/checks/resolved.sh"
+  RECORD_autoscaler=cart RECORD_min_replicas=1 RECORD_original_request=50m RECORD_original_limit=200m \
+    CPU_REQUEST="" CPU_LIMIT="" run bash "$BATS_TEST_TMPDIR/incidents/hpa-not-scaling/resolve.sh"
+  [ "$status" -eq 0 ]
+  assert_called kubectl "set resources deploy/cart -c app --limits=cpu=200m --requests=cpu=50m"
+}
+
+@test "hpa-not-scaling: resolve with no record leaves the workload and its autoscaler alone and says how to go back" {
+  resolve hpa-not-scaling
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"rollout undo deploy/cart"* ]] || false
+  refute_called kubectl "delete hpa"
+  refute_called kubectl "set resources"
+  refute_called kubectl "scale "
 }
 
 # ── cpu-throttling ────────────────────────────────────────────────────────────

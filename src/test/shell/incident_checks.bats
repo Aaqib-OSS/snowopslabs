@@ -951,6 +951,133 @@ STUB
   [[ "$output" == *"deployment shop/cart not found"* ]] || false
 }
 
+# ── hpa-not-scaling ───────────────────────────────────────────────────────────
+
+# HPA is what the check's template prints for the workload's autoscaler:
+# name|min|max|desired|current|ScalingActive|CPU reading|its %|target %|target a pod|last scale.
+# CPU is the container's "<request>|<limit>" and DEMAND what a pod used under the
+# load, in millicores. RECORD is yes, no, or down for a cluster that cannot answer.
+autoscaler_stub() {
+  stub_script kubectl <<'STUB'
+case "$*" in
+  *"get configmap labfault-hpa-not-scaling"*"-o name"*)
+    [ "${RECORD:-yes}" != down ] || exit 1
+    [ "${RECORD:-yes}" = no ] || echo configmap/labfault-hpa-not-scaling
+    ;;
+  *"get configmap labfault-hpa-not-scaling"*"min-replicas}"*) printf '%s' "${ORIGINAL_MIN-1}" ;;
+  *"get configmap labfault-hpa-not-scaling"*"demand-millicores}"*) printf '%s' "${DEMAND-40}" ;;
+  *"get deploy"*"resources.requests.cpu}|"*) printf '%s' "${CPU-50m|200m}" ;;
+  *"get hpa"*) [ "${HPA-}" != down ] || exit 1; [ -z "${HPA-}" ] || printf '%s\n' "$HPA" ;;
+  *"rollout status"*) [ "${ROLLED_OUT:-yes}" = yes ] || exit 1 ;;
+  *"get deploy"*"jsonpath={.spec.replicas}"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    echo "${REPLICAS:-2}"
+    ;;
+  *"get deploy"*"jsonpath={.status.readyReplicas}"*) echo "${READY-${REPLICAS:-2}}" ;;
+  *"get pods"*) echo "cart-abc   false   <none>   0" ;;
+esac
+STUB
+}
+HPA_SOLVED='cart|1|5|2|2|True|20m|40|40||2026-12-27T10:00:00Z'
+HPA_BROKEN='cart|1|5|0|1|False|||40||'
+
+@test "hpa-not-scaling passes when the autoscaler reads CPU and has scaled the workload" {
+  autoscaler_stub
+  HPA="$HPA_SOLVED" check hpa-not-scaling
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "hpa-not-scaling still passes after the load ended and the replicas went back down" {
+  autoscaler_stub
+  REPLICAS=1 HPA='cart|1|5|1|1|True|1m|2|40||2026-12-27T10:00:00Z' check hpa-not-scaling
+  [ "$status" -eq 0 ]
+}
+
+@test "hpa-not-scaling passes a CPU target that needs no request" {
+  autoscaler_stub
+  CPU='|' HPA='cart|1|5|2|2|True|20m|||20m|2026-12-27T10:00:00Z' check hpa-not-scaling
+  [ "$status" -eq 0 ]
+}
+
+@test "hpa-not-scaling passes when a hand scale-up is already the count the autoscaler asks for" {
+  autoscaler_stub
+  HPA='cart|1|5|2|2|True|20m|40|40||' check hpa-not-scaling
+  [ "$status" -eq 0 ]
+}
+
+@test "hpa-not-scaling passes other numbers that leave the load above the target" {
+  autoscaler_stub
+  # request|limit | the autoscaler
+  while IFS=';' read -r cpu hpa; do
+    CPU="$cpu" HPA="$hpa" check hpa-not-scaling
+    [ "$status" -eq 0 ] || { echo "$cpu $hpa: $output"; return 1; }
+  done <<'TABLE'
+80m|200m;cart|1|5|2|2|True|20m|25|40||2026-12-27T10:00:00Z
+200m|;cart|1|5|2|2|True|20m|10|10||2026-12-27T10:00:00Z
+|50m;cart|1|5|2|2|True|20m|40|40||2026-12-27T10:00:00Z
+TABLE
+}
+
+@test "hpa-not-scaling fails while the fault is in: the autoscaler has no reading" {
+  autoscaler_stub
+  REPLICAS=1 HPA="$HPA_BROKEN" check hpa-not-scaling
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cannot work out how many replicas"* ]] || false
+  [[ "$output" == *"labctl incident hint"* ]] || false
+  [[ "$output" != *"request"* ]] || false
+}
+
+@test "hpa-not-scaling fails each wrong fix" {
+  autoscaler_stub
+  # state | replicas | request|limit | the autoscaler | what the message says
+  while IFS=';' read -r why replicas cpu hpa want; do
+    REPLICAS="$replicas" CPU="$cpu" HPA="$hpa" check hpa-not-scaling
+    [ "$status" -ne 0 ] || { echo "$why passed"; return 1; }
+    [[ "$output" == *"$want"* ]] || { echo "$why: $output"; return 1; }
+  done <<'TABLE'
+scaled by hand;4;|;cart|1|5|0|4|False|||40||;cannot work out how many replicas
+autoscaler deleted;1;|;;has no autoscaler any more
+minimum raised;3;|;cart|3|5|3|3|False|||40||2026-12-27T10:00:00Z;had a minimum of 1
+minimum raised, request back;3;50m|200m;cart|3|5|3|3|True|13m|26|40||2026-12-27T10:00:00Z;had a minimum of 1
+maximum lowered, request back;1;50m|200m;cart|1|1|1|1|True|40m|80|40||2026-12-27T10:00:00Z;at most 1 replicas
+scaling on memory instead;2;|;cart|1|5|2|2|True|||||2026-12-27T10:00:00Z;does not read the CPU use
+request too large to act on;1;2|2;cart|1|5|1|1|True|40m|2|40||;aims for 800m of CPU a pod
+request too large, a hand scale-up taken back;1;2|2;cart|1|5|1|1|True|40m|2|40||2026-12-27T10:00:00Z;aims for 800m of CPU a pod
+request twice what it was, a hand scale-up taken back;1;100m|200m;cart|1|5|1|1|True|40m|40|40||2026-12-27T10:00:00Z;aims for 40m of CPU a pod
+no request and too large a limit;1;|2;cart|1|5|1|1|True|40m|2|40||2026-12-27T10:00:00Z;aims for 800m of CPU a pod
+target raised, a hand scale-up taken back;1;50m|200m;cart|1|5|1|1|True|40m|80|90||2026-12-27T10:00:00Z;aims for 45m of CPU a pod
+target in millicores too high, a hand scale-up taken back;1;|;cart|1|5|1|1|True|40m|||1|2026-12-27T10:00:00Z;aims for 1000m of CPU a pod
+scaled by hand past what the load needs;4;50m|200m;cart|1|5|4|4|True|2m|4|40||;has not scaled it
+scaled to zero;0;|;cart|1|5|0|0|False|||40||;scaled to 0 replicas
+TABLE
+}
+
+@test "hpa-not-scaling fails while the new pods are not ready" {
+  autoscaler_stub
+  ROLLED_OUT=no READY=1 HPA="$HPA_SOLVED" check hpa-not-scaling
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"rollout of shop/cart has not completed"* ]] || false
+}
+
+@test "hpa-not-scaling fails with a reason when the workload is gone or the cluster cannot answer" {
+  autoscaler_stub
+  DEPLOY_EXISTS=no HPA="$HPA_SOLVED" check hpa-not-scaling
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"deployment shop/cart not found"* ]] || false
+  RECORD=down HPA="$HPA_SOLVED" check hpa-not-scaling
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Is the cluster reachable?"* ]] || false
+  HPA=down check hpa-not-scaling
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"could not read the autoscalers"* ]] || false
+}
+
+@test "hpa-not-scaling passes a healthy lab with no record" {
+  autoscaler_stub
+  RECORD=no HPA="" check hpa-not-scaling
+  [ "$status" -eq 0 ]
+}
+
 # ── dns-egress-blocked ────────────────────────────────────────────────────────
 
 # POLICIES is "<name>|<policyTypes>|<egress rules>" per policy; UPSTREAM the

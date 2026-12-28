@@ -336,7 +336,8 @@ run it for a new fault, and after a change to `platform/_rbac/participant.yaml`.
 each. `src/test/cluster/items.sh` lists them, each on kind unless its
 `runtimes` leave kind out, with the workers its `requirements.agents` asks for and, when it needs
 `network/cilium`, on a cluster built with Cilium. A scenario that needs another
-`CNI_PROVIDER` names it in `test/cni`.
+`CNI_PROVIDER` names it in `test/cni`, and a fault that needs a runtime other
+than kind names it in `test/runtime`.
 
 Every scenario and fault has a `test/solve.sh`. A solve does the learner's
 work with the tools the learner uses, sourcing

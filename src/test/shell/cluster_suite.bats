@@ -311,6 +311,7 @@ liveness-probe-kill|-n go-api patch deploy go-api --type=json
 liveness-checks-dependency|-n go-api patch deploy go-api --type=json
 missing-secret-key|-n go-api patch deploy go-api --type=strategic
 cpu-throttling|-n go-api set resources deploy/go-api --requests=cpu=50m --limits=cpu=200m
+hpa-not-scaling|-n go-api set resources deploy/go-api --requests=cpu=50m --limits=cpu=200m
 dns-egress-blocked|-n go-api patch networkpolicy default-deny-egress --type=json
 dns-search-list-overridden|-n go-api patch deploy/go-api --type=json
 postgres-too-many-clients|-n go-api set env deploy/go-api DB_POOL_SIZE=
@@ -450,21 +451,23 @@ STUB
   printf 'name: no-plugin\n' >"$items/scenarios/no-plugin/scenario.yaml"
   printf 'none\n' >"$items/scenarios/no-plugin/test/cni"
   printf 'name: no-solve\n' >"$items/scenarios/no-solve/scenario.yaml"
-  mkdir -p "$items/incidents/a-fault/test"
-  for f in scenarios/plain scenarios/k3d-only scenarios/two-workers scenarios/on-cilium scenarios/no-plugin incidents/a-fault; do
+  mkdir -p "$items/incidents/a-fault/test" "$items/incidents/k3d-fault/test"
+  printf 'k3d\n' >"$items/incidents/k3d-fault/test/runtime"
+  for f in scenarios/plain scenarios/k3d-only scenarios/two-workers scenarios/on-cilium scenarios/no-plugin incidents/a-fault incidents/k3d-fault; do
     printf '#!/bin/sh\n' >"$items/$f/test/solve.sh"
     chmod +x "$items/$f/test/solve.sh"
   done
 
   run "$ROOT/src/test/cluster/items.sh" "$items"
   [ "$status" -eq 0 ]
-  [ "${#lines[@]}" -eq 6 ]
+  [ "${#lines[@]}" -eq 7 ]
   [[ "$output" == *'{"kind":"scenario","name":"plain","profile":"kind","agents":1,"cni":""}'* ]] || false
   [[ "$output" == *'{"kind":"scenario","name":"k3d-only","profile":"k3d","agents":2,"cni":""}'* ]] || false
   [[ "$output" == *'{"kind":"scenario","name":"two-workers","profile":"kind","agents":2,"cni":""}'* ]] || false
   [[ "$output" == *'{"kind":"scenario","name":"on-cilium","profile":"kind","agents":1,"cni":"cilium"}'* ]] || false
   [[ "$output" == *'{"kind":"scenario","name":"no-plugin","profile":"kind","agents":1,"cni":"none"}'* ]] || false
   [[ "$output" == *'{"kind":"incident","name":"a-fault","profile":"kind","agents":1,"cni":""}'* ]] || false
+  [[ "$output" == *'{"kind":"incident","name":"k3d-fault","profile":"k3d","agents":1,"cni":""}'* ]] || false
   [[ "$output" != *no-solve* ]] || false
 }
 

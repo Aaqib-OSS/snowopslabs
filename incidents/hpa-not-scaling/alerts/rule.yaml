@@ -1,0 +1,23 @@
+# Applied by inject.sh into the monitoring namespace; the `release:
+# prometheus` label is required by kube-prometheus-stack's rule selector,
+# and the `labfault` alert label routes it to the pager.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: labfault-hpa-not-scaling
+  labels:
+    release: prometheus
+    labfault: "true"
+spec:
+  groups:
+    - name: labfault-hpa-not-scaling
+      rules:
+        - alert: LabFaultAutoscalerInactive
+          expr: max(kube_horizontalpodautoscaler_status_condition{namespace="${TARGET_NAMESPACE}", horizontalpodautoscaler="${TARGET_WORKLOAD}", condition="ScalingActive", status="false"}) > 0
+          for: 1m
+          labels:
+            labfault: "true"
+            severity: warning
+          annotations:
+            summary: "The autoscaler of ${TARGET_WORKLOAD} is not scaling it"
+            description: "The HorizontalPodAutoscaler ${TARGET_WORKLOAD} in namespace ${TARGET_NAMESPACE} has reported ScalingActive=False for over a minute, so the replica count will not follow the load. Its status conditions say why."

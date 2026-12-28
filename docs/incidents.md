@@ -69,6 +69,7 @@ you want it.
 |---|---|---|
 | `oom-kill` | high | The app came up clean, served for a minute, then the restart count started climbing. Nothing was deployed. |
 | `cpu-throttling` | medium | p99 latency is in seconds while the median looks fine. No restarts, no errors, and the node is nearly idle. |
+| `hpa-not-scaling` | medium | Traffic has gone up and the app still runs the pods it started with. Its autoscaler has the right target and limits, every pod is Ready and the nodes have room. |
 | `pending-unschedulable` | medium | The app was scaled to 4 for a launch and READY has said 3/4 ever since, on mostly idle nodes. |
 | `node-taint-not-tolerated` | medium | A node was reserved for the app and today's release moves it there. The new pod is Pending while the reserved node has plenty of room. |
 | `noisy-neighbor` | low | The node the app runs on is out of CPU. Nothing you deployed changed, and the other nodes are idle. |

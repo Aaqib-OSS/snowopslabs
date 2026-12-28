@@ -59,6 +59,7 @@ var shippedFaults = []string{
 	"envoy-upstream-reset",
 	"exec-format-error",
 	"helm-release-stuck",
+	"hpa-not-scaling",
 	"liveness-checks-dependency",
 	"liveness-probe-kill",
 	"missing-secret-key",
@@ -149,6 +150,11 @@ case "$*" in
   # pvc-pending needs a StorageClass the fix can use, and
   # node-taint-not-tolerated a node to reserve and one to leave alone.
   *"get storageclass"*) printf 'storageclass.storage.k8s.io/local-path\n' ;;
+  # hpa-not-scaling needs a CPU request to remove, the metrics API and an app
+  # that uses enough CPU to scale on.
+  *"get deploy"*'{range .spec.template.spec.containers[*]}{.name}{"|"}{.resources.requests.cpu}'*) printf 'app|50m|200m\n' ;;
+  *"get apiservice v1beta1.metrics.k8s.io"*) printf 'True' ;;
+  *"top pod"*) printf 'app-pod 40m 20Mi\n' ;;
   *"get nodes"*"unschedulable"*) printf 'node-1|True||true|\nnode-2|True|||\n' ;;
 esac
 exit 0
