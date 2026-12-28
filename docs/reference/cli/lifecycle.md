@@ -80,7 +80,7 @@ the command that replaces them. See [RFC 0004](../../rfcs/0004-one-lifecycle.md)
 | `labctl lab up`, `labctl runtime up` | `labctl start` |
 | `labctl lab down`, `labctl runtime down` | `labctl teardown` |
 | `labctl lab reset` | `labctl reset` |
-| `labctl check tools`, `check cluster`, `check ingress` | `labctl doctor` |
+| `labctl check tools`, `labctl check cluster`, `labctl check ingress` | `labctl doctor` |
 
 ### `get`
 
@@ -232,7 +232,8 @@ When the lab has a cluster, `doctor` also says whether it answers and whether
 its ingress controller runs, as `Cluster:` and `Ingress:` lines. A cluster that
 is not running is a note with `labctl start`, not a problem. A missing or old
 tool is a problem, and `doctor` ends with `labctl setup-tools`, the command that
-installs it. These are the checks `labctl check cluster` and `check ingress` ran.
+installs it. These are the checks `labctl check cluster` and
+`labctl check ingress` ran.
 
 `doctor` also prints one `Usage:` line saying whether
 [usage counts](../usage-counts.md) are on.
@@ -288,8 +289,8 @@ Docker on Linux and WSL:
 ### `labctl check`
 
 Replaced by [`labctl doctor`](#labctl-doctor), which runs the same probes as
-part of its report. `check tools`, `check cluster` and `check ingress` still
-work for one release and print that notice.
+part of its report. `labctl check tools`, `labctl check cluster` and
+`labctl check ingress` still work for one release and print that notice.
 
 ### `labctl hosts`
 
@@ -315,6 +316,8 @@ labctl hosts remove   # remove it
 
 Run it without `sudo`. It reads the cluster as you, then elevates only to write
 the file; under `sudo` kubectl reads root's kubeconfig and finds no cluster.
+The hidden `--resolved-hosts` flag carries the collected hostnames through that
+sudo handoff. The CLI sets this flag automatically.
 
 The block lists three sources, sorted:
 

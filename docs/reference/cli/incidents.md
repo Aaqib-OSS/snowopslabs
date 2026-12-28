@@ -153,9 +153,9 @@ With no subcommand, lists the latest results of every kind (the same records
 `results export` writes) as a table: when it started, kind, name, time taken,
 hints used, score and outcome. It shows 20, and says how many older ones it left
 out. `--all` lists every one, and `--kind` keeps one kind. An empty history
-says how to get a first result. `incident history` (which adds severity and
-time to first check) and `challenge history` still work, are left out of the
-help, and point here.
+says how to get a first result. `labctl incident history` (which adds severity
+and time to first check) and `labctl challenge history` still work, are left
+out of the help, and point here.
 
 ### `labctl results export`
 

@@ -140,9 +140,10 @@ These hold everywhere. Breaking one is a review rejection, not a discussion.
    reference, install guides, troubleshooting, runbooks. New or changed text
    follows [WRITING](WRITING.md).
 3. A notable decision gets an ADR under `docs/adr/`.
-4. `make docs-check` passes. It checks that relative links resolve and that no
-   tracked file has an em dash or a listed padding phrase. It cannot tell whether a doc is still
-   true, so step 2 is on you.
+4. `make docs-check` passes. It checks that relative links resolve, that no
+   tracked file has an em dash or a listed padding phrase, and that the CLI
+   reference mentions every command and flag in the Cobra tree. It cannot tell
+   whether a description is still true, so step 2 is on you.
 5. If you move, rename, split or delete a doc under `docs/` or `README.md`, say
    so in the pull request description, because the website links to docs by
    path.

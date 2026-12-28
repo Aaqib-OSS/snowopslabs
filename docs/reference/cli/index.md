@@ -59,7 +59,7 @@ the command to use ([the table](lifecycle.md#commands-replaced-by-start-teardown
 | [Learning & challenges](learning.md) | `path` `challenge` |
 | [Server, metrics & auth](server.md) | `ui` `users` |
 | [AI assistant](mcp.md) | `mcp` |
-| [Usage counts](../usage-counts.md) | `usage` |
+| [Usage counts](../usage-counts.md) | `labctl usage on`, `labctl usage off`, `labctl usage status`, `labctl usage show` |
 
 ## Install
 
