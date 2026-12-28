@@ -22,6 +22,9 @@ func TestCLIReferenceDocumentsCommandsAndFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Include Cobra's built-ins even when no other test has run the CLI yet.
+	rootCmd.InitDefaultHelpCmd()
+	rootCmd.InitDefaultCompletionCmd()
 	if missing := missingCLIReference(rootCmd, docs, t.Logf); len(missing) > 0 {
 		t.Fatalf("CLI reference is missing commands or flags:\n  %s", strings.Join(missing, "\n  "))
 	}

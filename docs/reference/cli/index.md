@@ -114,6 +114,8 @@ no commit to compare, `labctl` prints one warning on stderr and carries on. Run
 ## Shell completion
 
 `labctl` can generate shell tab-completion for zsh, bash, fish, and PowerShell.
+Add `--no-descriptions` to the generation command to omit descriptions from
+the suggestions. For example, run `labctl completion zsh --no-descriptions`.
 
 It completes commands and flags, and the names in your lab: scenarios after
 `labctl scenario up`, incidents after `labctl incident inject`, challenges after
