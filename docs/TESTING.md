@@ -447,7 +447,10 @@ Every gate fails the build.
 | Licence | dependency licence scan |
 | Formatting | `gofmt -l` must be empty |
 | Content | `labctl validate` over every scenario, incident, path and challenge |
-| Docs | `make docs-check` |
+| Docs | `make docs-check`, including the CLI reference |
+
+The CLI check fails when the reference omits a command or flag from the Cobra
+tree.
 
 ## Make targets
 

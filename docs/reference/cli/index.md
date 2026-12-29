@@ -59,7 +59,7 @@ the command to use ([the table](lifecycle.md#commands-replaced-by-start-teardown
 | [Learning & challenges](learning.md) | `path` `challenge` |
 | [Server, metrics & auth](server.md) | `ui` `users` |
 | [AI assistant](mcp.md) | `mcp` |
-| [Usage counts](../usage-counts.md) | `usage` |
+| [Usage counts](../usage-counts.md) | `labctl usage on`, `labctl usage off`, `labctl usage status`, `labctl usage show` |
 
 ## Install
 
@@ -114,6 +114,8 @@ no commit to compare, `labctl` prints one warning on stderr and carries on. Run
 ## Shell completion
 
 `labctl` can generate shell tab-completion for zsh, bash, fish, and PowerShell.
+Add `--no-descriptions` to the generation command to omit descriptions from
+the suggestions. For example, run `labctl completion zsh --no-descriptions`.
 
 It completes commands and flags, and the names in your lab: scenarios after
 `labctl scenario up`, incidents after `labctl incident inject`, challenges after
