@@ -2994,6 +2994,115 @@ STUB
   [[ "$status" -ne 0 && "$output" == *"could not list the pods"* ]] || false
 }
 
+# ── volume-permission-denied ──────────────────────────────────────────────────
+
+# The release as a lab leaves it: ARCHIVER is the archiver's "<name>|<privileged>",
+# ARCHIVE_MOUNTS its "name|path" lines, CLAIM the claim behind the volume and
+# SEEN what a command in the container prints: its user, whether the restored
+# file is there and whether a write worked. ROLLOUT=stuck is a rollout that does
+# not finish.
+archive_stub() {
+  export RECORD="writer=archiver
+mount-dir=/var/lib/archive
+keep-file=archive-0001.log
+replicas=2"
+  { record_arm; cat <<'STUB'; } | stub_script kubectl
+case "$*" in
+  *"get deploy"*"jsonpath={.spec.replicas}"*)
+    [ "${DEPLOY_EXISTS:-yes}" = yes ] || exit 1
+    echo "${REPLICAS:-2}"
+    ;;
+  *"get deploy"*"readyReplicas"*) echo "${REPLICAS:-2}" ;;
+  *"get deploy"*"go-template"*) printf 'app.kubernetes.io/name=cart,' ;;
+  *"get deploy"*'containers[?(@.name=="archiver")]}'*"privileged"*)
+    [ "${READ_FAIL-}" != yes ] || exit 1
+    printf '%s' "${ARCHIVER-archiver|}"
+    ;;
+  *"get deploy"*'containers[?(@.name=="archiver")].volumeMounts[*]'*) printf '%s\n' "${ARCHIVE_MOUNTS-archive|/var/lib/archive}" ;;
+  *"get deploy"*'volumes[?(@.name=="'*"claimName"*) printf '%s' "${CLAIM-cart-archive}" ;;
+  *"get pods"*"status.phase=Running"*) printf '%s\n' "${POD-cart-abc}" ;;
+  *"get pods"*) echo "cart-abc   false   <none>   0" ;;
+  *"exec cart-abc -c archiver -- sh -c"*"sh /var/lib/archive archive-0001.log") printf '%s\n' ${SEEN-uid=10001 kept written} ;;
+  *"rollout status"*) [ "${ROLLOUT-}" != stuck ] || exit 1 ;;
+esac
+STUB
+}
+
+@test "volume-permission-denied passes when the archiver writes to its claim as its own user" {
+  archive_stub
+  check volume-permission-denied
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"archiver writes to the claim cart-archive"* ]] || false
+}
+
+@test "volume-permission-denied passes with a volume of another name and a path with a slash at the end" {
+  archive_stub
+  ARCHIVE_MOUNTS="$(printf 'tmp|/tmp\ndata|/var/lib/archive/')" SEEN="uid=2000 kept written" check volume-permission-denied
+  [ "$status" -eq 0 ]
+}
+
+@test "volume-permission-denied fails while the fault is in, without naming the cause" {
+  archive_stub
+  ROLLOUT=stuck SEEN="uid=10001 kept" check volume-permission-denied
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"rollout of shop/cart has not completed"* ]] || false
+  [[ "$output" != *[Pp]ermission* && "$output" != *root* && "$output" != *[Gg]roup* ]] || false
+}
+
+@test "volume-permission-denied fails when the pods are Ready and the archiver still cannot write" {
+  archive_stub
+  SEEN="uid=10001 kept" check volume-permission-denied
+  [[ "$status" -ne 0 && "$output" == *"cannot write to /var/lib/archive"* ]] || false
+}
+
+@test "volume-permission-denied fails each wrong fix" {
+  archive_stub
+  SEEN="uid=0 kept written" check volume-permission-denied
+  [[ "$status" -ne 0 && "$output" == *"now runs as root"* ]] || false
+  ARCHIVER="archiver|true" check volume-permission-denied
+  [[ "$status" -ne 0 && "$output" == *"is privileged"* ]] || false
+  CLAIM="" check volume-permission-denied
+  [[ "$status" -ne 0 && "$output" == *"not a PersistentVolumeClaim"* ]] || false
+  SEEN="uid=10001 written" check volume-permission-denied
+  [[ "$status" -ne 0 && "$output" == *"archive-0001.log is gone"* ]] || false
+  ARCHIVE_MOUNTS="tmp|/tmp" check volume-permission-denied
+  [[ "$status" -ne 0 && "$output" == *"nothing is mounted at /var/lib/archive"* ]] || false
+  ARCHIVER="" check volume-permission-denied
+  [[ "$status" -ne 0 && "$output" == *"without the container archiver"* ]] || false
+}
+
+@test "volume-permission-denied fails when the app is scaled down" {
+  archive_stub
+  REPLICAS=0 check volume-permission-denied
+  [[ "$status" -ne 0 && "$output" == *"scaled to 0 replicas"* ]] || false
+  REPLICAS=1 check volume-permission-denied
+  [[ "$status" -ne 0 && "$output" == *"below the 2 it ran with"* ]] || false
+}
+
+@test "volume-permission-denied passes a healthy lab with no record, and fails an unhealthy one" {
+  archive_stub
+  NO_RECORD=yes ARCHIVER="" check volume-permission-denied
+  [ "$status" -eq 0 ]
+  NO_RECORD=yes ROLLOUT=stuck check volume-permission-denied
+  [ "$status" -ne 0 ]
+}
+
+@test "volume-permission-denied fails with a reason when the workload is gone or the cluster cannot answer" {
+  archive_stub
+  DEPLOY_EXISTS=no check volume-permission-denied
+  [[ "$status" -ne 0 && "$output" == *"not found"* ]] || false
+  RECORD_FAIL=yes check volume-permission-denied
+  [[ "$status" -ne 0 && "$output" == *"could not read the state"* ]] || false
+  RECORD="replicas=2" check volume-permission-denied
+  [[ "$status" -ne 0 && "$output" == *"could not read the state"* ]] || false
+  READ_FAIL=yes check volume-permission-denied
+  [[ "$status" -ne 0 && "$output" == *"could not read deployment shop/cart"* ]] || false
+  POD=" " check volume-permission-denied
+  [[ "$status" -ne 0 && "$output" == *"no pod of shop/cart is running"* ]] || false
+  SEEN="" check volume-permission-denied
+  [[ "$status" -ne 0 && "$output" == *"could not run a command"* ]] || false
+}
+
 # ── config-change-not-live ────────────────────────────────────────────────────
 
 # REF is the ConfigMap key the Deployment reads the address from, TYPED a value
@@ -3101,7 +3210,7 @@ MOVED_FROM=http://pricing.shop.svc.cluster.local:8080/
 }
 
 @test "a fix passes when the app's autoscaler lowered the replicas, and a scale-down below its minimum fails" {
-  for fault in pvc-pending:pvc_stub config-change-not-live:move_stub node-taint-not-tolerated:taint_stub; do
+  for fault in pvc-pending:pvc_stub volume-permission-denied:archive_stub config-change-not-live:move_stub node-taint-not-tolerated:taint_stub; do
     "${fault#*:}"
     export RECORD="${RECORD%replicas=2}replicas=5"
     AUTOSCALERS="$(printf 'other=1\ncart=2')" check "${fault%:*}"

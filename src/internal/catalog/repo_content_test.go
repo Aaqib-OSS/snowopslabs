@@ -124,6 +124,7 @@ func TestVerifiedContentSet(t *testing.T) {
 		"node-taint-not-tolerated":    true,
 		"pvc-pending":                 true,
 		"stray-pod-behind-service":    true,
+		"volume-permission-denied":    true,
 		"webhook-cert-expired":        true,
 	}
 	verifiedIncidents := 0

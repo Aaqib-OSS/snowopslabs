@@ -68,6 +68,8 @@ fi
 healthy_selector='{"app.kubernetes.io/name":"cart","tier":"web"}'
 healthy_probe='{"httpGet":{"path":"/health","port":"http"}}'
 healthy_readiness_probe='{"httpGet":{"path":"/ready","port":"http"}}'
+healthy_security='{"fsGroup":65534,"runAsUser":65534}'
+healthy_strategy='{"type":"RollingUpdate"}'
 healthy_refs="$(printf 'PORT||\nAPI_TOKEN|cart-secret|api-token')"
 mesh_ports='[{"name":"http","port":80,"protocol":"TCP","targetPort":8080}]'
 case "$*" in
@@ -85,6 +87,21 @@ case "$*" in
   *"get apiservice v1beta1.metrics.k8s.io"*) printf '%s' "${METRICS_API-True}" ;;
   *"get hpa cart "*"go-template"*) printf '%s' "${HPA_MESSAGE-}" ;;
   *"get hpa"*'{.spec.scaleTargetRef.name}{" "}'*) printf '%s\n' "${HPAS_LEFT-cart cart}" ;;
+
+  # volume-permission-denied: DEFAULT_CLASS says a StorageClass is the default;
+  # POD_VOLUMES, POD_CONTAINERS and POD_INITS are the names in the pod,
+  # POD_SECURITY and STRATEGY_NOW the Deployment's own, POD_PARTS the lines
+  # resolve reads the pod's shape from, ARCHIVE_STATE the release's "<fsGroup>|
+  # <user>|<claim>|<init containers>" and ARCHIVER_LOG what its container logs
+  *"get storageclass"*"is-default-class"*) printf '%s\n' "${DEFAULT_CLASS-true}" ;;
+  *"get deploy"*'securityContext.fsGroup}{"|"}'*) printf '%s' "${ARCHIVE_STATE-}" ;;
+  *"get deploy"*"jsonpath={.spec.template.spec.volumes[*].name}"*) printf '%s' "${POD_VOLUMES-tmp}" ;;
+  *"get deploy"*"jsonpath={.spec.template.spec.containers[*].name}"*) printf '%s' "${POD_CONTAINERS-cart}" ;;
+  *"get deploy"*"jsonpath={.spec.template.spec.initContainers[*].name}"*) printf '%s' "${POD_INITS-}" ;;
+  *"get deploy"*"jsonpath={.spec.template.spec.securityContext}"*) printf '%s' "${POD_SECURITY-$healthy_security}" ;;
+  *"get deploy"*"jsonpath={.spec.strategy}"*) printf '%s' "${STRATEGY_NOW-$healthy_strategy}" ;;
+  *"get deploy"*"go-template={{with .spec.template.spec}}"*) printf '%s\n' "${POD_PARTS-}" ;;
+  *"logs deploy/cart -c archiver"*) printf '%s\n' "${ARCHIVER_LOG-}" ;;
 
   # pvc-pending: CLASSES_NOW are the cluster's StorageClasses, CLAIM_CLASS the
   # class of the release's claim ("none" for no such claim), CLAIMS_NOW the
@@ -447,6 +464,7 @@ stale-upstream-ip|-n shop apply -f -
 configmap-mount-shadows-dir|-n shop patch deploy cart --type=strategic
 dns-search-list-overridden|/spec/template/spec/dnsPolicy
 pvc-pending|-n shop patch deploy cart --type=strategic
+volume-permission-denied|-n shop patch deploy cart --type=strategic
 config-change-not-live|-n shop patch configmap cart-settings --type=merge
 namespace-stuck-terminating|delete namespace preview-142 --wait=false
 node-taint-not-tolerated|taint node node-2 dedicated=cart:NoSchedule
@@ -4051,6 +4069,177 @@ pvc_record() {
   refute_called kubectl "delete storageclass"
 }
 
+# ── volume-permission-denied ──────────────────────────────────────────────────
+
+@test "volume-permission-denied: inject restores the archive as root before the release goes out" {
+  inject volume-permission-denied
+  [ "$status" -eq 0 ]
+  grep -q '^  name: cart-archive$' "$STUB_DIR/applied.yaml"
+  grep -q '^    volumeType: local$' "$STUB_DIR/applied.yaml"
+  grep -q '^  name: cart-archive-restore$' "$STUB_DIR/applied.yaml"
+  grep -q 'chown -R 0:0 "/var/lib/archive"' "$STUB_DIR/applied.yaml"
+  [ "$(line_of 'wait --for=jsonpath={.status.phase}=Succeeded pod/cart-archive-restore')" -lt "$(line_of 'patch deploy cart --type=strategic')" ]
+  assert_called kubectl "-n shop delete pod cart-archive-restore"
+}
+
+@test "volume-permission-denied: the release takes the fsGroup out and writes as a user that is not root" {
+  inject volume-permission-denied
+  [ "$status" -eq 0 ]
+  for part in 'fsGroup: null' 'type: Recreate' 'runAsNonRoot: true' 'runAsUser: 10001' \
+    'mountPath: /var/lib/archive' 'claimName: cart-archive' '- name: archiver'; do
+    grep -qF -- "$part" "$STUB_LOG" || { echo "missing: $part"; return 1; }
+  done
+  ! grep -F '${' "$STUB_LOG" || { echo "a placeholder was left"; return 1; }
+}
+
+@test "volume-permission-denied: inject records what the app had before" {
+  CLAIMS_NOW="cart-data" POD_VOLUMES="tmp data" POD_CONTAINERS="cart proxy" POD_INITS="setup" inject volume-permission-denied
+  [ "$status" -eq 0 ]
+  for kv in claims-before=cart-data "volumes-before=tmp data" "containers-before=cart proxy" inits-before=setup \
+    'original-security={"fsGroup":65534,"runAsUser":65534}' 'original-strategy={"type":"RollingUpdate"}'; do
+    assert_called kubectl "--from-literal=$kv" || { echo "$kv"; return 1; }
+  done
+}
+
+@test "volume-permission-denied: a second inject changes nothing" {
+  RECORD_claim=cart-archive RECORD_inits_before=none ARCHIVE_STATE="|10001|cart-archive|" inject volume-permission-denied
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already injected"* ]] || false
+  RECORD_claim=cart-archive RECORD_inits_before=setup ARCHIVE_STATE="|10001|cart-archive|setup" inject volume-permission-denied
+  [[ "$status" -eq 0 && "$output" == *"already injected"* ]] || false
+  refute_called kubectl "patch"
+  refute_called kubectl "delete"
+}
+
+@test "volume-permission-denied: inject after a hand fix puts the lab back first" {
+  archive_record
+  for state in "10001|10001|cart-archive|" "|0|cart-archive|" "|10001|cart-archive|archive-owner" "|||"; do
+    reset_calls
+    ARCHIVE_STATE="$state" inject volume-permission-denied
+    [ "$status" -eq 0 ] || { echo "$state: $output"; return 1; }
+    [ "$(line_of 'delete pvc cart-archive')" -lt "$(line_of 'patch deploy cart --type=strategic')" ] || { echo "$state"; return 1; }
+  done
+}
+
+@test "volume-permission-denied: inject stops when an earlier run cannot be undone" {
+  archive_record
+  ARCHIVE_STATE="10001|10001|cart-archive|" FAIL_ON="delete pvc cart-archive" inject volume-permission-denied
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"could not be undone"* ]] || false
+  refute_called kubectl "create configmap"
+  refute_called kubectl "patch deploy cart --type=strategic"
+}
+
+@test "volume-permission-denied: inject changes nothing when a name is taken or the lab cannot be read" {
+  CLAIMS_NOW="cart-archive" inject volume-permission-denied
+  [[ "$status" -ne 0 && "$output" == *"already has a claim named cart-archive"* ]] || false
+  POD_VOLUMES="tmp archive" inject volume-permission-denied
+  [[ "$status" -ne 0 && "$output" == *"already has"* ]] || false
+  POD_CONTAINERS="cart archiver" inject volume-permission-denied
+  [[ "$status" -ne 0 && "$output" == *"already has"* ]] || false
+  CLAIMS_NOW=unknown inject volume-permission-denied
+  [[ "$status" -ne 0 && "$output" == *"could not read"* ]] || false
+  DEFAULT_CLASS="" inject volume-permission-denied
+  [[ "$status" -ne 0 && "$output" == *"no default StorageClass"* ]] || false
+  refute_called kubectl "patch"
+  refute_called kubectl "create configmap"
+}
+
+@test "volume-permission-denied: inject undoes itself when the restore or the symptom does not come" {
+  FAIL_ON="pod/cart-archive-restore" inject volume-permission-denied
+  [[ "$status" -ne 0 && "$output" == *"could not be restored"* ]] || false
+  refute_called kubectl "patch deploy cart --type=strategic"
+  assert_called kubectl "-n kube-system delete configmap labfault-volume-permission-denied"
+  reset_calls
+  stub_command sleep
+  FAULT_WAIT_SECONDS=1 inject volume-permission-denied
+  [[ "$status" -ne 0 && "$output" == *"did not show the symptom"* ]] || false
+  assert_called kubectl "-n kube-system delete configmap labfault-volume-permission-denied"
+  ARCHIVER_LOG="sh: can't create /var/lib/archive/last-write: Permission denied" FAULT_WAIT_SECONDS=1 inject volume-permission-denied
+  [ "$status" -eq 0 ]
+}
+
+archive_record() {
+  export RECORD_claim=cart-archive RECORD_containers_before=cart RECORD_volumes_before=tmp RECORD_inits_before=none
+  export RECORD_claims_before=none RECORD_replicas=1
+  export RECORD_original_security='{"fsGroup":65534,"runAsUser":65534}' RECORD_original_strategy='{"type":"RollingUpdate"}'
+}
+
+@test "volume-permission-denied: resolve takes the release off and restores the security context and strategy" {
+  archive_record
+  POD_PARTS="$(printf 'containers|0|cart\nmounts|containers|0|0|tmp\ncontainers|1|archiver\nmounts|containers|1|0|archive\nvolumes|0|tmp|\nvolumes|1|archive|cart-archive')" \
+    POD_SECURITY='{"runAsUser":65534}' STRATEGY_NOW='{"type":"Recreate"}' resolve volume-permission-denied
+  [ "$status" -eq 0 ]
+  calls_for kubectl | grep -qF -- '-n shop patch deploy cart --type=json -p [{"op":"remove","path":"/spec/template/spec/containers/1"},{"op":"remove","path":"/spec/template/spec/volumes/1"},{"op":"add","path":"/spec/template/spec/securityContext","value":{"fsGroup":65534,"runAsUser":65534}},{"op":"add","path":"/spec/strategy","value":{"type":"RollingUpdate"}}]'
+  assert_called kubectl "-n shop delete pvc cart-archive --ignore-not-found"
+}
+
+@test "volume-permission-denied: resolve follows a hand fix that added an init container, a mount and a claim" {
+  archive_record
+  export RECORD_inits_before=setup
+  POD_PARTS="$(printf 'containers|0|archiver\nmounts|containers|0|0|data\ncontainers|1|cart\nmounts|containers|1|0|data\nmounts|containers|1|1|tmp\nmounts|containers|1|2|data\ninitContainers|0|setup\nmounts|initContainers|0|0|data\ninitContainers|1|archive-owner\nmounts|initContainers|1|0|data\nvolumes|0|data|cart-data2\nvolumes|1|tmp|')" \
+    resolve volume-permission-denied
+  [ "$status" -eq 0 ]
+  calls_for kubectl | grep -qF -- '[{"op":"remove","path":"/spec/template/spec/initContainers/0/volumeMounts/0"},{"op":"remove","path":"/spec/template/spec/containers/1/volumeMounts/2"},{"op":"remove","path":"/spec/template/spec/containers/1/volumeMounts/0"},{"op":"remove","path":"/spec/template/spec/containers/0"},{"op":"remove","path":"/spec/template/spec/initContainers/1"},{"op":"remove","path":"/spec/template/spec/volumes/0"}]'
+  assert_called kubectl "-n shop delete pvc cart-data2 --ignore-not-found"
+  assert_called kubectl "-n shop delete pvc cart-archive --ignore-not-found"
+  assert_called kubectl "-n shop wait --for=delete pvc/cart-data2"
+  assert_called kubectl "-n shop wait --for=delete pvc/cart-archive"
+}
+
+@test "volume-permission-denied: resolve never deletes a claim the app had before" {
+  archive_record
+  RECORD_claims_before="cart-data" POD_PARTS="$(printf 'containers|0|cart\nvolumes|0|tmp|cart-data')" resolve volume-permission-denied
+  [ "$status" -eq 0 ]
+  refute_called kubectl "delete pvc cart-data "
+  assert_called kubectl "-n shop delete pvc cart-archive --ignore-not-found"
+}
+
+@test "volume-permission-denied: resolve removes nothing when it cannot read what the app had before" {
+  archive_record
+  export POD_PARTS="$(printf 'containers|0|cart\nvolumes|0|tmp|cart-data')"
+  for list in claims-before volumes-before containers-before inits-before original-security original-strategy; do
+    reset_calls
+    FAIL_ON="{.data.$list}" resolve volume-permission-denied
+    [[ "$status" -ne 0 && "$output" == *"what shop/cart had before"* ]] || { echo "$list: $output"; return 1; }
+    for change in "patch deploy" "delete pvc" "delete configmap"; do
+      refute_called kubectl "$change" || { echo "$list"; return 1; }
+    done
+  done
+}
+
+@test "volume-permission-denied: resolve after a rollback or a deleted app still removes the claim" {
+  archive_record
+  POD_PARTS="$(printf 'containers|0|cart\nvolumes|0|tmp|')" resolve volume-permission-denied
+  [ "$status" -eq 0 ]
+  refute_called kubectl "patch deploy"
+  assert_called kubectl "-n shop delete pvc cart-archive --ignore-not-found"
+  reset_calls
+  DEPLOY_GONE=yes resolve volume-permission-denied
+  [ "$status" -eq 0 ]
+  refute_called kubectl "patch deploy"
+  assert_called kubectl "-n shop delete pvc cart-archive --ignore-not-found"
+}
+
+@test "volume-permission-denied: resolve keeps the record when it cannot restore the lab" {
+  archive_record
+  export POD_PARTS="$(printf 'containers|0|cart\ncontainers|1|archiver\nvolumes|0|archive|cart-archive')"
+  for broken in "--ignore-not-found -o name" "go-template={{with" "patch deploy cart" "delete pvc cart-archive"; do
+    reset_calls
+    FAIL_ON="$broken" resolve volume-permission-denied
+    [[ "$status" -ne 0 && "$output" == *"labctl incident resolve volume-permission-denied"* ]] || { echo "$broken: $output"; return 1; }
+    refute_called kubectl "delete configmap labfault-volume-permission-denied" || { echo "$broken"; return 1; }
+  done
+}
+
+@test "volume-permission-denied: resolve with no record says how to go back and removes nothing" {
+  resolve volume-permission-denied
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"rollout undo deploy/cart"* ]] || false
+  refute_called kubectl "patch"
+  refute_called kubectl "delete pvc"
+}
+
 # ── config-change-not-live ────────────────────────────────────────────────────
 
 MOVE_OLD=http://pricing.shop.svc.cluster.local:8080/
@@ -4347,8 +4536,10 @@ EOF2
 # ── A replica count lowered by hand ───────────────────────────────────────────
 
 @test "resolve raises replicas that a hand fix lowered, and keeps higher ones" {
+  export RECORD_containers_before=cart RECORD_volumes_before=none RECORD_inits_before=none RECORD_claims_before=none
+  export RECORD_original_security=none RECORD_original_strategy=none
   export RECORD_claim=cart-uploads RECORD_node=node-2 RECORD_key=dedicated RECORD_upstream=pricing RECORD_replicas=3
-  for fault in pvc-pending node-taint-not-tolerated config-change-not-live; do
+  for fault in pvc-pending volume-permission-denied node-taint-not-tolerated config-change-not-live; do
     reset_calls
     REPLICAS=0 resolve "$fault"
     [ "$status" -eq 0 ] || { echo "$fault: $output"; return 1; }

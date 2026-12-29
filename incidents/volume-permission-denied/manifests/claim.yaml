@@ -1,0 +1,18 @@
+# The claim the release keeps its archive on. Applied by inject.sh, which fills
+# in the placeholders.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ${CLAIM}
+  labels:
+    app.kubernetes.io/name: ${TARGET_WORKLOAD}
+  annotations:
+    # Asks the local-path provisioner for a `local` volume. Its other kind,
+    # hostPath, is one the kubelet never changes the owner of.
+    volumeType: local
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 100Mi
