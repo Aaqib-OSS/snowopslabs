@@ -14,8 +14,8 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 
 SERVICE="${WORKLOAD_NAME}"
 
-FROM="$(window_start)"
-TO="$(window_end)"
+FROM="${WINDOW_START}"
+TO="${WINDOW_END}"
 VALUES="$(ds_get tempo "/api/search/tag/service.name/values?start=${FROM}&end=${TO}" 2>/dev/null || true)"
 
 if [ -z "$VALUES" ]; then
