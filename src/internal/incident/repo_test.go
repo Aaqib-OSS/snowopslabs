@@ -77,6 +77,7 @@ var shippedFaults = []string{
 	"stale-upstream-ip",
 	"stray-pod-behind-service",
 	"tls-cert-renewal-failed",
+	"volume-permission-denied",
 	"webhook-cert-expired",
 }
 
@@ -147,6 +148,8 @@ case "$*" in
   *"get deploy"*"containers[0].name}"*) printf 'app' ;;
   *"get pods"*"status.phase=Running"*) [ -z "${STUB_APP_POD-}" ] || printf '%s\n' "$STUB_APP_POD" ;;
   *" exec "*"ls -A /app"*) printf 'app\n' ;;
+  # volume-permission-denied needs a default StorageClass.
+  *"get storageclass"*"is-default-class"*) printf 'true\n' ;;
   # pvc-pending needs a StorageClass the fix can use, and
   # node-taint-not-tolerated a node to reserve and one to leave alone.
   *"get storageclass"*) printf 'storageclass.storage.k8s.io/local-path\n' ;;

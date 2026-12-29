@@ -80,6 +80,7 @@ you want it.
 | Incident | Severity | What you walk into |
 |---|---|---|
 | `pvc-pending` | medium | A release that adds a disk works in the cloud test cluster and never starts here. The new pod has no node, no logs and no restarts, and the nodes have plenty of room. |
+| `volume-permission-denied` | high | A release that keeps an archive on a disk replaced the old pod and never became Ready, so nothing serves. The disk is attached and every container is Running with no restarts. |
 
 ### Config
 

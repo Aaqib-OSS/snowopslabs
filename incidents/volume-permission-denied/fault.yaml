@@ -1,0 +1,32 @@
+name: volume-permission-denied
+verified: false
+displayName: "Running and never Ready: the release that keeps an archive"
+description: "Today's release of {{.WorkloadName}} adds a container that keeps an archive on a disk, and the old archive was restored to that disk first. The rollout replaced the old pod and has not finished since, so {{.WorkloadName}} serves nobody. The new pod has a node, its disk is attached, and every container in it is Running with no restarts. The same release works in the test environment, where the disk started empty."
+category: storage
+severity: high
+track: kubernetes
+level: intermediate
+minutes: 20
+target:
+  namespace: "{{.WorkloadNamespace}}"
+  workload: "{{.WorkloadName}}"
+prerequisites:
+  apps:
+    - "{{.WorkloadName}}"
+detection:
+  name: archive-written-without-root
+  type: script
+  script: checks/resolved.sh
+  timeoutSeconds: 40
+expectAlert: LabFaultNoReplicasAvailable
+
+references:
+  - label: "Kubernetes - Configure a security context for a pod or container"
+    url: "https://kubernetes.io/docs/tasks/configure-pod-container/security-context/"
+    note: "Which user and groups a container runs with, what is set for the pod and what for one container, and what happens to a volume's owner."
+  - label: "Kubernetes - Init containers"
+    url: "https://kubernetes.io/docs/concepts/workloads/pods/init-containers/"
+    note: "Work that runs before the pod's containers, with a security context of its own."
+  - label: "Kubernetes - Persistent volumes"
+    url: "https://kubernetes.io/docs/concepts/storage/persistent-volumes/"
+    note: "How a claim, its volume and a pod fit together, and what outlives the pod."

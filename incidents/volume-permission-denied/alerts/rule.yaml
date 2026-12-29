@@ -1,0 +1,23 @@
+# Applied by inject.sh into the monitoring namespace; the `release:
+# prometheus` label is required by kube-prometheus-stack's rule selector,
+# and the `labfault` alert label routes it to the pager.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: labfault-volume-permission-denied
+  labels:
+    release: prometheus
+    labfault: "true"
+spec:
+  groups:
+    - name: labfault-volume-permission-denied
+      rules:
+        - alert: LabFaultNoReplicasAvailable
+          expr: max(kube_deployment_status_replicas_available{namespace="${TARGET_NAMESPACE}", deployment="${TARGET_WORKLOAD}"}) == 0
+          for: 1m
+          labels:
+            labfault: "true"
+            severity: critical
+          annotations:
+            summary: "${TARGET_WORKLOAD} has had no available replica for over a minute"
+            description: "No pod of ${TARGET_NAMESPACE}/${TARGET_WORKLOAD} is Ready, so its Service has nothing to send requests to. kubectl get pods shows which container is not ready."
