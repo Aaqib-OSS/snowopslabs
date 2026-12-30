@@ -24,6 +24,7 @@ import (
 	"github.com/snowops-oss/snowopslabs/internal/config"
 	"github.com/snowops-oss/snowopslabs/internal/display"
 	"github.com/snowops-oss/snowopslabs/internal/executor"
+	"github.com/snowops-oss/snowopslabs/internal/results"
 	"github.com/snowops-oss/snowopslabs/internal/snippet"
 	"github.com/snowops-oss/snowopslabs/internal/target"
 	"github.com/snowops-oss/snowopslabs/internal/tmpl"
@@ -241,6 +242,10 @@ type Active struct {
 	// usually run in a later process than Inject, so they read the app from
 	// here rather than from the current configuration.
 	App string `yaml:"app,omitempty" json:"app,omitempty"`
+	// Checks are the detection checks run so far, oldest first. They stay out
+	// of JSON: this record is sent to every participant, and the list is the
+	// facilitator's (see Round).
+	Checks []CheckAttempt `yaml:"checks,omitempty" json:"-"`
 }
 
 // Engine discovers faults and manages the (single) active incident.
@@ -854,6 +859,7 @@ func (e *Engine) Status(ctx context.Context, runner *checks.Runner, user string)
 		runner.Env = append(runner.Env, k+"="+v)
 	}
 	result := runner.Run(ctx, e.resolveCheck(f.Detection))
+	active = e.recordCheck(active, CheckAttempt{At: time.Now().UTC(), User: results.UserOr(user), Pass: result.Pass})
 
 	res := &StatusResult{Active: active, Fault: f, Check: result, Resolved: result.Pass}
 	if f.ExpectAlert != "" {

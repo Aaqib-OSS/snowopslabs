@@ -109,7 +109,9 @@ scenarios and learning paths, work an incident: check its status and reveal
 hints; read status). A participant cannot change the platform, runtime, lab,
 apps, services or traffic, and cannot inject an incident or end one with the
 escape hatch: the lab runs one incident for the whole team, so starting and
-ending it is the operator's.
+ending it is the operator's. One read is the operator's too:
+`GET /api/v2/incidents/round`, the facilitator's view of the round, which names
+a silent fault and lists who ran each check.
 
 ```bash
 labctl users add <name> --role operator --password '<password>'
@@ -193,7 +195,8 @@ One machine runs the lab and serves it to everyone: the web UI and API over
 HTTPS with logins, and the cluster's API for `kubectl`. It is the setup a
 [game day](../../game-day.md) uses. It serves **one team on one cluster**:
 everyone shares the lab, one incident runs at a time, and nothing is isolated
-between users. In the UI a participant can read everything an operator can. In
+between users. In the UI a participant can read everything an operator can,
+except the Facilitator page, which follows a game day round. In
 the cluster each participant has an account of their own that can change the
 apps and not the platform. Two teams that compete need a lab each.
 

@@ -235,6 +235,23 @@ func (s *Server) handleIncidentHistory(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, recs)
 }
 
+// handleIncidentRound answers the facilitator's view of the round: the active
+// incident with its hints and checks, or the last round that ended. The auth
+// policy refuses a participant. With login off every caller counts as an
+// operator, including someone running a silent drill alone, so the name of a
+// silent fault stays hidden here as it does everywhere else.
+func (s *Server) handleIncidentRound(w http.ResponseWriter, r *http.Request) {
+	round, err := s.incidents.Round()
+	if err != nil {
+		respondInternal(w, r, err)
+		return
+	}
+	if round != nil && round.Running && round.Silent && !s.authEnabled {
+		round.Fault = hiddenFault
+	}
+	respondJSON(w, http.StatusOK, map[string]any{"round": round})
+}
+
 func (s *Server) handleIncidentResolve(w http.ResponseWriter, r *http.Request) {
 	name := r.URL.Query().Get("name")
 	if name != "" && !isValidName(name) {

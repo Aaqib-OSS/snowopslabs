@@ -34,7 +34,10 @@ $ labctl incident inject --random --silent --seed 7
 **Expect:** only `An incident has been injected. Good luck.` In the UI and in
 `GET /api/v2/incidents/status`, the fault is `(hidden)` and the check is only
 `"pass": false`. `labctl incident status` on the lab machine says
-`(hidden - silent mode)` and `NOT RESOLVED`.
+`(hidden - silent mode)` and `NOT RESOLVED`. The facilitator's **Facilitator**
+page names the fault and counts the time since the inject. A participant's
+menu has no **Facilitator** entry, and `GET /api/v2/incidents/round` answers
+them `403`.
 
 **3. No name in a refusal.** As the facilitator, try a second inject from the
 API and from `labctl incident inject <any fault>`.
@@ -50,7 +53,9 @@ and is not named.
 incident` has a row for it with `user` `<participant-1>`, `hintsUsed` `1`,
 `resolvedBy` `fix` and `workload` set to the lab's app (`APP_NAME`, `go-api`
 by default). `kubectl get prometheusrule -A`
-lists no `labfault` rule.
+lists no `labfault` rule. The **Facilitator** page shows the round as the last
+one, solved, with 1 hint revealed and `<participant-1>`'s passing check in its
+list.
 
 **5. The page.** ⚠️ Inject `service-selector-broken --silent`. Watch
 `kubectl -n pager logs deploy/pager -f | grep ^PAGE`.

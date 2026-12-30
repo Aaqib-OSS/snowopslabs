@@ -596,6 +596,30 @@ export interface IncidentActive {
   firstCheckedAt?: string
 }
 
+/** One run of the detection check during a round. */
+export interface RoundCheck {
+  at: string
+  user: string
+  pass: boolean
+}
+
+/** The round as the facilitator follows it (GET /api/v2/incidents/round →
+ *  round): the active incident, or the last one that ended. `endedAt` and
+ *  `outcome` are set once it has ended; outcome is "resolved" when a check
+ *  passed and "auto-resolved" when Resolve ended it. */
+export interface IncidentRound {
+  fault: string
+  app?: string
+  silent: boolean
+  running: boolean
+  injectedAt: string
+  endedAt?: string
+  outcome?: string
+  hintsRevealed: number
+  hintsTotal: number
+  checks: RoundCheck[]
+}
+
 /** A detection-check outcome (pkg/checks.Result). Pass ⇔ the fault is resolved. */
 export interface IncidentCheck {
   name: string

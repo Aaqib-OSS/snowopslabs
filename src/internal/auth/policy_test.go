@@ -25,6 +25,11 @@ func TestRequiresOperator(t *testing.T) {
 		{"v2 POST incident resolve is operator", "POST", "/api/v2/incidents/resolve", true},
 		{"v2 POST incident hint is participant-ok", "POST", "/api/v2/incidents/hint", false},
 		{"v2 GET incident status is read", "GET", "/api/v2/incidents/status", false},
+		{"v2 GET incident round is operator", "GET", "/api/v2/incidents/round", true},
+		{"GET incident round is operator", "GET", "/api/incidents/round", true},
+		{"HEAD incident round is operator", "HEAD", "/api/v2/incidents/round", true},
+		{"OPTIONS incident round is open", "OPTIONS", "/api/v2/incidents/round", false},
+		{"v2 GET incident history is read", "GET", "/api/v2/incidents/history", false},
 		{"an incident named like an action is not matched", "POST", "/api/v2/incidentsx/resolve", false},
 		{"POST scenario up is participant-ok", "POST", "/api/scenarios/foo/up", false},
 		{"POST learn start is participant-ok", "POST", "/api/learn/paths/foo/start", false},
@@ -64,6 +69,8 @@ func TestAuthorize(t *testing.T) {
 		{"participant denied lab reset", RoleParticipant, "POST", "/api/lab/reset", false},
 		{"participant allowed challenge complete", RoleParticipant, "POST", "/api/challenges/complete", true},
 		{"participant allowed reads", RoleParticipant, "GET", "/api/platform", true},
+		{"participant denied the round view", RoleParticipant, "GET", "/api/v2/incidents/round", false},
+		{"operator reads the round view", RoleOperator, "GET", "/api/v2/incidents/round", true},
 		{"participant allowed scenario up", RoleParticipant, "POST", "/api/scenarios/foo/up", true},
 	}
 	for _, tt := range tests {

@@ -16,6 +16,7 @@ import { Icon, type IconName } from './components/Icon'
 import { Dashboard } from './views/Dashboard'
 import { Scenarios } from './views/Scenarios'
 import { Incidents } from './views/Incidents'
+import { Facilitator } from './views/Facilitator'
 import { Platform } from './views/Platform'
 import { Apps } from './views/Apps'
 import { Learn } from './views/Learn'
@@ -31,7 +32,9 @@ import { completeJob, reconcileJobs, hasTrackedJobs, trackJob } from './lib/jobs
 
 // Each section is a real, deep-linkable route. `path` is the URL segment; the
 // nav renders in `NAV_GROUPS` order and arrow keys cycle the flattened list.
-type NavItem = { path: string; label: string; icon: IconName }
+// A facilitatorOnly section is shown to an operator on a lab with login on:
+// it holds what participants must not see during a round.
+type NavItem = { path: string; label: string; icon: IconName; facilitatorOnly?: boolean }
 type NavGroup = { label: string; items: NavItem[] }
 
 // Grouped so eleven sections read as three intents rather than one long strip.
@@ -51,6 +54,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { path: 'scenarios',  label: 'Scenarios',  icon: 'scenarios' },
       { path: 'incidents',  label: 'Incidents',  icon: 'incidents' },
+      { path: 'facilitator', label: 'Facilitator', icon: 'target', facilitatorOnly: true },
       { path: 'learn',      label: 'Learn',      icon: 'learn' },
       { path: 'challenges', label: 'Challenges', icon: 'challenges' },
     ],
@@ -65,9 +69,17 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ]
 
-// Flattened, in render order - used for arrow-key nav, the command palette, and
-// resolving the current page's title.
-const NAV: NavItem[] = NAV_GROUPS.flatMap(g => g.items)
+/** The sections this user's menu holds, grouped as NAV_GROUPS groups them. */
+function navGroupsFor(facilitator: boolean): NavGroup[] {
+  return NAV_GROUPS.map(g => ({ ...g, items: g.items.filter(n => facilitator || !n.facilitatorOnly) }))
+}
+
+/** With login off everyone counts as an operator, and the person at the
+ *  keyboard may be the one solving a silent incident, so only a logged-in
+ *  operator is a facilitator. */
+function isFacilitator(auth: AuthStatus): boolean {
+  return auth.authEnabled && auth.role === 'operator'
+}
 
 // Shared state the layout owns and every view reads, delivered through the
 // router Outlet so views stay plain components (no prop drilling through routes).
@@ -115,6 +127,10 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
 function AppLayout({ auth, onLogout }: { auth: AuthStatus; onLogout: () => void }) {
   const navigate = useNavigate()
   const location = useLocation()
+  // Flattened, in render order - used for arrow-key nav, the command palette, and
+  // resolving the current page's title.
+  const navGroups = navGroupsFor(isFacilitator(auth))
+  const nav: NavItem[] = navGroups.flatMap(g => g.items)
 
   // Keep the current section visible when the nav overflows.
   //
@@ -260,7 +276,7 @@ function AppLayout({ auth, onLogout }: { auth: AuthStatus; onLogout: () => void 
 
   // Palette commands: jump to any section, plus a couple of quick actions.
   const commands: Command[] = [
-    ...NAV.map(n => ({
+    ...nav.map(n => ({
       id: `go-${n.path}`,
       label: `Go to ${n.label}`,
       hint: `/${n.path}`,
@@ -318,11 +334,11 @@ function AppLayout({ auth, onLogout }: { auth: AuthStatus; onLogout: () => void 
   function onNavKeyDown(e: React.KeyboardEvent) {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     const current = location.pathname.replace(/^\//, '') || 'dashboard'
-    const idx = NAV.findIndex(n => n.path === current)
+    const idx = nav.findIndex(n => n.path === current)
     if (idx === -1) return
     e.preventDefault()
     const delta = e.key === 'ArrowDown' ? 1 : -1
-    const next = NAV[(idx + delta + NAV.length) % NAV.length]
+    const next = nav[(idx + delta + nav.length) % nav.length]
     navigate(`/${next.path}`)
     document.getElementById(`nav-${next.path}`)?.focus()
   }
@@ -337,7 +353,7 @@ function AppLayout({ auth, onLogout }: { auth: AuthStatus; onLogout: () => void 
     : 'Cluster reachable'
 
   const current = location.pathname.replace(/^\//, '') || 'dashboard'
-  const pageTitle = NAV.find(n => n.path === current)?.label ?? 'SnowOps Labs'
+  const pageTitle = nav.find(n => n.path === current)?.label ?? 'SnowOps Labs'
 
   const canOperate = !auth.authEnabled || auth.role === 'operator'
   const ctx: AppOutletContext = { notify, requestConfirm: setConfirm, liveCluster, lastStatusAt, canOperate }
@@ -359,7 +375,7 @@ function AppLayout({ auth, onLogout }: { auth: AuthStatus; onLogout: () => void 
 
         {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- arrow keys move focus between the links inside; the handler only sees their bubbled keydown */}
         <nav className="sidebar-nav" aria-label="Sections" onKeyDown={onNavKeyDown}>
-          {NAV_GROUPS.map(group => (
+          {navGroups.map(group => (
             <div className="nav-group" key={group.label}>
               <div className="nav-group-label">{group.label}</div>
               {group.items.map(n => (
@@ -515,6 +531,10 @@ function IncidentsRoute() {
   const { notify, requestConfirm, canOperate } = useApp()
   return <Incidents notify={notify} requestConfirm={requestConfirm} canOperate={canOperate} />
 }
+function FacilitatorRoute() {
+  const { notify, requestConfirm } = useApp()
+  return <Facilitator notify={notify} requestConfirm={requestConfirm} />
+}
 function PlatformRoute() {
   const { notify, requestConfirm, liveCluster } = useApp()
   return <Platform notify={notify} requestConfirm={requestConfirm} clusterDown={isClusterDown(liveCluster)} />
@@ -588,6 +608,7 @@ export default function App() {
         <Route path="dashboard" element={<DashboardRoute />} />
         <Route path="scenarios" element={<ScenariosRoute />} />
         <Route path="incidents" element={<IncidentsRoute />} />
+        {isFacilitator(auth) && <Route path="facilitator" element={<FacilitatorRoute />} />}
         <Route path="platform" element={<PlatformRoute />} />
         <Route path="apps" element={<AppsRoute />} />
         <Route path="runs" element={<RunsRoute />} />

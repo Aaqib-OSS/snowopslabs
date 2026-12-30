@@ -15,6 +15,7 @@ describe('qk query-key registry', () => {
   it('exposes stable keys for cache reads and invalidation', () => {
     expect(qk.status).toEqual(['status'])
     expect(qk.incidentHistory).toEqual(['incidents', 'history'])
+    expect(qk.incidentRound).toEqual(['incidents', 'round'])
     expect(qk.learnPaths).toEqual(['learn', 'paths'])
     expect(qk.trafficStatus).toEqual(['traffic', 'status'])
   })

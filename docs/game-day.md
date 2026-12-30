@@ -8,8 +8,9 @@ rounds and the review.
 
 ## How a round works
 
-1. The facilitator injects a fault in silent mode, so nobody, the facilitator's
-   own tools included, names it until it is fixed.
+1. The facilitator injects a fault in silent mode, so nothing a participant
+   can open names it until it is fixed. Only the facilitator's own
+   **Facilitator** page does.
 2. The team diagnoses it from the symptoms: the app's errors, pod state,
    dashboards and the page that fires.
 3. Someone fixes it with `kubectl` and presses **Check if resolved** in the web
@@ -32,7 +33,9 @@ end.
 A participant cannot inject a fault or use the escape hatch: those requests
 answer `403 this action requires the operator role`, so one person cannot end
 a round for everyone. The web UI hides the inject and resolve controls from a
-participant and shows the signed-in name and role in the header.
+participant and shows the signed-in name and role in the header. The
+**Facilitator** page is in an operator's menu only, and the route behind it
+refuses a participant the same way.
 
 **One lab is one team.** A lab runs one incident at a time and everyone on it
 shares that incident. Teams that compete need a lab each, on a machine each;
@@ -154,13 +157,20 @@ At the start, tell them how a round runs:
    ```
 
    or, for a random pick: `labctl incident inject --random --silent --seed 7`.
-   It prints only `An incident has been injected. Good luck.`
+   It prints only `An incident has been injected. Good luck.` The
+   **Facilitator** page in the web UI does the same: choose the fault or
+   **Random pick**, leave **Silent** ticked and press **Inject**.
 2. The team works. They see the incident as `(hidden)` in the UI and the API,
    and the pager gets the page once the alert has been firing for its `for:`
    period, two to three minutes after the inject for most faults.
-3. Keep time and answer questions about the lab, not the fault. You can follow
-   along without seeing the answer: `labctl incident status` on the lab machine
-   says only `NOT RESOLVED` while the incident is silent.
+3. Keep time and answer questions about the lab, not the fault. The
+   **Facilitator** page follows the round for you: the fault's name, the time
+   since the inject, how many hints are out, and every **Check if resolved**
+   with who ran it, when, and what it said. It reads
+   `GET /api/v2/incidents/round`, which answers a participant with `403`. A
+   check run with `labctl incident status` is listed too, under the lab
+   machine's user name, and that command still says only `NOT RESOLVED` while
+   the incident is silent.
 4. When someone's check passes, the UI names the fault and the check, and the
    lab tidies up after the fix by itself: it removes the alert rule and the
    fault's bookkeeping.
@@ -170,7 +180,7 @@ At the start, tell them how a round runs:
 | Situation | What to do |
 |---|---|
 | The check passed | Nothing. The round is over and recorded as fixed, for the person whose check passed |
-| Time is up | `labctl incident resolve` on the lab machine, or **Resolve** in the UI as the facilitator. The lab is put back, and the round is recorded as ended with the escape hatch: it counts as resolved for nobody and adds to nobody's time |
+| Time is up | `labctl incident resolve` on the lab machine, or **Resolve** on the **Facilitator** page. The lab is put back, and the round is recorded as ended with the escape hatch: it counts as resolved for nobody and adds to nobody's time |
 | The team fixed it but the check still fails | The check is right more often than not: hiding a symptom does not pass. Use a hint, or end the round and look at the check in the review |
 | `incident status` says no incident is active, but the lab is still broken | `labctl incident resolve <fault>` restores it without the active record. You chose the fault, so you know its name; for a random pick, `labctl results export --kind incident` names it once it has ended |
 | The app is broken in a way the fault did not cause | `labctl app deploy <app>` |
@@ -249,9 +259,13 @@ These do not exist today. Plan around them:
   fault's name.
 - Kubernetes records who changed what only in an audit log, which the lab does
   not turn on.
-- The UI hides **Inject** and **Resolve** from participants, but the server is
-  the check: a request from a participant still answers
-  `403 this action requires the operator role`.
+- The UI hides **Inject**, **Resolve** and the **Facilitator** page from
+  participants, but the server is the check: a request from a participant
+  still answers `403 this action requires the operator role`.
+- The **Facilitator** page needs logins. A lab started without them has no
+  facilitator, so the page is not shown and `GET /api/v2/incidents/round`
+  answers `(hidden)` for a silent fault like every other route.
+- The page says who ran each check, not who revealed each hint.
 - Lab hostnames end in `.localhost` and resolve on the lab machine only, so by
   default Grafana and the other dashboards are reached through `kubectl
   port-forward`. A `DOMAIN_SUFFIX` under `sslip.io` serves them on the network

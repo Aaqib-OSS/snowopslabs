@@ -51,6 +51,36 @@ describe('routing', () => {
   })
 })
 
+// The Facilitator section holds what participants must not see, so only a
+// logged-in operator gets the link and the route.
+describe('the Facilitator section', () => {
+  const round = [
+    http.get(`${API}/incidents/round`, () => HttpResponse.json({ round: null })),
+    http.get(`${API}/incidents`, () => HttpResponse.json({ faults: [], active: null })),
+    http.get(`${API}/dashboards`, () => HttpResponse.json([])),
+  ]
+
+  it('is in an operator\'s menu when login is on', async () => {
+    server.use(...round, http.get(`${API}/auth/me`, () =>
+      HttpResponse.json({ authEnabled: true, authenticated: true, user: 'olive', role: 'operator' })))
+    renderAt('/facilitator')
+    const link = await screen.findByRole('link', { name: 'Facilitator' })
+    await waitFor(() => expect(link).toHaveClass('active'))
+    expect(await screen.findByText('No round yet.')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['a participant', { authEnabled: true, authenticated: true, user: 'pat', role: 'participant' }],
+    ['anyone when login is off', { authEnabled: false, authenticated: true }],
+  ])('is not there for %s, and its address leads to the dashboard', async (_who, me) => {
+    server.use(...round, http.get(`${API}/auth/me`, () => HttpResponse.json(me)))
+    renderAt('/facilitator')
+    const dashboard = await screen.findByRole('link', { name: 'Dashboard' })
+    await waitFor(() => expect(dashboard).toHaveClass('active'))
+    expect(screen.queryByRole('link', { name: 'Facilitator' })).not.toBeInTheDocument()
+  })
+})
+
 // A WebSocket the test opens and closes, so the connection's state does not
 // depend on how the Node version under test treats a socket to nowhere.
 class ControlledSocket {

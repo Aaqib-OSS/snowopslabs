@@ -18,6 +18,7 @@ import { Apps } from './views/Apps'
 import { Challenges } from './views/Challenges'
 import { Compare } from './views/Compare'
 import { Dashboard } from './views/Dashboard'
+import { Facilitator } from './views/Facilitator'
 import { Incidents } from './views/Incidents'
 import { Leaderboard } from './views/Leaderboard'
 import { Learn } from './views/Learn'
@@ -47,6 +48,8 @@ const rows: Row[] = [
     shows: ['Scenarios (1)', 'Demo scenario', 'reliability', 'Inactive'] },
   { view: 'Incidents', render: n => <Incidents notify={n} requestConfirm={noConfirm} />,
     shows: ['Incident library (1)', 'Demo fault', 'workload', 'low', 'No active incident'] },
+  { view: 'Facilitator', render: n => <Facilitator notify={n} requestConfirm={noConfirm} />,
+    shows: ['Round in play', 'Demo fault', 'demo-app', '0 of 3 revealed', 'Nobody has run the check yet.'] },
   { view: 'Platform', render: n => <Platform notify={n} requestConfirm={noConfirm} />,
     shows: ['traefik', 'prometheus', 'grafana', 'Installed', 'Grafana'] },
   { view: 'Apps', render: n => <Apps notify={n} requestConfirm={noConfirm} />,
