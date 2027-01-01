@@ -57,6 +57,15 @@ When troubleshooting a symptom or validating a specific subsystem, use this inde
 | People need to reach one lab over the network | [R11 - Team server](R11-team-server.md) | Auth and HTTPS on a network bind, three logins, sessions across a restart, and a participant kubeconfig. |
 | A first-time user is installing a release on fresh macOS or WSL2 | [R14 - Fresh-machine onboarding](R14-fresh-machine-onboarding.md) | First-time user onboarding on fresh macOS and WSL2 following only the public README. |
 
+## Adding a runbook
+
+If the index lists your topic as planned, use that ID. For a new topic, take
+the next number after the highest ID in the index. Keep existing IDs so links
+to published runbooks still work.
+
+Add a row to the symptom table above. In the index below, update the planned
+row or add a new one.
+
 ## Index
 
 A runbook is written when the feature it proves is implemented.
