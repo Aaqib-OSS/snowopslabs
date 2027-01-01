@@ -21,6 +21,7 @@ import type {
   IncidentStatus,
   IncidentHint,
   IncidentHistoryRecord,
+  IncidentRound,
   Fault,
   ResultRecord,
   LeaderboardEntry,
@@ -209,9 +210,12 @@ export const api = {
   listIncidents:      ()             => req<IncidentList>('/incidents'),
   getIncidentStatus:  ()             => req<IncidentStatus>('/incidents/status', undefined, INCIDENT_STATUS_TIMEOUT_MS),
   getIncidentHistory: ()             => req<IncidentHistoryRecord[]>('/incidents/history'),
-  injectIncident:     (name: string, app?: string) => req<{ status: string; silent: boolean; fault?: Fault }>(
-    `/incidents/${enc(name)}/inject${app ? `?app=${enc(app)}` : ''}`, { method: 'POST' }, POST_TIMEOUT_MS),
-  injectRandomIncident: ()           => req<{ status: string; silent: boolean; fault?: Fault }>('/incidents/inject-random', { method: 'POST' }, POST_TIMEOUT_MS),
+  // The facilitator's view of the round; a participant is refused it.
+  getIncidentRound:   ()             => req<{ round: IncidentRound | null }>('/incidents/round'),
+  injectIncident:     (name: string, app?: string, silent = false) => req<{ status: string; silent: boolean; fault?: Fault }>(
+    `/incidents/${enc(name)}/inject${injectQuery(app, silent)}`, { method: 'POST' }, POST_TIMEOUT_MS),
+  injectRandomIncident: (silent = false) => req<{ status: string; silent: boolean; fault?: Fault }>(
+    `/incidents/inject-random${injectQuery(undefined, silent)}`, { method: 'POST' }, POST_TIMEOUT_MS),
   resolveIncident:    ()             => req<{ status: string; fault: string }>('/incidents/resolve', { method: 'POST' }, POST_TIMEOUT_MS),
   nextIncidentHint:   ()             => req<IncidentHint>('/incidents/hint', { method: 'POST' }, POST_TIMEOUT_MS),
 
@@ -242,6 +246,15 @@ export const api = {
   getRunLogs:(id: string, after = 0)      => req<RunLogs>(`/runs/${enc(id)}/logs?after=${after}`),
   cancelRun: (id: string)                 => req<{ status: string; runId: string }>(`/runs/${enc(id)}/cancel`, { method: 'POST' }, POST_TIMEOUT_MS),
 
+}
+
+/** The query of an inject request: the app to break, and silent mode. */
+function injectQuery(app: string | undefined, silent: boolean): string {
+  const q = new URLSearchParams()
+  if (app) q.set('app', app)
+  if (silent) q.set('silent', 'true')
+  const text = q.toString()
+  return text ? `?${text}` : ''
 }
 
 interface TrafficOptions {

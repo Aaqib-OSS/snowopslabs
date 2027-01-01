@@ -224,12 +224,17 @@ REST: `GET /api/v2/incidents`,
 `POST /api/v2/incidents/{name}/inject[?app&silent&force]`,
 `POST /api/v2/incidents/inject-random[?app&seed&category&from&not-since&exclude]`,
 `GET /api/v2/incidents/status`, `POST /api/v2/incidents/hint`,
-`GET /api/v2/incidents/history`, `POST /api/v2/incidents/resolve[?name=]`.
+`GET /api/v2/incidents/history`, `POST /api/v2/incidents/resolve[?name=]`,
+`GET /api/v2/incidents/round`.
 Silent mode hides the fault's identity in API responses until it is resolved:
 `GET /incidents` and `GET /incidents/status` answer `"fault": "(hidden)"` for
 the active incident. While unresolved, the status check contains only
 `"pass": false`, with no check name or output. Once resolved, the normal check
-result is returned. A silent inject from the UI broadcasts no job label or
+result is returned. `GET /incidents/round` is the facilitator's view of the
+round: the fault's name, the hints revealed out of the total, and each status
+check with its time, user and result, or the last round and how it ended when
+none is active. It needs the operator role, and names a silent fault only on a
+lab with logins. A silent inject from the UI broadcasts no job label or
 script output, and `GET /runs/{id}/logs` for its run answers `403 hidden_run`.
 `inject-random` picks among the faults eligible for the app named in `app`, and
 answers `409 no_eligible_fault` when there are none, also when `from`,

@@ -156,6 +156,12 @@
     "golden": "GET_incidents_history.json"
   },
   {
+    "method": "GET",
+    "route": "/incidents/round",
+    "status": 200,
+    "golden": "GET_incidents_round.json"
+  },
+  {
     "method": "POST",
     "route": "/incidents/{name}/inject",
     "status": 200,

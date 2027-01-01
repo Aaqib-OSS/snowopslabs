@@ -1,0 +1,12 @@
+{
+  "round": {
+    "app": "demo-app",
+    "checks": [],
+    "fault": "demo-fault",
+    "hintsRevealed": 0,
+    "hintsTotal": 3,
+    "injectedAt": "<time>",
+    "running": true,
+    "silent": false
+  }
+}

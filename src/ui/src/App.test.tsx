@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
 import { afterEach, describe, it, expect, vi } from 'vitest'
 import App from './App'
+import { serveContract } from './test/contract'
 import { server, API } from './test/server'
 
 // Render the app at a specific URL. App declares <Routes> (not a Router) and its
@@ -48,6 +49,45 @@ describe('routing', () => {
     renderAt('/does-not-exist')
     const link = await screen.findByRole('link', { name: 'Dashboard' })
     await waitFor(() => expect(link).toHaveClass('active'))
+  })
+})
+
+// The Facilitator section holds what participants must not see, so only a
+// logged-in operator gets the link and the route.
+describe('the Facilitator section', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  // fetch itself is replaced here: a real one may refuse jsdom's AbortSignal,
+  // and the app reads a failed /auth/me as login off.
+  function serveAs(me: object) {
+    const contract = serveContract()
+    contract.override('GET', '/auth/me', 200, me)
+    contract.override('GET', '/incidents/round', 200, { round: null })
+    return contract
+  }
+
+  it('is in an operator\'s menu when login is on', async () => {
+    const contract = serveAs({ authEnabled: true, authenticated: true, user: 'olive', role: 'operator' })
+    renderAt('/facilitator')
+    const link = await screen.findByRole('link', { name: 'Facilitator' })
+    await waitFor(() => expect(link).toHaveClass('active'))
+    expect(await screen.findByText('No round yet.')).toBeInTheDocument()
+    expect(contract.unanswered).toEqual([])
+  })
+
+  it.each([
+    ['a participant', { authEnabled: true, authenticated: true, user: 'pat', role: 'participant' }],
+    ['anyone when login is off', { authEnabled: false, authenticated: true }],
+  ])('is not there for %s, and its address leads to the dashboard', async (_who, me) => {
+    const contract = serveAs(me)
+    renderAt('/facilitator')
+    const dashboard = await screen.findByRole('link', { name: 'Dashboard' })
+    await waitFor(() => expect(dashboard).toHaveClass('active'))
+    expect(screen.queryByRole('link', { name: 'Facilitator' })).not.toBeInTheDocument()
+    expect(contract.requests).toContain('GET /auth/me')
+    expect(contract.unanswered).toEqual([])
   })
 })
 

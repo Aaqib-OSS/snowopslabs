@@ -180,6 +180,7 @@ describe('api client - every endpoint binds the right verb and path', () => {
     { name: 'getIncidentHistory', call: () => api.getIncidentHistory(), method: 'GET', path: '/api/v2/incidents/history' },
     { name: 'injectIncident', call: () => api.injectIncident('cpu'), method: 'POST', path: '/api/v2/incidents/cpu/inject' },
     { name: 'injectRandomIncident', call: () => api.injectRandomIncident(), method: 'POST', path: '/api/v2/incidents/inject-random' },
+    { name: 'getIncidentRound', call: () => api.getIncidentRound(), method: 'GET', path: '/api/v2/incidents/round' },
     { name: 'resolveIncident', call: () => api.resolveIncident(), method: 'POST', path: '/api/v2/incidents/resolve' },
     { name: 'nextIncidentHint', call: () => api.nextIncidentHint(), method: 'POST', path: '/api/v2/incidents/hint' },
     { name: 'listChallenges', call: () => api.listChallenges(), method: 'GET', path: '/api/v2/challenges' },
@@ -208,5 +209,24 @@ describe('api client - every endpoint binds the right verb and path', () => {
   it('percent-encodes untrusted path segments', async () => {
     await api.getScenario('a/b c')
     expect(seen.path).toBe('/api/v2/scenarios/a%2Fb%20c')
+  })
+
+  // An inject names the app to break and silent mode in its query, and sends
+  // neither when the caller gives neither.
+  it.each([
+    ['a named fault', () => api.injectIncident('cpu'), ''],
+    ['a named fault into an app', () => api.injectIncident('cpu', 'go api'), '?app=go+api'],
+    ['a named fault, silent', () => api.injectIncident('cpu', undefined, true), '?silent=true'],
+    ['a named fault into an app, silent', () => api.injectIncident('cpu', 'go-api', true), '?app=go-api&silent=true'],
+    ['a random fault', () => api.injectRandomIncident(), ''],
+    ['a random fault, silent', () => api.injectRandomIncident(true), '?silent=true'],
+  ])('inject query for %s', async (_what, call, query) => {
+    let search = 'unset'
+    server.use(http.post('*', ({ request }) => {
+      search = new URL(request.url).search
+      return HttpResponse.json({ status: 'injected', silent: false })
+    }))
+    await call()
+    expect(search).toBe(query)
   })
 })

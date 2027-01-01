@@ -81,6 +81,10 @@ func (e *Engine) finishRun(active *Active, f *Fault, resolvedBy, user string) {
 			"firstCheckedAt": active.FirstCheckedAt,
 		},
 	}
+	// Who ran the detection check, when, and what it said.
+	if len(active.Checks) > 0 {
+		r.Meta["checks"] = active.Checks
+	}
 	// Best effort: history failures must not fail the resolution itself.
 	_ = e.resultsStore().Append(r)
 }

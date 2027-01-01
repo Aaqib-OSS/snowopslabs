@@ -2,7 +2,10 @@
 
 package auth
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // operatorOnlyPrefixes are the API paths, without the /api/v2 prefix, where a
 // request other than GET or OPTIONS needs the operator role. Participants may
@@ -31,14 +34,25 @@ func operatorOnlyIncidentAction(sub string) bool {
 	return rest == "resolve" || rest == "inject-random" || strings.HasSuffix(rest, "/inject")
 }
 
+// operatorOnlyReads are the API paths, without the /api/v2 prefix, that only
+// an operator may read. The round view names the fault of a silent incident
+// and lists who checked it, which is the facilitator's to see.
+var operatorOnlyReads = []string{
+	"/incidents/round",
+}
+
 // RequiresOperator reports whether only an operator may send a request with
-// this method to this API path. GET and OPTIONS never need the operator role.
-// /api and /api/v2 paths are treated the same.
+// this method to this API path. OPTIONS never needs the operator role, and a
+// GET needs it only for the paths in operatorOnlyReads. /api and /api/v2
+// paths are treated the same.
 func RequiresOperator(method, path string) bool {
-	if method == "GET" || method == "OPTIONS" || method == "HEAD" {
+	if method == "OPTIONS" {
 		return false
 	}
 	sub := apiSubPath(path)
+	if method == "GET" || method == "HEAD" {
+		return slices.Contains(operatorOnlyReads, sub)
+	}
 	if operatorOnlyIncidentAction(sub) {
 		return true
 	}

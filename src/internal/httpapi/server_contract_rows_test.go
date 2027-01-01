@@ -76,6 +76,7 @@ var contract = []contractRow{
 		badPath: "/incidents?level=easy", problem: "invalid_request", code: http.StatusBadRequest},
 	{method: get, route: "/incidents/status", status: ok},
 	{method: get, route: "/incidents/history", status: ok, prepare: playedLab},
+	{method: get, route: "/incidents/round", status: ok, operatorOnly: true, prepare: injectDemoFault},
 	{method: post, route: "/incidents/{name}/inject", path: "/incidents/demo-fault/inject?app=demo-app", status: ok, operatorOnly: true,
 		badPath: "/incidents/ghost/inject", problem: "not_found", code: http.StatusNotFound},
 	{method: post, route: "/incidents/inject-random", path: "/incidents/inject-random?app=demo-app&seed=1", status: ok, operatorOnly: true,

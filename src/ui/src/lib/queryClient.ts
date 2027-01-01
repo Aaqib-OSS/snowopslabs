@@ -40,6 +40,7 @@ export const qk = {
   scenarioDetails: ['scenarios', 'details'] as const,
   incidents: ['incidents'] as const,
   incidentHistory: ['incidents', 'history'] as const,
+  incidentRound: ['incidents', 'round'] as const,
   learnPaths: ['learn', 'paths'] as const,
   learnStep: ['learn', 'step'] as const,
   challenges: ['challenges'] as const,
