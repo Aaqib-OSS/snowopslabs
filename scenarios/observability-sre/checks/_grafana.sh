@@ -39,5 +39,8 @@ ds_get() {
 # a quarter of an hour rather than to the second. That is the distinction worth
 # having: it rules out a run from yesterday, not a span from ten minutes ago.
 LOOKBACK_SECONDS="${LOOKBACK_SECONDS:-900}"
-window_start() { expr "$(date +%s)" - "$LOOKBACK_SECONDS"; }
-window_end() { date +%s; }
+# Both ends come from one reading of the clock, so the window is exactly
+# LOOKBACK_SECONDS wide.
+WINDOW_END="$(date +%s)"
+# shellcheck disable=SC2034 # read by the checks that source this file
+WINDOW_START=$((WINDOW_END - LOOKBACK_SECONDS))

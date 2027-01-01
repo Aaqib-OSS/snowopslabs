@@ -209,6 +209,12 @@ check() {
 }
 
 @test "traces-in-tempo asks only about the recent window" {
+  # A clock that moves one second on every reading.
+  stub_script date <<'STUB'
+now=$(cat "$STUB_DIR/clock" 2>/dev/null || echo 1800000000)
+echo $((now + 1)) >"$STUB_DIR/clock"
+echo "$now"
+STUB
   TEMPO='{"tagValues":["cart"]}' LOOKBACK_SECONDS=600 check observability-sre/checks/traces-in-tempo.sh
   url="$(calls_for curl | sed -n 's/.*\(start=[0-9]*&end=[0-9]*\).*/\1/p')"
   start="${url#start=}"

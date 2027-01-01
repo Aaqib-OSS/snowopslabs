@@ -14,8 +14,8 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$DIR/_grafana.sh"
 
 NS="${WORKLOAD_NAMESPACE}"
-FROM="$(window_start)000000000"
-TO="$(window_end)000000000"
+FROM="${WINDOW_START}000000000"
+TO="${WINDOW_END}000000000"
 SELECTOR="{namespace=\"${NS}\", app=\"${WORKLOAD_NAME}\"}"
 
 # loki_query <logql> <limit> prints Loki's query_range response, or nothing.
