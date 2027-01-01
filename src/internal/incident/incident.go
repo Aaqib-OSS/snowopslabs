@@ -859,7 +859,11 @@ func (e *Engine) Status(ctx context.Context, runner *checks.Runner, user string)
 		runner.Env = append(runner.Env, k+"="+v)
 	}
 	result := runner.Run(ctx, e.resolveCheck(f.Detection))
-	active = e.recordCheck(active, CheckAttempt{At: time.Now().UTC(), User: results.UserOr(user), Pass: result.Pass})
+	// A check cut off because the caller left, or its time ran out, says nothing
+	// about the lab, so it is not recorded. One that passed did finish.
+	if result.Pass || ctx.Err() == nil {
+		active = e.recordCheck(active, CheckAttempt{At: time.Now().UTC(), User: results.UserOr(user), Pass: result.Pass})
+	}
 
 	res := &StatusResult{Active: active, Fault: f, Check: result, Resolved: result.Pass}
 	if f.ExpectAlert != "" {

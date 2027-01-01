@@ -122,6 +122,62 @@ func TestRound_AnOlderRecordHasNoChecks(t *testing.T) {
 	}
 }
 
+// A check cut off by its caller, such as a closed browser tab, says nothing
+// about the lab, so it is not in the list. One that passed before the caller
+// left did finish, and it ends the round.
+func TestStatus_RecordsOnlyAFinishedCheck(t *testing.T) {
+	// statusCutOff runs Status with a check that answers err just after the
+	// caller is gone.
+	statusCutOff := func(t *testing.T, e *Engine, err error) *StatusResult {
+		t.Helper()
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		runner := testRunner()
+		runner.Exec = func(context.Context, string, ...string) (string, error) {
+			cancel()
+			return "", err
+		}
+		res, statusErr := e.Status(ctx, runner, "pat")
+		if statusErr != nil {
+			t.Fatal(statusErr)
+		}
+		return res
+	}
+
+	t.Run("cut off", func(t *testing.T) {
+		e, root := testEngine(t, "fault-a")
+		if _, err := e.Inject("fault-a", executor.New(root), false, false); err != nil {
+			t.Fatal(err)
+		}
+		if res := statusCutOff(t, e, context.Canceled); res.Resolved {
+			t.Fatalf("Status = %+v, want not resolved", res)
+		}
+		round, err := e.Round()
+		if err != nil || round == nil || !round.Running {
+			t.Fatalf("Round() = %+v, %v; want the round still running", round, err)
+		}
+		if len(round.Checks) != 0 {
+			t.Errorf("checks = %+v, want none", round.Checks)
+		}
+	})
+	t.Run("passed first", func(t *testing.T) {
+		e, root := testEngine(t, "fault-a")
+		if _, err := e.Inject("fault-a", executor.New(root), false, false); err != nil {
+			t.Fatal(err)
+		}
+		if res := statusCutOff(t, e, nil); !res.Resolved {
+			t.Fatalf("Status = %+v, want resolved", res)
+		}
+		round, err := e.Round()
+		if err != nil || round == nil || round.Running {
+			t.Fatalf("Round() = %+v, %v; want an ended round", round, err)
+		}
+		if len(round.Checks) != 1 || !round.Checks[0].Pass {
+			t.Errorf("checks = %+v, want the passing one", round.Checks)
+		}
+	})
+}
+
 // revealDuringCheck is a detection script that reveals a hint while it runs,
 // the way a teammate does during a slow check, and then exits with status.
 func revealDuringCheck(t *testing.T, root, fault string, status int) {
